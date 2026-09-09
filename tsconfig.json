@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "rootDir": "."
+  },
+  "include": ["src", "scripts", "vitest.config.mts"]
+}

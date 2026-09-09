@@ -1,0 +1,53 @@
+{
+  "name": "@pdz/projector",
+  "version": "0.0.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LumarisX/projector.git"
+  },
+  "main": "./build/cjs/index.js",
+  "types": "./build/cjs/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./build/esm/index.d.ts",
+        "default": "./build/esm/index.js"
+      },
+      "require": {
+        "types": "./build/cjs/index.d.ts",
+        "default": "./build/cjs/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "build"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit",
+    "build": "npm run build:cjs && npm run build:esm",
+    "build:cjs": "tsc -p tsconfig.cjs.json && node scripts/write-module-type.mjs cjs commonjs",
+    "build:esm": "tsc -p tsconfig.esm.json && node scripts/write-module-type.mjs esm module",
+    "clean": "node -e \"require('fs').rmSync('build',{recursive:true,force:true})\"",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "format": "prettier --write \"{src,scripts}/**/*.{ts,mjs}\""
+  },
+  "dependencies": {
+    "@pkmn/data": "^0.10.11"
+  },
+  "devDependencies": {
+    "@pkmn/dex": "^0.10.11",
+    "@pkmn/mods": "^0.10.11",
+    "@pkmn/sim": "^0.10.11",
+    "@types/node": "^26.5.0",
+    "prettier": "^3.9.6",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.0"
+  }
+}
