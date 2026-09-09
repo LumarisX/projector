@@ -34,9 +34,11 @@
     "build:cjs": "tsc -p tsconfig.cjs.json && node scripts/write-module-type.mjs cjs commonjs",
     "build:esm": "tsc -p tsconfig.esm.json && node scripts/write-module-type.mjs esm module",
     "clean": "node -e \"require('fs').rmSync('build',{recursive:true,force:true})\"",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "format": "prettier --write \"{src,scripts}/**/*.{ts,mjs}\""
+    "test": "jest --runInBand",
+    "test:watch": "jest --runInBand --watch",
+    "format": "prettier --write \"{src,scripts}/**/*.{ts,mjs}\" jest.config.ts",
+    "test:cov": "jest --runInBand --coverage",
+    "test:safe": "jest --runInBand --silent"
   },
   "dependencies": {
     "@pkmn/data": "^0.10.11"
@@ -45,9 +47,11 @@
     "@pkmn/dex": "^0.10.11",
     "@pkmn/mods": "^0.10.11",
     "@pkmn/sim": "^0.10.11",
+    "@types/jest": "^29.5.14",
     "@types/node": "^26.5.0",
+    "jest": "^30.5.1",
     "prettier": "^3.9.6",
-    "typescript": "^7.0.2",
-    "vitest": "^5.0.0"
+    "ts-jest": "^29.4.12",
+    "typescript": "^5.9.3"
   }
 }

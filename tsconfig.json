@@ -6,5 +6,5 @@
     "moduleResolution": "bundler",
     "rootDir": "."
   },
-  "include": ["src", "scripts", "vitest.config.mts"]
+  "include": ["src", "scripts", "jest.config.ts"]
 }

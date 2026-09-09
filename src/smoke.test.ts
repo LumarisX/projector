@@ -1,6 +1,5 @@
-import {Dex} from '@pkmn/dex';
 import {Generations} from '@pkmn/data';
-import {describe, expect, it} from 'vitest';
+import {Dex} from '@pkmn/dex';
 
 const gens = new Generations(Dex);
 
