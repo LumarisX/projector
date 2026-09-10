@@ -1,0 +1,224 @@
+import {Generations} from '@pkmn/data';
+import {Dex} from '@pkmn/dex';
+import {Dex as SimDex} from '@pkmn/sim';
+import {resolve} from '../spec';
+import type {BattleSpec, FieldSpec, PokemonSpec, SideSpec} from '../spec';
+import {participant, vitalsAt} from '../state';
+import {oracleScenario, runTurn} from '../test/oracle';
+import {VARIABLE_POWER, damageAt, typeModOf} from './damage';
+
+const gen = new Generations(Dex).get(9);
+
+const ATTACKER = participant(0, 0);
+
+const DEFENDER = participant(1, 0);
+
+const ROLLS = 16;
+
+const DISCRIMINATING = 20;
+
+type Scene = {
+  readonly attacker: PokemonSpec;
+  readonly move: string;
+  readonly defender: PokemonSpec;
+  readonly field?: FieldSpec;
+  readonly defenderSide?: readonly string[];
+  readonly defenderAction?: string;
+};
+
+function specFor(scene: Scene): BattleSpec {
+  const p2: SideSpec = {
+    team: {evs: {hp: 252}, ...scene.defender},
+    action: scene.defenderAction ?? 'Splash',
+    ...(scene.defenderSide ? {conditions: scene.defenderSide} : {}),
+  };
+  return {
+    gen,
+    p1: {team: {level: 50, evs: {atk: 252, spa: 252}, ...scene.attacker}, action: scene.move},
+    p2,
+    ...(scene.field ? {field: scene.field} : {}),
+  };
+}
+
+function critIndex(): number {
+  return 0;
+}
+
+function simDamage(scene: Scene, crit: boolean, roll: number, startingHp: number): number {
+  const scenario = oracleScenario(resolve(specFor(scene)));
+  const opening = runTurn(scenario);
+  const path: number[] = [];
+  for (const decision of opening.decisions) {
+    if (decision.point.kind === 'chance' && decision.point.denominator === 100) path.push(0);
+    else break;
+  }
+  const critAt = opening.decisions[path.length];
+  if (critAt !== undefined && critAt.point.kind === 'chance' && critAt.point.denominator !== 100) {
+    path.push(crit ? critIndex() : 1);
+  } else if (crit !== opening.protocol.some(line => line.startsWith('|-crit|'))) {
+    return NaN;
+  }
+  path.push(roll);
+  const run = runTurn(scenario, path);
+  const dealt = run.protocol.find(line => line.startsWith('|-damage|p2a:'));
+  if (dealt === undefined) return 0;
+  const field = dealt.split('|')[3] ?? '';
+  if (!field.includes('/')) throw new Error(`the target fainted, so the sim reported "${field}" rather than a damage this can compare`);
+  return startingHp - Number(field.split('/')[0]);
+}
+
+function compare(scene: Scene): {readonly projected: readonly number[]; readonly sim: readonly number[]} {
+  const battle = resolve(specFor(scene));
+  const typeMod = typeModOf(battle, ATTACKER);
+  const startingHp = vitalsAt(battle, DEFENDER).hp;
+  const projected: number[] = [];
+  const sim: number[] = [];
+  for (const crit of [false, true]) {
+    for (let roll = 0; roll < ROLLS; roll++) {
+      const measured = simDamage(scene, crit, roll, startingHp);
+      if (Number.isNaN(measured)) continue;
+      sim.push(measured);
+      projected.push(damageAt(battle, ATTACKER, {crit, typeMod, roll}));
+    }
+  }
+  return {projected, sim};
+}
+
+const GRENINJA: PokemonSpec = {species: 'Greninja'};
+const BLISSEY: PokemonSpec = {species: 'Blissey'};
+const CHANSEY: PokemonSpec = {species: 'Chansey'};
+
+const scenes: readonly {readonly what: string; readonly scene: Scene}[] = [
+  {what: 'a plain special move', scene: {attacker: GRENINJA, move: 'Surf', defender: BLISSEY}},
+  {what: 'a plain physical move', scene: {attacker: {species: 'Garchomp'}, move: 'Body Slam', defender: BLISSEY}},
+  {what: 'a move that gets STAB', scene: {attacker: {species: 'Garchomp'}, move: 'Earthquake', defender: BLISSEY}},
+  {what: 'a super effective move', scene: {attacker: {species: 'Garchomp'}, move: 'Earthquake', defender: {species: 'Registeel'}}},
+  {what: 'a resisted move', scene: {attacker: GRENINJA, move: 'Surf', defender: {species: 'Dondozo', ability: 'Unaware'}}},
+  {what: 'a doubly resisted move', scene: {attacker: GRENINJA, move: 'Surf', defender: {species: 'Empoleon'}}},
+  {what: 'uninvested attacking stats', scene: {attacker: {species: 'Garchomp', evs: {}}, move: 'Earthquake', defender: BLISSEY}},
+  {what: 'a positive attack boost', scene: {attacker: {species: 'Garchomp', boosts: {atk: 2}}, move: 'Earthquake', defender: BLISSEY}},
+  {what: 'a negative attack boost', scene: {attacker: {species: 'Garchomp', boosts: {atk: -2}}, move: 'Earthquake', defender: BLISSEY}},
+  {what: 'a defence boost on the target', scene: {attacker: {species: 'Garchomp'}, move: 'Earthquake', defender: {...BLISSEY, boosts: {def: 2}}}},
+  {what: 'Choice Band', scene: {attacker: {species: 'Garchomp', item: 'Choice Band'}, move: 'Earthquake', defender: BLISSEY}},
+  {what: 'Life Orb', scene: {attacker: {species: 'Garchomp', item: 'Life Orb'}, move: 'Earthquake', defender: BLISSEY}},
+  {
+    what: 'Expert Belt on a super effective move',
+    scene: {attacker: {species: 'Garchomp', item: 'Expert Belt'}, move: 'Earthquake', defender: {species: 'Registeel'}},
+  },
+  {
+    what: 'Assault Vest on the target',
+    scene: {attacker: GRENINJA, move: 'Surf', defender: {...BLISSEY, item: 'Assault Vest', level: 50}, defenderAction: 'Body Slam'},
+  },
+  {what: 'Eviolite on a not-fully-evolved target', scene: {attacker: GRENINJA, move: 'Surf', defender: {...CHANSEY, item: 'Eviolite'}}},
+  {what: 'Eviolite on a fully evolved one', scene: {attacker: GRENINJA, move: 'Surf', defender: {...BLISSEY, item: 'Eviolite'}}},
+  {what: 'Huge Power', scene: {attacker: {species: 'Azumarill', ability: 'Huge Power'}, move: 'Body Slam', defender: BLISSEY}},
+  {what: 'Guts on a burned attacker', scene: {attacker: {species: 'Ursaring', ability: 'Guts', status: 'brn'}, move: 'Body Slam', defender: BLISSEY}},
+  {
+    what: 'Guts on a healthy attacker, which does nothing',
+    scene: {attacker: {species: 'Ursaring', ability: 'Guts'}, move: 'Body Slam', defender: BLISSEY},
+  },
+  {what: 'a burn without Guts', scene: {attacker: {species: 'Garchomp', status: 'brn'}, move: 'Earthquake', defender: BLISSEY}},
+  {what: 'a burn on a special move', scene: {attacker: {species: 'Greninja', status: 'brn'}, move: 'Surf', defender: BLISSEY}},
+  {what: 'Technician on a weak move', scene: {attacker: {species: 'Scizor', ability: 'Technician'}, move: 'Bullet Punch', defender: BLISSEY}},
+  {what: 'Technician on a strong one', scene: {attacker: {species: 'Scizor', ability: 'Technician'}, move: 'Body Slam', defender: BLISSEY}},
+  {what: 'Iron Fist on a punch', scene: {attacker: {species: 'Scizor', ability: 'Iron Fist'}, move: 'Bullet Punch', defender: BLISSEY}},
+  {what: 'Adaptability', scene: {attacker: {species: 'Greninja', ability: 'Adaptability'}, move: 'Surf', defender: BLISSEY}},
+  {
+    what: 'Thick Fat against a Fire move',
+    scene: {attacker: {species: 'Charizard'}, move: 'Flamethrower', defender: {species: 'Snorlax', ability: 'Thick Fat'}},
+  },
+  {
+    what: 'Multiscale at full health',
+    scene: {attacker: {species: 'Garchomp'}, move: 'Dragon Claw', defender: {species: 'Dragonite', ability: 'Multiscale'}},
+  },
+  {
+    what: 'Multiscale below it',
+    scene: {attacker: {species: 'Garchomp'}, move: 'Dragon Claw', defender: {species: 'Dragonite', ability: 'Multiscale', hp: 300}},
+  },
+  {what: 'Blaze in a pinch', scene: {attacker: {species: 'Charizard', ability: 'Blaze', hp: 20}, move: 'Flamethrower', defender: BLISSEY}},
+  {what: 'Blaze out of one', scene: {attacker: {species: 'Charizard', ability: 'Blaze'}, move: 'Flamethrower', defender: BLISSEY}},
+  {
+    what: 'Unaware on the target, ignoring an attack boost',
+    scene: {attacker: {species: 'Garchomp', boosts: {atk: 4}}, move: 'Earthquake', defender: {species: 'Dondozo', ability: 'Unaware'}},
+  },
+  {
+    what: 'Unaware on the attacker, ignoring a defence boost',
+    scene: {attacker: {species: 'Dondozo', ability: 'Unaware'}, move: 'Body Slam', defender: {...BLISSEY, boosts: {def: 4}}},
+  },
+  {what: 'rain on a Water move', scene: {attacker: GRENINJA, move: 'Surf', defender: BLISSEY, field: {weather: 'raindance'}}},
+  {what: 'rain on a Fire move', scene: {attacker: {species: 'Charizard'}, move: 'Flamethrower', defender: BLISSEY, field: {weather: 'raindance'}}},
+  {what: 'sun on a Fire move', scene: {attacker: {species: 'Charizard'}, move: 'Flamethrower', defender: BLISSEY, field: {weather: 'sunnyday'}}},
+  {
+    what: 'sand raising a Rock type’s special defence',
+    scene: {attacker: GRENINJA, move: 'Surf', defender: {species: 'Tyranitar', ability: 'Sand Stream'}, field: {weather: 'sandstorm'}},
+  },
+  {
+    what: 'Electric Terrain on a grounded attacker',
+    scene: {attacker: {species: 'Pikachu'}, move: 'Thunderbolt', defender: BLISSEY, field: {terrain: 'electricterrain'}},
+  },
+  {
+    what: 'Electric Terrain on a Flying attacker, which it does not reach',
+    scene: {attacker: {species: 'Zapdos'}, move: 'Thunderbolt', defender: BLISSEY, field: {terrain: 'electricterrain'}},
+  },
+  {
+    what: 'Grassy Terrain weakening Earthquake',
+    scene: {attacker: {species: 'Garchomp'}, move: 'Earthquake', defender: BLISSEY, field: {terrain: 'grassyterrain'}},
+  },
+  {
+    what: 'Reflect against a physical move',
+    scene: {attacker: {species: 'Garchomp'}, move: 'Earthquake', defender: BLISSEY, defenderSide: ['reflect']},
+  },
+  {
+    what: 'Reflect against a special one, which it does not cover',
+    scene: {attacker: GRENINJA, move: 'Surf', defender: BLISSEY, defenderSide: ['reflect']},
+  },
+  {what: 'Light Screen against a special move', scene: {attacker: GRENINJA, move: 'Surf', defender: BLISSEY, defenderSide: ['lightscreen']}},
+];
+
+describe('the damage the projector works out is the damage the sim deals', () => {
+  for (const {what, scene} of scenes) {
+    it(`agrees on ${what}`, () => {
+      const {projected, sim} = compare(scene);
+      expect(projected.length).toBeGreaterThan(ROLLS);
+      expect(Math.max(...projected)).toBeGreaterThan(DISCRIMINATING);
+      expect(projected).toEqual(sim);
+    });
+  }
+});
+
+describe('the damage step refuses what it does not model', () => {
+  const plain =
+    (move: string, attacker: PokemonSpec = GRENINJA) =>
+    () =>
+      damageAt(resolve(specFor({attacker, move, defender: BLISSEY})), ATTACKER, {crit: false, typeMod: 0, roll: 0});
+
+  it('refuses a move that works out its own base power', () => {
+    expect(plain('Low Kick', {species: 'Hariyama'})).toThrow(/works out its own base power/);
+    expect(plain('Acrobatics', {species: 'Talonflame'})).toThrow(/works out its own base power/);
+  });
+
+  it('refuses a status move', () => {
+    expect(plain('Growl')).toThrow(/deals no damage/);
+  });
+
+  it('refuses a fixed-damage move', () => {
+    expect(plain('Seismic Toss', {species: 'Hariyama'})).toThrow(/fixed amount of damage/);
+  });
+
+  it('leaves an immune matchup to the hit steps', () => {
+    expect(() => typeModOf(resolve(specFor({attacker: {species: 'Garchomp'}, move: 'Earthquake', defender: {species: 'Zapdos'}})), ATTACKER)).toThrow(
+      /does not affect/
+    );
+  });
+});
+
+describe('the list of variable-power moves is derived, not remembered', () => {
+  it('matches a fresh scan of the generation', () => {
+    const scanned = SimDex.forGen(9)
+      .moves.all()
+      .filter(move => move.basePowerCallback !== undefined)
+      .map(move => move.id)
+      .sort();
+    expect(scanned).toEqual([...VARIABLE_POWER].sort());
+  });
+});

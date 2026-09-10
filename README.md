@@ -1,57 +1,273 @@
 # Battle Projector
 
-Given a battle state and what each side does, it computes **every state that can result and how
-likely each is** — exactly, by enumerating branches rather than sampling them.
+Given a Pokémon battle state, it computes **every state that can result and how likely each is** —
+exactly, by enumerating branches rather than sampling them.
 
-That sentence is the product. Everything else is in service of it.
+```
+ hp    probability
+  0    85/384    22.14%   ← every roll and crit that kills, merged into one outcome
+  3    23/384     5.99%
+  9    23/384     5.99%
+ 17    23/384     5.99%
+  …
+```
+
+Probabilities are exact rationals, not floats. Branches that reach the same state merge and their
+probabilities add — which is both the correctness mechanism and what keeps the state space
+tractable.
+
+## Status
+
+Milestone 1 — one two-sided turn, oracle-exact — is **in progress**. What you can call today:
+
+| | |
+| --- | --- |
+| ✅ `resolve(spec)` | build a complete battle from a partial description |
+| ✅ `executeMove(battle, place)` | the full distribution of states one move reaches, through multi-hit, accuracy, crits, damage rolls, endurance effects and item consumption |
+| ✅ `actionOrder(battle)` | the distribution of orders the declared actions resolve in, including speed ties |
+| 🚧 a whole-turn `project(battle)` | not assembled yet — the pieces above are not yet composed through residuals |
+
+Gen 9 only. Singles only. No switching, hazards or on-entry abilities. See
+[`docs/SCOPE.md`](docs/SCOPE.md) for the full boundary.
+
+## Install
+
+```sh
+npm install github:LumarisX/projector
+```
+
+You also need a dex to build a `Generation` with. `@pkmn/data` comes along as a dependency, but the
+data itself does not — install one of `@pkmn/dex`, `@pkmn/sim` or `@pkmn/mods` yourself:
+
+```sh
+npm install @pkmn/dex
+```
+
+Node 20+. Ships both ESM and CJS builds.
+
+## Quick start
+
+```ts
+import {Generations} from '@pkmn/data';
+import {Dex} from '@pkmn/dex';
+import {resolve, executeMove, support, participant, vitalsAt, toNumber} from '@pdz/projector';
+
+const gen = new Generations(Dex).get(9);
+
+const battle = resolve({
+  gen,
+  p1: {team: {species: 'Garchomp'}, action: 'Earthquake'},
+  p2: {team: {species: 'Blissey'}, action: 'Splash'},
+});
+
+const attacker = participant(0, 0);
+const defender = participant(1, 0);
+
+const outcomes = support(executeMove(battle, attacker))
+  .map(entry => ({hp: vitalsAt(entry.value.battle, defender).hp, probability: entry.probability}))
+  .sort((a, b) => a.hp - b.hp);
+
+for (const {hp, probability} of outcomes) {
+  console.log(`${hp}\t${probability.numerator}/${probability.denominator}\t${(toNumber(probability) * 100).toFixed(2)}%`);
+}
+```
+
+```
+0	85/384	22.14%
+3	23/384	5.99%
+9	23/384	5.99%
+17	23/384	5.99%
+23	23/384	5.99%
+30	23/384	5.99%
+36	23/384	5.99%
+44	23/384	5.99%
+50	23/384	5.99%
+57	23/384	5.99%
+63	23/384	5.99%
+69	23/384	5.99%
+77	23/384	5.99%
+83	23/384	5.99%
+```
+
+Fourteen outcomes, not 32. The 16 damage rolls crossed with the crit branch would be 32 leaves, but
+every roll that leaves Blissey at 0 HP is the *same resulting state*, so they collapse into one
+outcome at 85/384 — and that is the KO chance, derived rather than estimated. Nobody wrote a rule
+saying the crit stops mattering once the move kills; it falls out of keying outcomes by resulting
+state.
+
+## Reading a projection
+
+A projection is a `Distribution<T>`: a set of outcomes with exact `bigint` weights.
+
+```ts
+import {support, marginal, probabilityOf, toNumber} from '@pdz/projector';
+
+support(distribution);   // Entry<T>[] — {key, value, probability, labels}, most likely first
+marginal(distribution, 'crits');   // ReadonlyMap<LabelValue, Rational>
+toNumber(rational);      // when you want a float for display
+```
+
+**Labels** are per-axis telemetry that rides *inside* a merged outcome instead of splitting it.
+`crits` and `hits` are recorded on every execution:
+
+```ts
+marginal(executeMove(battle, attacker), 'crits');
+// Map { 1 => 1/24, 0 => 23/24 }
+
+// Greninja Hydro Pump into Blissey — an 80%-accurate move
+marginal(executeMove(missable, attacker), 'hits');
+// Map { 1 => 4/5, 0 => 1/5 }
+```
+
+Two paths differing only in crit count still merge into one outcome; the counts add inside it. A
+label must never key a state.
+
+## Writing a spec
+
+`resolve` is the **only** place defaulting happens. Write as little or as much as you like — a spec
+always resolves to exactly one complete battle.
+
+```ts
+resolve({
+  gen,
+  p1: {
+    team: {species: 'Dragapult', level: 50, evs: {atk: 252, spe: 252}, item: 'Choice Band'},
+    action: 'Dragon Darts',
+  },
+  p2: {
+    team: {species: 'Blissey', ability: 'Natural Cure', hp: 400, boosts: {def: 2}},
+    action: {move: 'Seismic Toss', target: {side: 0, position: 0}},
+  },
+  field: {weather: 'Sunny Day', pseudoWeather: ['Trick Room']},
+});
+```
+
+### `BattleSpec`
+
+| field | | |
+| --- | --- | --- |
+| `gen` | **required** | a `@pkmn/data` `Generation` |
+| `p1`, `p2` | **required** | `SideSpec` |
+| `field` | `FieldSpec` | no weather, terrain, screens or room |
+| `turn` | `number` | 1 |
+
+### `SideSpec`
+
+| field | | |
+| --- | --- | --- |
+| `team` | **required** | one `PokemonSpec`, or an array. A side given only an active is a team of one |
+| `action` | **required** | a move name, an `ActionSpec`, or an array of either — one per active |
+| `active` | `number[]` | `[0]` — which team indices are out |
+| `conditions` | `ConditionSpec[]` | none |
+
+An `ActionSpec` is `{move: string, target?: {side, position?}}`. Targeting defaults to the opposing
+Pokémon in the mirrored position, so in singles you can just write the move name.
+
+### `PokemonSpec`
+
+| field | default | |
+| --- | --- | --- |
+| `species` | **required** | |
+| `level` | 100 | |
+| `nature` | Serious | |
+| `evs` / `ivs` | 0 / 31 | partial tables, filled per stat |
+| `ability` | the species' first listed ability | Showdown's own default |
+| `item` / `lastItem` | none | an unspecified item is **no item**, not a distribution over items |
+| `gender` | the species' fixed gender, else male | Attract, Rivalry and Cute Charm read it |
+| `happiness` | 255 | Return and Frustration read it |
+| `moves` | the moves the actions name | a full moveset matters only once PP is tracked |
+| `pp` | full | one entry per move slot |
+| `hp` | full | |
+| `status` | none | `ConditionSpec` |
+| `boosts` | all zero | partial table |
+| `volatiles` | none | `ConditionSpec[]` |
+| `teraType` | the species' first type | |
+| `terastallized` | `false` | |
+
+A `ConditionSpec` is a name (`'brn'`, `'Trick Room'`) or `{id, state}` when a condition carries
+counters — `{id: 'tox', state: {toxicTurns: 3}}`.
+
+**Defaults are completion, not uncertainty.** A sparse spec resolves to one battle, and the
+projection is exact for *that* battle — a different claim from exact for the matchup you had in mind.
+An unknown set is a mixture you assemble outside, by projecting each candidate and weighting the
+results.
+
+## Refusals
+
+Anything outside the supported class **raises `Refused`** rather than returning a plausible number.
+There is no silent no-op and no approximation.
+
+```ts
+import {Refused} from '@pdz/projector';
+
+try {
+  executeMove(battle, attacker);
+} catch (error) {
+  if (error instanceof Refused) console.error(error.message);
+  else throw error;
+}
+```
+
+Messages say what was refused and why:
+
+```
+this generation has no species "Notamon"
+this generation has no move "Not A Move"
+the move "Seismic Toss" deals a fixed amount of damage, which this does not model
+the move "Gyro Ball" works out its own base power, which this does not model
+the move "Swords Dance" deals no damage
+the ability "angerpoint" is not supported
+```
+
+Support is tracked **per hook**, not per name: an ability may be reviewed for damage and refused for
+accuracy, and it will say so. That is what makes "supported" an honest claim.
 
 ## What this is not
 
-- **Not a damage calculator.** `@smogon/calc` answers "how much damage" with a min-max range and an
+- **Not a damage calculator.** `@smogon/calc` answers "how much damage" with a min–max range and an
   approximated KO chance. Damage is one tier inside this, and "what is the KO chance" is a *query
   against the output*, not the output.
-- **Not a battle simulator.** A simulator plays out **one** path with an RNG. This enumerates **all**
-  paths with weights. `pdz-sim` is the *oracle* — the reference this is tested against — and calling
-  this a simulator would make the correctness story unexplainable.
+- **Not a battle simulator.** It steps a battle forward the way a simulator does, but a simulator
+  resolves the RNG and hands back **one** of the possible next states. This hands back **all** of
+  them, with weights. `@pkmn/sim` is the *oracle* this is tested against, never a runtime dependency.
 - **Not a solver or a search.** There is no objective, no game tree, and it never chooses anything.
-  What each side does is an input. It pushes a probability distribution forward N steps, which is a
-  Markov chain evolution.
+  What each side does is part of the state you hand it. It pushes a probability distribution forward,
+  which is a Markov chain evolution.
 
 ## The shape
 
 ```
-Battle + Instruction ──advance──▶ Distribution<Battle>
-                                        │
-                                        ├── pick one ──▶ Battle ──advance──▶ …
-                                        └── analyse ──▶ KO probability, damage range,
-                                                        survival curve, charts, text
+spec ──defaults──▶ battle ──project──▶ projection
+                     ▲                      │
+                     └─────── select ───────┤
+                                            └── analyse ──▶ KO probability, damage range,
+                                                            survival curve, charts, text
 ```
 
-One type in and out. Instructions are separate from state. Analysis is a layer of functions over the
-result, never baked into it.
+A battle is self-contained — the teams, who is out, at what HP, and what each side is attempting this
+turn. Select one result out of a projection and it is projectable again, so N turns is the same call
+N times, as far as no line needs a replacement sent in. Analysis is a layer of functions over a
+projection, never baked into it.
 
-## Why exactness is the whole point
+## Development
 
-Branches that reach the same state **merge**, and their probabilities add. If a move always kills and
-a crit also always kills, both collapse to one outcome at probability 1.0 and the crit is *provably*
-irrelevant — nobody writes a rule saying so, it falls out of keying outcomes by resulting state
-rather than by path.
+```sh
+npm run typecheck
+npm test              # jest --runInBand
+npm run build         # ESM + CJS
+```
 
-Merging is simultaneously the correctness mechanism and the thing that keeps the state space
-tractable. Sampling would destroy both.
+Correctness is checked against `@pkmn/sim` with a fixed seed and forced branches, comparing whole
+distributions exactly rather than sampling them.
 
-## Where this came from
+## Design docs
 
-This project supersedes `../dmg`, a fork of `@pkmn/dmg`. That work established the probability model,
-proved the approach, and produced a large body of findings — but it inherited a data model built for
-a one-sided damage calculator, and the architecture needed for a two-sided battle projector is
-different enough to be worth starting clean.
-
-Read the docs in this order:
+Background, not required reading to use the library.
 
 | | |
 | --- | --- |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | the design to build, and why each piece is shaped that way |
-| [`docs/INHERITANCE.md`](docs/INHERITANCE.md) | what to carry over from `dmg`, what to leave, and why |
-| [`docs/FINDINGS.md`](docs/FINDINGS.md) | bugs, traps, measurements and rejected designs — the expensive knowledge |
+| [`docs/SCOPE.md`](docs/SCOPE.md) | what v1 is, what it is not, and every default |
+| [`docs/MILESTONE-1.md`](docs/MILESTONE-1.md) | the work sequence to the first oracle-exact turn |
+| [`docs/FINDINGS.md`](docs/FINDINGS.md) | bugs, traps, measurements and rejected designs |
 | [`docs/RULES.md`](docs/RULES.md) | the disciplines that made the difference |
+| [`docs/INHERITANCE.md`](docs/INHERITANCE.md) | what came over from `dmg`, the frozen predecessor, and what did not |

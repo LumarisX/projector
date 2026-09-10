@@ -1,12 +1,12 @@
 # Rules
 
-The disciplines that made the difference in `../dmg`. Each earned its place by something going wrong
+The disciplines that made the difference in `dmg`. Each earned its place by something going wrong
 without it.
 
 ## Correctness
 
 **Enumerate branches; never sample them.** Do not seed-search or run batches of random battles to
-observe a distribution. Sampling approximates the thing this project defines exactly. `pdz-sim`'s
+observe a distribution. Sampling approximates the thing this project defines exactly. `@pkmn/sim`'s
 methods are overridable and its PRNG is injectable — force each branch and compare exactly. Sixteen
 runs, not ten thousand.
 
@@ -21,7 +21,7 @@ before any work happens.** Timing belongs in a meta field and nowhere else.
 return a plausible number. `dmg` refused unsupported *moves* thoroughly and silently no-opped
 unsupported *abilities and items*, which is how 68 abilities came to do nothing quietly.
 
-**The sim is the oracle, and the dependency never inverts.** `pdz-sim` is a dev dependency. Never a
+**The sim is the oracle, and the dependency never inverts.** `@pkmn/sim` is a dev dependency. Never a
 runtime import, or the correctness check becomes circular.
 
 **Nothing is hardcoded that a mod should be able to change.** Read data from the generation, implement
@@ -65,3 +65,9 @@ the missing property.
 
 **Handlers are pure functions returning values.** No mutation of anything the caller owns. A handler
 that changes state returns a delta and the layer that owns state applies it.
+
+**One implementation of defaulting.** What a missing field means is decided in the factories that
+build a battle, and nowhere else. Any convenience layer on top — parsing text, or other sugar —
+translates into those constructors rather than re-deriving the defaults itself. `dmg` got this right
+and it is the one part of its input layer worth keeping: the parser was a pure string→options
+translator with no domain knowledge of its own.

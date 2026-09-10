@@ -1,6 +1,294 @@
 # Findings
 
-Expensive knowledge from `../dmg`. Everything here was measured or reproduced, not reasoned about.
+Expensive knowledge, mostly from `dmg`, the frozen predecessor. Everything here was measured or
+reproduced, not reasoned about.
+
+## Measured in this repo
+
+### One seam covers every random decision the sim makes
+
+Measured 2026-09-09 against `@pkmn/sim` 0.10.11. `battle.prng` is the only interception point
+needed: `battle.random`, `battle.randomChance` and `battle.sample` all delegate to it,
+`battle.randomizer` — the damage roll — is `this.random(16)` underneath, and `speedSort` reaches it
+through `prng.shuffle`. Nothing in `sim/` or `data/` calls the un-enumerable no-argument `random()`.
+
+Override the *high-level* methods, not just `random`. `PRNG.randomChance(n, d)` is implemented as
+`random(d) < n` and `shuffle` as n−1 calls to `random`, so intercepting only `random` turns a 1-in-24
+crit into a 24-way branch instead of a 2-way one and throws away the weights the sim handed you.
+Intercepting the arguments is what makes every branch weight derived rather than hand-written.
+
+### The sim re-breaks a speed tie at every sort, not once per turn
+
+One turn of a Blissey mirror — both sides using Tackle, speeds equal — consumes **17** random
+decisions, of which **11 are speed-tie shuffles**: two over the action queue (`BattleQueue.sort`, at
+`commitChoices` and again at `runAction`) and nine over the tied actives (`Battle.eachEvent`,
+two of them inside `hitStepMoveHitLoop` per move). Only six are mechanical — accuracy, crit and
+damage roll per side.
+
+Enumerating them all is 2^11 tie branches multiplied by the mechanical axes: over two million leaves
+for one turn. Flipping any single shuffle in that scenario reaches the *same* resulting state, but
+that is **symmetry, not irrelevance** — the two sides are identical, so their order cannot matter.
+It is not evidence that tie order is ignorable in general, and taking it as such would be the
+`heatproof` mistake: a conclusion drawn from the one case that could not have shown otherwise.
+
+The oracle therefore takes an explicit tie policy — `branch` (exact, the default) or `pin` (one tie
+ordering) — and the distribution records which was used, so a conditional answer can never be
+mistaken for an exact one. The v1 golden scenario should have distinct speeds.
+
+What tells the sorts apart is structure, not a stack trace: the action queue holds objects carrying
+`choice`, `eachEvent` sorts Pokemon, and `runEvent` sorts listeners carrying `effect`.
+
+### `gen9customgame` does not do the cartridge's integer math
+
+Measured 2026-09-09. A format can override `Battle.trunc`, and **`gen9customgame` is the only gen 9
+format that does** — it sets `battle.trunc = Math.trunc`, which drops the unsigned-32-bit wrap that
+`ModdedDex.trunc` applies and, through `!this.battle.format.battle?.trunc` in `getStat`, also disables
+the 10000 speed cap. `gen9ou`, `gen9anythinggoes`, `gen9vgc2024regg` and `gen9randombattle` all carry
+no `format.battle` at all and get the cartridge math.
+
+It is observable. Under Trick Room a 320-Speed Pokemon reads **9680** in custom game and **1488** in
+every real format, because `trunc(9680, 13)` wraps. The oracle defaulted to custom game and was
+therefore measuring arithmetic no competitive battle uses; it now defaults to `gen9anythinggoes`,
+which still skips team validation — `new Battle()` does not run the validator — so arbitrary sets and
+movesets keep working. Switching the default changed no existing expectation.
+
+The general lesson is worse than the specific bug: **the format, not just the generation, can change
+the arithmetic.** Anything ported from `sim/` by reading the source has to be checked against a battle
+in the format the answer is meant for.
+
+### An accuracy check happens even at 100% accuracy
+
+The sim calls `randomChance(100, 100)`. Pruning zero-weight outcomes is what stops that becoming a
+branch — worth doing generally rather than as a special case for accuracy.
+
+### Accuracy is not capped at 100, and the roll copes where a naive branch does not
+
+Measured 2026-09-09. `hitStepAccuracy` applies the boost table without a ceiling: a 100%-accuracy move
+at +1 accuracy becomes `trunc(100 × 4 / 3)` = 133, and Gravity puts an 80%-accuracy move at 134. The
+sim then calls `randomChance(134, 100)`, which is `random(100) < 134` — always true, no error.
+
+Two places assumed otherwise. The oracle's `outcomes()` **threw** on a chance decision whose numerator
+exceeded its denominator, so any scenario with a raised accuracy or Gravity in it could not be
+enumerated at all; it now clamps into `[0, denominator]`, which is exactly what `random(d) < n`
+already does. And a branch built directly from the number underflows to a negative weight. Clamp at
+the point where the branch is built, not by capping the accuracy itself — the raw value is what the
+sim's decision log carries, and comparing against it is how the projector is checked.
+
+### The gen 9 accuracy participants are a list of nineteen, and it is short enough to hold
+
+Enumerated 2026-09-09 over the whole gen 9 dex, by scanning for `onModifyAccuracy`,
+`onSourceModifyAccuracy`, `onAnyModifyAccuracy`, `onAccuracy`, `onSourceAccuracy`, `onAnyAccuracy`,
+`onModifyBoost` and `onAnyModifyBoost`:
+
+| | |
+| --- | --- |
+| abilities | Compound Eyes, Hustle, No Guard, Sand Veil, Snow Cloak, Tangled Feet, Unaware, Victory Star, Wonder Skin |
+| items | Bright Powder, Lax Incense, Wide Lens, Zoom Lens |
+| conditions | Gravity, Foresight, Miracle Eye, Telekinesis, Lock-On, Micle Berry |
+| moves | none |
+
+That census is what makes "reviewed for accuracy" an honest claim rather than a guess, and it is how
+Sand Veil, Unaware and Gravity were caught sitting in the inert lists — each had been declared
+supported on the strength of having no *speed* hook.
+
+**Zoom Lens is deliberately absent from the table.** It reads `this.queue.willMove(target)` — whether
+the target has already acted this turn — which the accuracy step does not have in hand. Refusing it is
+correct until the turn loop can answer that; implementing it against a guess is the `heatproof`
+mistake.
+
+### `runEvent` applies the accumulated modifier once at the end, after any handler that set the value
+
+A handler returning `chainModify` accumulates into `event.modifier`; a handler returning a number
+replaces the relay value outright. The chain is applied **once, after every handler has run**, not
+interleaved. So Wonder Skin (priority +10) setting accuracy to 50 is still multiplied by a Bright
+Powder chain that runs later, and flushing the modifier before each set — the obvious way to write it —
+gives a different answer whenever both are present.
+
+### `onAny*` accuracy handlers reduce to source-side handlers in singles
+
+Victory Star's `onAnyModifyAccuracy` fires when `source.isAlly(holder)`, which in singles means the
+holder is the attacker. No Guard's `onAnyAccuracy` fires when the holder is either the attacker or the
+target. Both are modelled that way. **Neither reduction survives doubles** — an ally's Victory Star is
+the whole point of the ability — so this is one of the places the two-participant view has to widen
+when spread targeting arrives.
+
+### `-hitcount` reports hits delivered, not hits declared
+
+Measured 2026-09-09, and it bit immediately: forcing the multihit sample to an option that declares
+five hits produced `|-hitcount|p2: Blissey|4`, because Blissey fainted on the fourth. The loop breaks
+on `targets.every(target => !target?.hp)`, and the protocol reports what happened rather than what was
+rolled. Anything comparing a *declared* hit count against the sim has to keep the target alive — a
+level-1 attacker is the cheap way — or it is measuring the faint, not the roll.
+
+Two more traps in the same protocol. `-hitcount` is **not emitted at all** for a smart-target move, so
+Dragon Darts' two hits leave no hit-count line. And every hit logs **two** `-damage` lines, an absolute
+and a percentage, so counting them doubles the answer. Counting the damage-roll decisions — `range`
+over 16 — is the measure that holds for all three shapes.
+
+### The hit count is decided before the first crit, but not always by the same number of decisions
+
+The decisions that fix a multihit count are the ones before the first crit check: `sample` over the
+20-entry spread table, and for Loaded Dice a further `random(2)`. **Loaded Dice's reroll is a second
+decision, and it only happens when the sample came up below four**, so a walk that forces one decision
+and lets the rest default gets a badly skewed answer — 4:3/20, 5:17/20 against the true 50/50. The
+frontier has to be walked, not indexed.
+
+Surging Strikes shows the other edge: it always crits, so it consumes no crit decision at all and the
+first damage roll is the boundary. A stopping rule keyed only on the crit never fires for it.
+
+### Loaded Dice and Skill Link both delete `multiaccuracy`, and that is what makes those moves modellable
+
+Both items' `onModifyMove` removes the per-hit accuracy check outright. So Triple Kick, Triple Axel and
+Population Bomb — the only three gen 9 moves that re-roll accuracy per hit — become ordinary fixed-count
+moves the moment either one is held. That is the whole reason the hit-count step can refuse
+`multiaccuracy` and still answer for real teams.
+
+The gen 9 census is small enough to hold: `multihit: 2` (11 moves), `multihit: 3` (2), `multihit: [2,5]`
+(15), `multihit: 3` with multiaccuracy (Triple Kick, Triple Axel), `multihit: 10` with multiaccuracy
+(Population Bomb). Only Skill Link, Loaded Dice, Parental Bond, Battle Bond and Beat Up's own
+`onModifyMove` touch any of it.
+
+### A blocked crit still consumes a crit roll
+
+Measured 2026-09-09. Shell Armor and Battle Armor do not lower the crit ratio — they answer the
+`CriticalHit` event, which runs **after** `randomChance(1, critMult)`. A Night Slash into Shell Armor
+consumes an identical `chance 1/8` decision and emits no `-crit`. The projector answers `certain(false)`
+and so enumerates one axis fewer than the sim asked for.
+
+That collapse is correct — the branch has no effect on anything — but it is the first place the
+projector's axes and the sim's decision log legitimately diverge, and the A2 census check has to allow
+for it rather than treat it as a discrepancy. A move that always crits is the opposite case: it
+consumes no crit decision at all, so Surging Strikes' first decision after accuracy is the damage roll.
+
+### The crit ladder is a table per generation, and the top step is not always certain
+
+Gen 9 clamps the ratio to `[0, 4]` over `[0, 24, 8, 2, 1]`, so the fourth step is a guaranteed crit.
+Gen 6 used `[0, 16, 8, 2, 1]`; gen 5 and earlier clamped to `[0, 5]` over `[0, 16, 8, 4, 3, 2]`, where
+**even the top step is only one in two**. Anything that treats "maximum crit ratio" as "always crits"
+is a gen 6+ assumption.
+
+Ratio 0 means no crit is possible and no decision is consumed — worth knowing, because `move.critRatio`
+defaults to 1 and the sim reads it as `move.critRatio || 0`.
+
+The gen 9 participants are fifteen: Super Luck and Merciless raise the ratio; Battle Armor, Shell Armor,
+Disguise, Ice Face and Lucky Chant answer the `CriticalHit` event; Scope Lens, Razor Claw, Leek, Stick
+and Lucky Punch are items; Focus Energy, Dragon Cheer and Laser Focus are volatiles. Merciless and Laser
+Focus both return 5, which gen 9 clamps to 4 — they are written as guarantees, not as steps.
+
+**Battle Armor and Shell Armor were both sitting in the inert ability list**, declared supported on the
+strength of having no speed hook. That is the third time a dex-wide census has caught an inert entry
+that mattered — after Sand Veil, Unaware and Gravity for accuracy.
+
+### Applying a volatile gives it state the spec never asked for
+
+Measured 2026-09-09, while widening the oracle to set up volatiles. `addVolatile` seeds `id`, `name`,
+`target`, `source` and `sourceSlot` on every volatile, then the condition's `onStart` and its `duration`
+add more: Substitute computes `hp` from a quarter of max, Laser Focus carries `duration: 2`, Confusion
+carries `time`.
+
+Three different things wearing the same shape:
+
+| | |
+| --- | --- |
+| `id`, `name`, `target`, `source`, `sourceSlot`, `sourceEffect` | identity and provenance — cannot vary independently of the volatile, so the snapshot drops them |
+| `duration`, `time` | genuine varying state a turn ticks down; the spec must say what it is |
+| Substitute's `hp` | genuine varying state the sim *computes* on application |
+
+The last two look identical from outside and that is the trap: a scenario asking for `substitute` gets
+one whose hp the spec never chose, and a correspondence check quietly compares a projector volatile
+holding `{}` against a sim volatile holding `{hp: 162}`. **The oracle therefore refuses any volatile
+whose applied state carries a key the spec did not set**, naming the key. `substitute` now has to be
+written `{id: 'substitute', state: {hp: 162}}` and Laser Focus `{state: {duration: 2}}`, which is the
+spec saying what it means rather than inheriting whatever the sim felt like computing.
+
+That refusal is what makes the volatile vocabulary honest as it grows: every new volatile with state
+fails loudly on first use until someone decides what the spec should say.
+
+### A volatile that remembers who applied it cannot be set up at all
+
+Twenty-one gen 9 conditions read `effectState.source` or `effectState.target` in a handler — Attract,
+Lock-On, Yawn, Imprison, Partially Trapped, Follow Me, Rage Powder, Octolock, Sky Drop, Syrup Bomb,
+Uproar, Wish, Counter, Mirror Coat, Magic Coat, Snatch, Spotlight, and the screens. A scenario has no
+way to say *who* applied one, so the oracle refuses them rather than applying one with an arbitrary
+source and letting the difference show up as a wrong answer three steps later.
+
+`addVolatile` defaults its source to the Pokemon itself and always writes `target`, so **a runtime check
+cannot tell these apart** — the discriminator is whether a handler reads the stored value, which is a
+property of the source text. The list is therefore checked by a test that re-derives it from the dex on
+every run, rather than remembered.
+
+*Checked and not a problem:* `addSideCondition(name, 'debug')` looked like it was passing a string where
+a Pokemon belongs, but `'debug'` lands in the `sourceEffect` slot — the source resolves to the side's
+own active, and Reflect gets its correct duration of 5.
+
+### A damage comparison at low level passes without proving anything
+
+Measured 2026-09-10, and it is the most useful thing the perturbation discipline has caught here. The
+damage harness first ran with level-5 attackers so nothing would faint. Every one of 44 comparisons
+passed — and so did a perturbation that made Guts fire unconditionally, because at that level the whole
+move dealt 2 damage and a 1.5× attack multiplier **truncated away entirely**.
+
+`trunc(trunc(trunc(trunc(2L/5 + 2) × P × A) / D) / 50)` divides by 50 near the end, so at low level the
+result is 0 or 1 before the `+2`, and multipliers on `A` vanish. A damage test is only a test if the
+numbers are big enough to carry a modifier. The harness now asserts that the largest projected damage in
+every scenario **exceeds 20**, which is what turned four silently-passing scenarios into failures.
+
+The same rule bit twice more: making the target survive is not enough. It has to survive while taking
+enough damage to distinguish a 1.5× from a 1.0×, which means investing the attacker and picking moves
+with real base power, not Tackle and Water Gun.
+
+### The sim reports damage against max HP, not against what the target had
+
+`|-damage|p2a: Dragonite|92/386` gives remaining and max, not the amount dealt. A harness computing
+`max - remaining` is right only when the target started at full, and silently wrong the moment a
+scenario sets `hp`. It read 294 where the answer was 8. Take the starting HP from the resolved battle.
+
+Two neighbouring traps: a fainted target is reported as `0 fnt` with no `/max` at all, and both sides'
+damage lines appear in one log, so a harness must match the line to the side it means — with a fast
+attacker and a slow one, `find` on `|-damage|` alone can pick up the wrong Pokemon entirely.
+
+### Weather modifies a defensive stat, and a source/target flag cannot express that
+
+A field effect is on neither side. Modelling the consultation as a boolean "is this the attacker's"
+made Sandstorm's `onModifySpD` resolve to the *foe* variant of the stat hook, so a Rock type's special
+defence never rose in sand — the projector answered 126 where the sim dealt 56. Participants need three
+roles, not two: attacker, defender and field, with field always modifying whichever stat is being
+calculated.
+
+### `onAnyModifyBoost` belongs to accuracy *and* damage
+
+Unaware was implemented for accuracy, where it zeroes the attacker's accuracy boost, and left out of the
+damage census because `ModifyBoost` had been filed as an accuracy-only event. But the same event runs
+inside `calculateStat`, so Unaware also zeroes the offensive boost the damage formula reads. One handler
+name, two steps. Adding it to the damage signature made the census name Unaware immediately.
+
+### A hit-loop test that only reads HP cannot see most of the loop
+
+Measured 2026-09-10. The first version of the hit-loop comparison checked the target's remaining HP
+against the sim's, across every crit and roll of every hit. It passed — and so did four perturbations:
+
+| perturbation | why it survived |
+| --- | --- |
+| never break the loop when the target faints | a further hit on a 0 HP target clamps to 0 anyway, so **HP is identical** — only the delivered hit count differs |
+| never consume the Focus Sash | the item was not part of the comparison |
+| let Sturdy and Focus Sash fire below full HP | every scenario started at full HP |
+| swap Sturdy's and Focus Sash's order | no scenario gave one target both |
+
+The fixes were all in the test: compare `hp:item:lastItem` rather than hp alone, assert the `hits`
+marginal for a target that faints partway, and add scenarios that start below full HP and that carry
+Sturdy and Focus Sash together. **Reading only the most obvious field is the same mistake as testing at a
+level where the arithmetic truncates** — the comparison is only as strong as the narrowest thing it looks
+at.
+
+The Sturdy-and-Sash case is worth keeping for its own sake: Sturdy answers first at priority −30 and
+leaves the target on 1 HP, so the incoming damage is no longer lethal and the Sash at −40 never fires.
+Get the order backwards and the Sash is spent for nothing.
+
+### `setStatus` accepts a condition that does not exist
+
+`pokemon.setStatus('notastatus')` returns true and leaves `pokemon.status` holding the unknown id, so
+a read-back check passes. Scenario setup has to ask the generation whether the condition exists before
+applying it, or a typo becomes a Pokemon carrying a status nothing implements.
 
 ## The bug class that dominates: handlers that never fire
 
@@ -79,8 +367,71 @@ a mixture over ~900 sub-distributions that answers nobody's question. Refuse the
   and Sturdy only trigger at full HP, and a Sitrus threshold crossed in a different order gives a
   different result. `(hits, crits)` is a sound output *label*, but never a licence to enumerate
   combinations instead of permutations. Iterate hit by hit.
+- **Paralysis is not a link in the Speed modifier chain.** It carries
+  `onModifySpePriority: -101`, calls `finalModify` to collapse everything before it, and then applies
+  a plain `Math.floor(spe * 50 / 100)`. Chaining it as a 0.5 modifier instead agrees for most values
+  — 39,000 of 42,000 combinations of the supported Speed modifiers — and differs only where the
+  intermediate is odd in the right way. Blissey at −1 Speed under a Choice Scarf is one: 72 the real
+  way, 73 chained.
 - **The 16 damage rolls are not always 16.** Psywave's damage callback returns 101 equally likely
-  values. Do not bake the roll count into a kernel, a memo key, or a bucket layout.
+  values. Do not bake the roll count into a kernel, a memo key, or any packed representation.
+
+## Structural facts measured in `dmg`
+
+Observations about the old codebase, recorded without any claim about what should replace them.
+
+**Two types were doing four jobs.** The partial spec a caller writes, the complete battle, the
+invariants that hold across one advance, and the thing that actually varies between branches were all
+served by two overlapping types, and most of the trouble traced back to that overlap.
+
+**Copying dominated.** Advancing one branch ran `{...defender, hp, boosts, item, hurtThisTurn}` —
+25 fields copied to change 4 — plus a fresh state and sides array, about 430,000 times in a single
+ten-hit resolve.
+
+**Categorical vitals are low-cardinality.** Everything a move can change except `hp` — boosts, item,
+status, volatiles, pp — takes very few distinct values within one advance: usually one, up to about
+eight against Stamina or a consumable item. `hp` is the only dense axis.
+
+**The move was part of the merge key.** The pending action sat inside the state that outcomes were
+keyed by. Two consequences, both real bugs: a move-data branch flag leaked into resulting states and
+had to be scrubbed before accumulating, and outcomes that differed only by the move used failed to
+merge. What a state *carries* and what an outcome is *keyed by* are separate questions; `dmg`
+answered them with one object.
+
+**Five hand-rolled branch shapes.** The stochastic axes — move data, accuracy, hit count, damage roll
+and crit, secondaries, speed order — were expressed as five separate interfaces plus a bare
+`number[]`, each with its own denominator arithmetic, while a correct monadic `flatMap` sat unused
+forty lines away.
+
+**Crit and the damage rolls are one transition, not two.** Crit is an input to damage, not a property
+of the resulting state.
+
+**Termination is not derivable from the state.** A line of play can end mid-move, and a missed move
+leaves the state untouched, so nothing in the resulting state records that it ended. Whether a move
+is *done* and whether it *landed* are separately necessary: a move that connected and fainted the
+target still applies its secondaries, while a move that missed applies none.
+
+**Handler scope was a ceiling.** Four tables with three different scope shapes, one of them already a
+union. The narrowest scope was an arbitrary participant-shaped subset that excluded the field and the
+opposing Pokémon — at least 15 of 62 unimplemented abilities needed something it did not carry. The
+berry handlers mutated a throwaway context object, so they were wrong even when reached.
+
+**What one-sidedness baked in.** The action was singular and part of the state; the move resolver
+read attacker and target from it, fixing direction everywhere; speed was computed but never used to
+order anything, and ties were a branch nobody enumerated; residuals were not modelled at all and
+`onResidual` was declared but never called. The entire "unsupported" list was attacker-affecting —
+self effect, recoil, drain, crash damage, contact punishment — refused because a one-sided
+calculator had nowhere to put damage reflected back onto the attacker.
+
+**The exactness horizon sits around six hits.** Past that the integer counts leave the
+exactly-representable range. The arithmetic itself is fine — JS numbers are float64 already and
+summing positive counts has no cancellation, so sums past 2^53 stay correct to ~1e-16 relative — but
+an assertion of exact equality stops holding there. `dmg` spent real time chasing a phantom "merge
+bug" that was this horizon wearing the wrong error message.
+
+**Nothing underflows.** The smallest probability in a ten-hit enumeration is ~1e-36 against float64's
+~1e-308 floor. No branch needs discarding for representability, so pruning is always a deliberate
+choice rather than a necessity.
 
 ## Performance: what actually costs, in order
 
@@ -88,7 +439,7 @@ Measured across eight optimisation steps on `dmg`, which took a five-hit move fr
 and a ten-hit move from 127 ms to 55 ms.
 
 1. **Allocation, by a mile.** Copying 25-field participant objects per branch; ~430,000 per ten-hit
-   resolve. This is what the Build/Vitals split exists to kill.
+   resolve.
 2. **Redundant work hoisted out of loops.** Rebuilding the per-hit move object once per *bucket*
    rather than once per *hit* was 16.6% of runtime on its own.
 3. **Keys, but only when long.** Full state keys were 40% of runtime at their worst and 5% after

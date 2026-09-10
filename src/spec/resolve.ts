@@ -1,0 +1,206 @@
+import type {GenderName, Generation, Move, SideID} from '@pkmn/data';
+import {toID} from '@pkmn/data';
+import {known, refuse} from '../refuse';
+import type {
+  Action,
+  Battle,
+  BattleBuild,
+  BattleVitals,
+  Commitment,
+  ConditionSet,
+  ConditionState,
+  MoveBuild,
+  Participant,
+  PokemonBuild,
+  PokemonVitals,
+  SideBuild,
+  SideIndex,
+  SideVitals,
+} from '../state';
+import {NO_BOOSTS, NO_CONDITIONS, SIDE_IDS, computeStats, condition, conditionSet, moveAction, opposing} from '../state';
+import type {ActionSpec, BattleSpec, ConditionSpec, FieldSpec, PokemonSpec, SideSpec} from './types';
+
+const LEVEL = 100;
+const NATURE = 'Serious';
+const EV = 0;
+const IV = 31;
+const HAPPINESS = 255;
+const GENDER: GenderName = 'M';
+const TURN = 1;
+
+function maxpp(move: Move): number {
+  return move.noPPBoosts ? move.pp : Math.floor((move.pp * 8) / 5);
+}
+
+function conditionState(gen: Generation, spec: ConditionSpec, what: string): ConditionState {
+  const name = typeof spec === 'string' ? spec : spec.id;
+  known(gen.conditions.get(name), `${what} "${name}"`);
+  return condition(toID(name), typeof spec === 'string' ? {} : (spec.state ?? {}));
+}
+
+function statusState(gen: Generation, spec: ConditionSpec): ConditionState {
+  const name = typeof spec === 'string' ? spec : spec.id;
+  const found = known(gen.conditions.get(name), `status "${name}"`);
+  if (found.effectType !== 'Status') refuse(`"${name}" is a ${found.effectType}, not a status`);
+  return conditionState(gen, spec, 'status');
+}
+
+function conditions(gen: Generation, specs: readonly ConditionSpec[] | undefined, what: string): ConditionSet {
+  if (specs === undefined) return NO_CONDITIONS;
+  return conditionSet(specs.map(spec => conditionState(gen, spec, what)));
+}
+
+function actionSpecs(side: SideSpec): readonly ActionSpec[] {
+  const declared = Array.isArray(side.action) ? side.action : [side.action as ActionSpec | string];
+  return declared.map(entry => (typeof entry === 'string' ? {move: entry} : entry));
+}
+
+function teamSpecs(side: SideSpec): readonly PokemonSpec[] {
+  return Array.isArray(side.team) ? side.team : [side.team as PokemonSpec];
+}
+
+function movesFor(spec: PokemonSpec, named: readonly string[]): readonly string[] {
+  if (spec.moves !== undefined) return spec.moves;
+  const unique: string[] = [];
+  for (const name of named) if (!unique.some(seen => toID(seen) === toID(name))) unique.push(name);
+  return unique;
+}
+
+function pokemonBuild(gen: Generation, spec: PokemonSpec, named: readonly string[]): PokemonBuild {
+  const species = known(gen.species.get(spec.species), `species "${spec.species}"`);
+  const level = spec.level ?? LEVEL;
+  const nature = known(gen.natures.get(spec.nature ?? NATURE), `nature "${spec.nature ?? NATURE}"`);
+  const evs = gen.stats.fill({...spec.evs}, EV);
+  const ivs = gen.stats.fill({...spec.ivs}, IV);
+  const abilityName = spec.ability ?? species.abilities[0];
+  const teraName = spec.teraType ?? species.types[0];
+  const moves: readonly MoveBuild[] = movesFor(spec, named).map(name => {
+    const move = known(gen.moves.get(name), `move "${name}"`);
+    return {move, maxpp: maxpp(move)};
+  });
+  return {
+    species,
+    level,
+    nature,
+    evs,
+    ivs,
+    gender: spec.gender ?? species.gender ?? GENDER,
+    happiness: spec.happiness ?? HAPPINESS,
+    baseAbility: known(gen.abilities.get(abilityName), `ability "${abilityName}"`),
+    teraType: known(gen.types.get(teraName), `type "${teraName}"`).name,
+    stats: computeStats(gen, species, level, nature, evs, ivs),
+    moves,
+  };
+}
+
+function pokemonVitals(gen: Generation, spec: PokemonSpec, build: PokemonBuild): PokemonVitals {
+  const terastallized = spec.terastallized === true ? build.teraType : null;
+  const pp = spec.pp ?? build.moves.map(slot => slot.maxpp);
+  if (pp.length !== build.moves.length) refuse(`${build.species.name} has ${build.moves.length} moves but ${pp.length} pp entries`);
+  const hp = spec.hp ?? build.stats.hp;
+  if (hp < 0 || hp > build.stats.hp) refuse(`${build.species.name} has ${build.stats.hp} max hp and cannot be at ${hp}`);
+  return {
+    hp,
+    status: spec.status === undefined ? null : statusState(gen, spec.status),
+    boosts: {...NO_BOOSTS, ...spec.boosts},
+    ability: build.baseAbility,
+    item: spec.item === undefined ? null : known(gen.items.get(spec.item), `item "${spec.item}"`),
+    lastItem: spec.lastItem === undefined ? null : known(gen.items.get(spec.lastItem), `item "${spec.lastItem}"`),
+    types: terastallized === null ? build.species.types : [terastallized],
+    terastallized,
+    volatiles: conditions(gen, spec.volatiles, 'volatile'),
+    pp,
+  };
+}
+
+function activeIndices(side: SideSpec, team: readonly PokemonSpec[]): readonly number[] {
+  const active = side.active ?? [0];
+  for (const index of active) {
+    if (team[index] === undefined) refuse(`a side of ${team.length} has nothing at team index ${index}`);
+  }
+  return active;
+}
+
+function movesNamedAt(side: SideSpec, active: readonly number[], index: number): readonly string[] {
+  const declared = actionSpecs(side);
+  const named: string[] = [];
+  for (let position = 0; position < active.length; position++) {
+    if (active[position] !== index) continue;
+    const action = declared[position];
+    if (action === undefined) refuse(`a side with ${active.length} active declared ${declared.length} actions`);
+    named.push(action.move);
+  }
+  return named;
+}
+
+function target(spec: ActionSpec, side: SideIndex, position: number): Participant {
+  if (spec.target === undefined) return {side: opposing(side), position};
+  return {side: spec.target.side, position: spec.target.position ?? 0};
+}
+
+function slotOf(build: PokemonBuild, name: string): number {
+  const wanted = toID(name);
+  const slot = build.moves.findIndex(entry => entry.move.id === wanted);
+  if (slot < 0) refuse(`${build.species.name} has no move "${name}" to use`);
+  return slot;
+}
+
+type ResolvedSide = {
+  readonly build: SideBuild;
+  readonly vitals: SideVitals;
+  readonly actions: readonly Action[];
+};
+
+function resolveSide(gen: Generation, spec: SideSpec, side: SideIndex): ResolvedSide {
+  const team = teamSpecs(spec);
+  if (team.length === 0) refuse(`side ${SIDE_IDS[side]} has no team`);
+  const active = activeIndices(spec, team);
+  const builds = team.map((member, index) => pokemonBuild(gen, member, movesNamedAt(spec, active, index)));
+  const vitals = team.map((member, index) => {
+    const build = builds[index];
+    if (build === undefined) refuse(`side ${SIDE_IDS[side]} lost its build at index ${index}`);
+    return pokemonVitals(gen, member, build);
+  });
+  const declared = actionSpecs(spec);
+  if (declared.length !== active.length) refuse(`side ${SIDE_IDS[side]} has ${active.length} active and ${declared.length} actions`);
+  const actions = declared.map((action, position) => {
+    const index = active[position];
+    const build = index === undefined ? undefined : builds[index];
+    if (build === undefined) refuse(`side ${SIDE_IDS[side]} has no active in position ${position}`);
+    return moveAction(slotOf(build, action.move), target(action, side, position));
+  });
+  return {
+    build: {id: SIDE_IDS[side] as SideID, team: builds},
+    vitals: {active, pokemon: vitals, conditions: conditions(gen, spec.conditions, 'side condition')},
+    actions,
+  };
+}
+
+function resolveField(gen: Generation, spec: FieldSpec | undefined): BattleVitals['field'] {
+  return {
+    weather: spec?.weather === undefined ? null : conditionState(gen, spec.weather, 'weather'),
+    terrain: spec?.terrain === undefined ? null : conditionState(gen, spec.terrain, 'terrain'),
+    pseudoWeather: conditions(gen, spec?.pseudoWeather, 'field condition'),
+  };
+}
+
+export function resolve(spec: BattleSpec): Battle {
+  const gen = spec.gen;
+  const p1 = resolveSide(gen, spec.p1, 0);
+  const p2 = resolveSide(gen, spec.p2, 1);
+  const build: BattleBuild = {gen, sides: [p1.build, p2.build]};
+  const vitals: BattleVitals = {
+    turn: spec.turn ?? TURN,
+    field: resolveField(gen, spec.field),
+    sides: [p1.vitals, p2.vitals],
+  };
+  const commitment: Commitment = [p1.actions, p2.actions];
+  for (const side of [p1, p2]) {
+    for (const action of side.actions) {
+      const place = action.target;
+      const opposingActive = vitals.sides[place.side].active[place.position];
+      if (opposingActive === undefined) refuse(`an action targets side ${SIDE_IDS[place.side]} position ${place.position}, which is empty`);
+    }
+  }
+  return {build, vitals, commitment};
+}
