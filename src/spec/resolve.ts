@@ -1,5 +1,6 @@
 import type {GenderName, Generation, Move, SideID} from '@pkmn/data';
 import {toID} from '@pkmn/data';
+import {statusStates} from '../mechanics';
 import {known, refuse} from '../refuse';
 import type {
   Action,
@@ -17,7 +18,7 @@ import type {
   SideIndex,
   SideVitals,
 } from '../state';
-import {NO_BOOSTS, NO_CONDITIONS, SIDE_IDS, computeStats, condition, conditionSet, moveAction, opposing} from '../state';
+import {NO_BOOSTS, NO_CONDITIONS, SIDE_IDS, computeStats, condition, conditionSet, fresh, moveAction} from '../state';
 import type {ActionSpec, BattleSpec, ConditionSpec, FieldSpec, PokemonSpec, SideSpec} from './types';
 
 const LEVEL = 100;
@@ -35,14 +36,19 @@ function maxpp(move: Move): number {
 function conditionState(gen: Generation, spec: ConditionSpec, what: string): ConditionState {
   const name = typeof spec === 'string' ? spec : spec.id;
   known(gen.conditions.get(name), `${what} "${name}"`);
-  return condition(toID(name), typeof spec === 'string' ? {} : (spec.state ?? {}));
+  const stated = typeof spec === 'string' ? {} : (spec.state ?? {});
+  return condition(toID(name), {...fresh(gen, toID(name)).state, ...stated});
 }
 
 function statusState(gen: Generation, spec: ConditionSpec): ConditionState {
   const name = typeof spec === 'string' ? spec : spec.id;
   const found = known(gen.conditions.get(name), `status "${name}"`);
   if (found.effectType !== 'Status') refuse(`"${name}" is a ${found.effectType}, not a status`);
-  return conditionState(gen, spec, 'status');
+  const applied = conditionState(gen, spec, 'status');
+  if (Object.keys(applied.state).length > 0) return applied;
+  const opening = statusStates(applied.id);
+  if (opening.length > 1) refuse(`the status "${name}" starts in ${opening.length} different states, one of which the spec has to name`);
+  return condition(applied.id, opening[0] ?? {});
 }
 
 function conditions(gen: Generation, specs: readonly ConditionSpec[] | undefined, what: string): ConditionSet {
@@ -133,8 +139,8 @@ function movesNamedAt(side: SideSpec, active: readonly number[], index: number):
   return named;
 }
 
-function target(spec: ActionSpec, side: SideIndex, position: number): Participant {
-  if (spec.target === undefined) return {side: opposing(side), position};
+function target(spec: ActionSpec): Participant | null {
+  if (spec.target === undefined) return null;
   return {side: spec.target.side, position: spec.target.position ?? 0};
 }
 
@@ -167,7 +173,7 @@ function resolveSide(gen: Generation, spec: SideSpec, side: SideIndex): Resolved
     const index = active[position];
     const build = index === undefined ? undefined : builds[index];
     if (build === undefined) refuse(`side ${SIDE_IDS[side]} has no active in position ${position}`);
-    return moveAction(slotOf(build, action.move), target(action, side, position));
+    return moveAction(slotOf(build, action.move), target(action));
   });
   return {
     build: {id: SIDE_IDS[side] as SideID, team: builds},
@@ -197,9 +203,11 @@ export function resolve(spec: BattleSpec): Battle {
   const commitment: Commitment = [p1.actions, p2.actions];
   for (const side of [p1, p2]) {
     for (const action of side.actions) {
-      const place = action.target;
-      const opposingActive = vitals.sides[place.side].active[place.position];
-      if (opposingActive === undefined) refuse(`an action targets side ${SIDE_IDS[place.side]} position ${place.position}, which is empty`);
+      const place = action.declaredTarget;
+      if (place === null) continue;
+      if (vitals.sides[place.side].active[place.position] === undefined) {
+        refuse(`an action targets side ${SIDE_IDS[place.side]} position ${place.position}, which is empty`);
+      }
     }
   }
   return {build, vitals, commitment};

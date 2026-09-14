@@ -8,6 +8,17 @@ import {BOOST_IDS} from './vitals';
 
 const ABSENT = '-';
 
+function memoized<T extends object>(encode: (value: T) => string): (value: T) => string {
+  const seen = new WeakMap<T, string>();
+  return value => {
+    const found = seen.get(value);
+    if (found !== undefined) return found;
+    const built = encode(value);
+    seen.set(value, built);
+    return built;
+  };
+}
+
 function encodeCondition(entry: ConditionState): string {
   const fields = Object.keys(entry.state)
     .sort()
@@ -44,7 +55,7 @@ const POKEMON: Classification<PokemonVitals> = {
   pp: keyed(remaining => remaining.join(',')),
 };
 
-export const pokemonKey = keyEncoder(POKEMON);
+export const pokemonKey = memoized(keyEncoder(POKEMON));
 
 const SIDE: Classification<SideVitals> = {
   active: keyed(active => active.join(',')),
@@ -52,7 +63,7 @@ const SIDE: Classification<SideVitals> = {
   conditions: keyed(encodeConditions),
 };
 
-export const sideKey = keyEncoder(SIDE);
+export const sideKey = memoized(keyEncoder(SIDE));
 
 const FIELD: Classification<FieldVitals> = {
   weather: keyed(encodeOptionalCondition),
@@ -60,7 +71,7 @@ const FIELD: Classification<FieldVitals> = {
   pseudoWeather: keyed(encodeConditions),
 };
 
-export const fieldKey = keyEncoder(FIELD);
+export const fieldKey = memoized(keyEncoder(FIELD));
 
 const VITALS: Classification<BattleVitals> = {
   turn: keyed(String),
@@ -68,7 +79,7 @@ const VITALS: Classification<BattleVitals> = {
   sides: keyed(sides => sides.map(sideKey).join('#')),
 };
 
-export const vitalsKey = keyEncoder(VITALS);
+export const vitalsKey = memoized(keyEncoder(VITALS));
 
 const BATTLE: Classification<Battle> = {
   build: INVARIANT,

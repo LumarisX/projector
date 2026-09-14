@@ -3,8 +3,9 @@ import {CONDITIONS, borneBy, onField, ownConditions, participation, scope, type 
 import type {Distribution} from '../probability';
 import {certain, evenly, flatMap} from '../probability';
 import type {Battle, Participant} from '../state';
-import {actionAt, buildAt, moveBuild, places} from '../state';
+import {places} from '../state';
 import {actionSpeed} from './speed';
+import {declaredMove} from './variant';
 
 export type Ordering = readonly Participant[];
 
@@ -20,8 +21,7 @@ export function consultedForPriority(view: Scope): readonly Participation[] {
 }
 
 export function movePriority(battle: Battle, place: Participant): number {
-  const action = actionAt(battle.commitment, place);
-  const move: Move = moveBuild(buildAt(battle, place), action.slot).move;
+  const move: Move = declaredMove(battle, place);
   const view = scope(battle, place);
   let priority = move.priority;
   for (const entry of consultedForPriority(view)) priority = entry.priority?.(view, move, priority) ?? priority;

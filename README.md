@@ -25,9 +25,11 @@ Milestone 1 — one two-sided turn, oracle-exact — is **in progress**. What yo
 | ✅ `resolve(spec)` | build a complete battle from a partial description |
 | ✅ `executeMove(battle, place)` | the full distribution of states one move reaches, through multi-hit, accuracy, crits, damage rolls, endurance effects and item consumption |
 | ✅ `actionOrder(battle)` | the distribution of orders the declared actions resolve in, including speed ties |
-| 🚧 a whole-turn `project(battle)` | not assembled yet — the pieces above are not yet composed through residuals |
+| ✅ `projectTurn(battle)` | a whole two-sided turn — ordering, both moves, then the residual step, ending where the sim's turn ends |
+| ✅ `residuals(battle)` | the end-of-turn step on its own: weather damage, the status chip, Leftovers and every duration ticking down |
 
-Gen 9 only. Singles only. No switching, hazards or on-entry abilities. See
+Gen 9 only. Singles only. No switching or on-entry abilities — hazards and screens can be set, but
+nothing switches into them. See
 [`docs/SCOPE.md`](docs/SCOPE.md) for the full boundary.
 
 ## Install

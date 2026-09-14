@@ -5,7 +5,7 @@ import type {Distribution} from '../probability';
 import {branch, certain} from '../probability';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
-import {actionAt, buildAt, moveBuild} from '../state';
+import {attacked} from './target';
 
 const MULTIPLIERS: readonly {readonly upTo: number; readonly ceiling: number; readonly multipliers: readonly number[]}[] = [
   {upTo: 5, ceiling: 5, multipliers: [0, 16, 8, 4, 3, 2]},
@@ -58,13 +58,12 @@ export function blocksCrit(battle: Battle, place: Participant, target: Participa
   return blockedBy(view).some(entry => entry.blocksCrit?.(view, move) ?? false);
 }
 
-export function critical(battle: Battle, place: Participant): Distribution<boolean> {
-  const action = actionAt(battle.commitment, place);
-  const move = moveBuild(buildAt(battle, place), action.slot).move;
-  if (blocksCrit(battle, place, action.target, move)) return certain(false, critKey);
+export function critical(battle: Battle, place: Participant, move: Move): Distribution<boolean> {
+  const target = attacked(battle, place, move);
+  if (blocksCrit(battle, place, target, move)) return certain(false, critKey);
   if (move.willCrit === true) return certain(true, critKey);
   if (move.willCrit === false) return certain(false, critKey);
-  const ratio = critRatio(battle, place, action.target, move);
+  const ratio = critRatio(battle, place, target, move);
   if (ratio === 0) return certain(false, critKey);
   const multiplier = critMultiplier(battle.build.gen.num, ratio);
   return branch(

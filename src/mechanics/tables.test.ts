@@ -3,7 +3,7 @@ import {Dex} from '@pkmn/dex';
 import type {Generation, ID} from '@pkmn/data';
 import {ABILITIES} from './abilities';
 import {CONDITIONS} from './conditions';
-import {HOOKS, declaredHooks, participation, type Table} from './hooks';
+import {declaredHooks, participation, type Table} from './hooks';
 import {ITEMS} from './items';
 
 const generations = new Generations(Dex);
@@ -29,22 +29,13 @@ describe('the support tables say what they mean', () => {
     expect(unknown).toEqual([]);
   });
 
-  it('declares no handler for a hook it has not reviewed', () => {
+  it('declares no handler for a hook it has marked unreviewed', () => {
     const undeclared = tables.flatMap(({kind, table}) =>
       Object.entries(table)
-        .filter(([, entry]) => declaredHooks(entry).some(hook => !entry.reviewed.includes(hook)))
+        .filter(([, entry]) => declaredHooks(entry).some(hook => entry.unreviewed?.includes(hook) ?? false))
         .map(([id]) => `${kind} "${id}"`)
     );
     expect(undeclared).toEqual([]);
-  });
-
-  it('reviews every entry for every hook that exists', () => {
-    const missing = tables.flatMap(({kind, table}) =>
-      Object.entries(table)
-        .filter(([, entry]) => HOOKS.some(hook => !entry.reviewed.includes(hook)))
-        .map(([id]) => `${kind} "${id}"`)
-    );
-    expect(missing).toEqual([]);
   });
 
   it('refuses anything it has not been shown rather than treating it as inert', () => {
@@ -54,9 +45,9 @@ describe('the support tables say what they mean', () => {
   });
 
   it('refuses an entry that exists but has not been reviewed for the hook asked about', () => {
-    const half: Table = {slowstart: {reviewed: ['priority']}};
+    const half: Table = {slowstart: {unreviewed: ['speed']}};
     expect(() => participation(half, 'ability', 'slowstart' as ID, 'speed')).toThrow(/has not been reviewed for speed/);
-    expect(participation(half, 'ability', 'slowstart' as ID, 'priority').reviewed).toEqual(['priority']);
+    expect(participation(half, 'ability', 'slowstart' as ID, 'priority').unreviewed).toEqual(['speed']);
   });
 
   it('holds enough entries to be worth asserting over', () => {

@@ -3,7 +3,7 @@ import type {Participant} from './ids';
 export type MoveAction = {
   readonly kind: 'move';
   readonly slot: number;
-  readonly target: Participant;
+  readonly declaredTarget: Participant | null;
 };
 
 export type Action = MoveAction;
@@ -12,8 +12,8 @@ export type SideCommitment = readonly Action[];
 
 export type Commitment = readonly [SideCommitment, SideCommitment];
 
-export function moveAction(slot: number, target: Participant): MoveAction {
-  return {kind: 'move', slot, target};
+export function moveAction(slot: number, declaredTarget: Participant | null): MoveAction {
+  return {kind: 'move', slot, declaredTarget};
 }
 
 export function actionAt(commitment: Commitment, place: Participant): Action {

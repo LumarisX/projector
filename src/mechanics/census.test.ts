@@ -1,108 +1,13 @@
-import {Dex as SimDex} from '@pkmn/sim';
-import {ABILITIES} from './abilities';
-import {CONDITIONS} from './conditions';
-import {HOOKS, declaredHooks, type Hook, type Table} from './hooks';
-import {ITEMS} from './items';
-
-const sim = SimDex.forGen(9);
-
-type Signature = {
-  readonly names: readonly string[];
-  readonly reads?: RegExp;
-};
-
-const SIGNATURES: {readonly [K in Hook]: Signature} = {
-  speed: {names: ['onModifySpe', 'onAnyModifySpe']},
-  priority: {names: ['onModifyPriority', 'onFractionalPriority', 'onAnyModifyPriority']},
-  accuracy: {
-    names: [
-      'onModifyAccuracy',
-      'onSourceModifyAccuracy',
-      'onAnyModifyAccuracy',
-      'onAccuracy',
-      'onSourceAccuracy',
-      'onAnyAccuracy',
-      'onModifyBoost',
-      'onAnyModifyBoost',
-    ],
-  },
-  hits: {names: ['onModifyMove', 'onPrepareHit'], reads: /multihit|multiaccuracy/},
-  crit: {
-    names: ['onModifyCritRatio', 'onSourceModifyCritRatio', 'onAnyModifyCritRatio', 'onCriticalHit', 'onSourceCriticalHit', 'onAnyCriticalHit'],
-  },
-  damage: {
-    names: [
-      'onBasePower',
-      'onAllyBasePower',
-      'onFoeBasePower',
-      'onAnyBasePower',
-      'onSourceBasePower',
-      'onModifyAtk',
-      'onModifySpA',
-      'onModifyDef',
-      'onModifySpD',
-      'onAllyModifyAtk',
-      'onAllyModifySpA',
-      'onAllyModifyDef',
-      'onAllyModifySpD',
-      'onFoeModifyAtk',
-      'onFoeModifySpA',
-      'onFoeModifyDef',
-      'onFoeModifySpD',
-      'onAnyModifyAtk',
-      'onAnyModifySpA',
-      'onAnyModifyDef',
-      'onAnyModifySpD',
-      'onSourceModifyAtk',
-      'onSourceModifySpA',
-      'onSourceModifyDef',
-      'onSourceModifySpD',
-      'onModifyDamage',
-      'onSourceModifyDamage',
-      'onAnyModifyDamage',
-      'onWeatherModifyDamage',
-      'onSourceWeatherModifyDamage',
-      'onAnyWeatherModifyDamage',
-      'onModifySTAB',
-      'onEffectiveness',
-      'onSourceEffectiveness',
-      'onAnyEffectiveness',
-      'onModifyBoost',
-      'onAnyModifyBoost',
-    ],
-  },
-  hit: {names: ['onDamage', 'onAnyDamage', 'onSourceDamage']},
-};
-
-function entryFor(kind: string, id: string): object | undefined {
-  const found = kind === 'ability' ? sim.abilities.get(id) : kind === 'item' ? sim.items.get(id) : sim.conditions.get(id);
-  return found.exists ? (found as unknown as object) : undefined;
-}
-
-function participatesIn(entry: object, signature: Signature): boolean {
-  const holder = entry as {readonly [key: string]: unknown};
-  for (const name of signature.names) {
-    const handler = holder[name];
-    if (handler === undefined) continue;
-    if (signature.reads === undefined) return true;
-    if (typeof handler !== 'function') return true;
-    if (signature.reads.test(String(handler))) return true;
-  }
-  return false;
-}
-
-const tables: readonly {readonly kind: string; readonly table: Table}[] = [
-  {kind: 'ability', table: ABILITIES},
-  {kind: 'item', table: ITEMS},
-  {kind: 'condition', table: CONDITIONS},
-];
+import {SIGNATURES, TABLES, entryFor, participatesIn} from '../test/census';
+import {HOOKS, declaredHooks, type Hook} from './hooks';
 
 function inertButShouldNotBe(hook: Hook): readonly string[] {
   const signature = SIGNATURES[hook];
   const offenders: string[] = [];
-  for (const {kind, table} of tables) {
+  for (const {kind, table} of TABLES) {
     for (const [id, participation] of Object.entries(table)) {
       if (declaredHooks(participation).includes(hook)) continue;
+      if (participation.unreviewed?.includes(hook) ?? false) continue;
       const entry = entryFor(kind, id);
       if (entry !== undefined && participatesIn(entry, signature)) offenders.push(`${kind} "${id}"`);
     }

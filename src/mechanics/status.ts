@@ -1,0 +1,55 @@
+import type {ID, TypeName} from '@pkmn/data';
+import type {ConditionScalar} from '../state';
+
+export const BURN = 'brn' as ID;
+
+export const PARALYSIS = 'par' as ID;
+
+export const POISON = 'psn' as ID;
+
+export const TOXIC = 'tox' as ID;
+
+export const SLEEP = 'slp' as ID;
+
+export const FREEZE = 'frz' as ID;
+
+export const STATUS_IDS: readonly ID[] = [BURN, PARALYSIS, POISON, TOXIC, SLEEP, FREEZE];
+
+export const SANDSTORM = 'sandstorm' as ID;
+
+export const HAIL = 'hail' as ID;
+
+type Immunity = {readonly types: readonly TypeName[]; readonly since: number};
+
+const IMMUNE: {readonly [id: string]: Immunity} = {
+  [BURN]: {types: ['Fire'], since: 1},
+  [PARALYSIS]: {types: ['Electric'], since: 6},
+  [POISON]: {types: ['Poison', 'Steel'], since: 1},
+  [TOXIC]: {types: ['Poison', 'Steel'], since: 1},
+  [FREEZE]: {types: ['Ice'], since: 1},
+  [SANDSTORM]: {types: ['Ground', 'Rock', 'Steel'], since: 2},
+  [HAIL]: {types: ['Ice'], since: 3},
+};
+
+export function typeBlocks(gen: number, id: ID, types: readonly TypeName[]): boolean {
+  const immunity = IMMUNE[id];
+  if (immunity === undefined || gen < immunity.since) return false;
+  return types.some(type => immunity.types.includes(type));
+}
+
+export const IMMUNITIES: {readonly [id: string]: readonly TypeName[]} = Object.fromEntries(
+  Object.entries(IMMUNE).map(([id, immunity]) => [id, immunity.types])
+);
+
+const SLEEP_TURNS: readonly number[] = [2, 3, 4];
+
+export function statusStates(status: ID): readonly {readonly [key: string]: ConditionScalar}[] {
+  if (status === SLEEP) return SLEEP_TURNS.map(time => ({startTime: time, time}));
+  if (status === TOXIC) return [{stage: 0}];
+  return [{}];
+}
+
+export const SAMPLED_STATUS: {readonly [id: string]: readonly ID[]} = {
+  triattack: [BURN, PARALYSIS, FREEZE],
+  direclaw: [POISON, PARALYSIS, SLEEP],
+};

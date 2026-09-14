@@ -30,6 +30,7 @@
   ],
   "scripts": {
     "typecheck": "tsc -p . --noEmit",
+    "todo": "ts-node scripts/todo.ts",
     "build": "npm run build:cjs && npm run build:esm",
     "build:cjs": "tsc -p tsconfig.cjs.json && node scripts/write-module-type.mjs cjs commonjs",
     "build:esm": "tsc -p tsconfig.esm.json && node scripts/specify-esm-imports.mjs && node scripts/write-module-type.mjs esm module",

@@ -5,7 +5,8 @@ import type {Distribution} from '../probability';
 import {branch} from '../probability';
 import {refuse} from '../refuse';
 import type {Battle, BattleState, Participant} from '../state';
-import {actionAt, buildAt, moveBuild, vitalsAt} from '../state';
+import {vitalsAt} from '../state';
+import {attacked} from './target';
 
 const TOXIC = 'toxic' as ID;
 
@@ -88,10 +89,8 @@ export function moveAccuracy(state: BattleState, attacker: Participant, target: 
   return neverMisses(view, move) ? true : accuracy;
 }
 
-export function lands(battle: Battle, place: Participant): Distribution<boolean> {
-  const action = actionAt(battle.commitment, place);
-  const move = moveBuild(buildAt(battle, place), action.slot).move;
-  const accuracy = moveAccuracy(battle, place, action.target, move);
+export function lands(battle: Battle, place: Participant, move: Move): Distribution<boolean> {
+  const accuracy = moveAccuracy(battle, place, attacked(battle, place, move), move);
   const hits = accuracy === true ? 100 : Math.max(0, Math.min(100, accuracy));
   return branch(
     [

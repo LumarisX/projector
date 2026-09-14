@@ -16,18 +16,19 @@ export type OracleSet = {
   readonly teraType: string;
 };
 
-export type VolatileScalar = number | boolean | string;
+export type ConditionScalar = number | boolean | string;
 
-export type OracleVolatile = {
+export type OracleCondition = {
   readonly id: string;
-  readonly state?: {readonly [key: string]: VolatileScalar};
+  readonly state?: {readonly [key: string]: ConditionScalar};
 };
 
 export type ActiveState = {
   readonly hp?: number;
-  readonly status?: string;
+  readonly status?: OracleCondition;
   readonly boosts?: SparseBoostsTable;
-  readonly volatiles?: readonly OracleVolatile[];
+  readonly volatiles?: readonly OracleCondition[];
+  readonly pp?: readonly number[];
 };
 
 export const SOURCE_DEPENDENT: readonly string[] = [
@@ -57,13 +58,13 @@ export const SOURCE_DEPENDENT: readonly string[] = [
 export type OracleSide = {
   readonly team: readonly OracleSet[];
   readonly state?: ActiveState;
-  readonly conditions?: readonly string[];
+  readonly conditions?: readonly OracleCondition[];
 };
 
 export type OracleField = {
-  readonly weather?: string;
-  readonly terrain?: string;
-  readonly pseudoWeather?: readonly string[];
+  readonly weather?: OracleCondition;
+  readonly terrain?: OracleCondition;
+  readonly pseudoWeather?: readonly OracleCondition[];
 };
 
 export type OracleScenario = {
@@ -109,13 +110,23 @@ function applyActiveState(battle: Battle, side: 'p1' | 'p2', state: ActiveState)
   }
 
   if (state.status !== undefined) {
-    if (!battle.dex.conditions.get(state.status).exists) {
-      throw new Error(`oracle setup: "${state.status}" is not a condition this generation knows`);
+    const id = known(battle, state.status);
+    pokemon.setStatus(id, null, null, true);
+    if (pokemon.status !== id) {
+      throw new Error(`oracle setup: ${side} status is "${pokemon.status}" after setting "${id}"`);
     }
-    pokemon.setStatus(state.status, null, null, true);
-    if (pokemon.status !== toID(state.status)) {
-      throw new Error(`oracle setup: ${side} status is "${pokemon.status}" after setting "${state.status}"`);
-    }
+    readBack(pokemon.statusState as {[key: string]: unknown}, state.status, side);
+  }
+
+  if (state.pp !== undefined) {
+    state.pp.forEach((remaining, index) => {
+      const slot = pokemon.moveSlots[index];
+      if (slot === undefined) throw new Error(`oracle setup: ${side} has no move in slot ${index}`);
+      slot.pp = remaining;
+      if (slot.pp !== remaining) {
+        throw new Error(`oracle setup: ${side} ${slot.id} has ${slot.pp} pp after setting ${remaining}`);
+      }
+    });
   }
 
   if (state.volatiles !== undefined) applyVolatiles(battle, side, state.volatiles);
@@ -131,7 +142,22 @@ function applyActiveState(battle: Battle, side: 'p1' | 'p2', state: ActiveState)
   }
 }
 
-function applyVolatiles(battle: Battle, side: 'p1' | 'p2', volatiles: readonly OracleVolatile[]): void {
+function readBack(applied: {[key: string]: unknown} | undefined, wanted: OracleCondition, where: string): void {
+  if (applied === undefined) throw new Error(`oracle setup: ${where} has no "${wanted.id}" after adding it`);
+  const named = wanted.state ?? {};
+  for (const [key, value] of Object.entries(named)) {
+    applied[key] = value;
+    if (applied[key] !== value) {
+      throw new Error(`oracle setup: ${where} "${wanted.id}" ${key} is ${String(applied[key])} after setting ${String(value)}`);
+    }
+  }
+  const unasked = Object.keys(applied).filter(key => !PROVENANCE.has(key) && !(key in named));
+  if (unasked.length > 0) {
+    throw new Error(`oracle setup: applying "${wanted.id}" gave it ${unasked.sort().join(', ')}, which the spec did not set`);
+  }
+}
+
+function applyVolatiles(battle: Battle, side: 'p1' | 'p2', volatiles: readonly OracleCondition[]): void {
   const pokemon = battle[side].active[0];
   if (!pokemon) throw new Error(`oracle setup: ${side} has no active Pokemon`);
   for (const volatile of volatiles) {
@@ -143,55 +169,46 @@ function applyVolatiles(battle: Battle, side: 'p1' | 'p2', volatiles: readonly O
       throw new Error(`oracle setup: the volatile "${id}" behaves differently depending on who applied it, which a scenario cannot say`);
     }
     pokemon.addVolatile(id);
-    const applied = pokemon.volatiles[id] as {[key: string]: unknown} | undefined;
-    if (applied === undefined) throw new Error(`oracle setup: ${side} has no "${id}" after adding it`);
-    const named = volatile.state ?? {};
-    for (const [key, wanted] of Object.entries(named)) {
-      applied[key] = wanted;
-      if (applied[key] !== wanted) {
-        throw new Error(`oracle setup: ${side} "${id}" ${key} is ${String(applied[key])} after setting ${String(wanted)}`);
-      }
-    }
-    const unasked = Object.keys(applied).filter(key => !PROVENANCE.has(key) && !(key in named));
-    if (unasked.length > 0) {
-      throw new Error(`oracle setup: applying "${id}" gave it ${unasked.sort().join(', ')}, which the spec did not set`);
-    }
+    readBack(pokemon.volatiles[id] as {[key: string]: unknown} | undefined, volatile, side);
   }
 }
 
-function applySideConditions(battle: Battle, side: 'p1' | 'p2', conditions: readonly string[]): void {
-  for (const name of conditions) {
-    if (!battle.dex.conditions.get(name).exists) {
-      throw new Error(`oracle setup: "${name}" is not a condition this generation knows`);
-    }
-    battle[side].addSideCondition(name, 'debug');
-    if (!(toID(name) in battle[side].sideConditions)) {
-      throw new Error(`oracle setup: ${side} has no "${name}" after adding it`);
-    }
+function known(battle: Battle, wanted: OracleCondition): ID {
+  if (!battle.dex.conditions.get(wanted.id).exists) {
+    throw new Error(`oracle setup: "${wanted.id}" is not a condition this generation knows`);
+  }
+  return toID(wanted.id);
+}
+
+function applySideConditions(battle: Battle, side: 'p1' | 'p2', conditions: readonly OracleCondition[]): void {
+  for (const wanted of conditions) {
+    const id = known(battle, wanted);
+    battle[side].addSideCondition(id, 'debug');
+    readBack(battle[side].sideConditions[id] as {[key: string]: unknown} | undefined, wanted, side);
   }
 }
 
 function applyField(battle: Battle, field: OracleField): void {
   if (field.weather !== undefined) {
-    battle.field.setWeather(field.weather, 'debug');
-    if (battle.field.weather !== toID(field.weather)) {
-      throw new Error(`oracle setup: weather is "${battle.field.weather}" after setting "${field.weather}"`);
+    const id = known(battle, field.weather);
+    battle.field.setWeather(id, 'debug');
+    if (battle.field.weather !== id) {
+      throw new Error(`oracle setup: weather is "${battle.field.weather}" after setting "${id}"`);
     }
+    readBack(battle.field.weatherState as {[key: string]: unknown}, field.weather, 'the field');
   }
   if (field.terrain !== undefined) {
-    battle.field.setTerrain(field.terrain, 'debug');
-    if (battle.field.terrain !== toID(field.terrain)) {
-      throw new Error(`oracle setup: terrain is "${battle.field.terrain}" after setting "${field.terrain}"`);
+    const id = known(battle, field.terrain);
+    battle.field.setTerrain(id, 'debug');
+    if (battle.field.terrain !== id) {
+      throw new Error(`oracle setup: terrain is "${battle.field.terrain}" after setting "${id}"`);
     }
+    readBack(battle.field.terrainState as {[key: string]: unknown}, field.terrain, 'the field');
   }
-  for (const name of field.pseudoWeather ?? []) {
-    if (!battle.dex.conditions.get(name).exists) {
-      throw new Error(`oracle setup: "${name}" is not a condition this generation knows`);
-    }
-    battle.field.addPseudoWeather(name, 'debug');
-    if (!(toID(name) in battle.field.pseudoWeather)) {
-      throw new Error(`oracle setup: the field has no "${name}" after adding it`);
-    }
+  for (const wanted of field.pseudoWeather ?? []) {
+    const id = known(battle, wanted);
+    battle.field.addPseudoWeather(id, 'debug');
+    readBack(battle.field.pseudoWeather[id] as {[key: string]: unknown} | undefined, wanted, 'the field');
   }
 }
 

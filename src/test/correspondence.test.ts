@@ -1,75 +1,16 @@
 import {Generations} from '@pkmn/data';
 import {Dex} from '@pkmn/dex';
-import type {BattleSnapshot, BoostsSnapshot, EffectSnapshot, PokemonSnapshot, SideSnapshot} from './oracle';
+import type {BattleSnapshot} from './oracle';
 import {buildBattle, oracleScenario, snapshotBattle} from './oracle';
+import {snapshotOf} from './comparison';
 import {resolve} from '../spec';
 import type {BattleSpec} from '../spec';
-import type {Battle, ConditionSet, ConditionState, PokemonBuild, PokemonVitals} from '../state';
-import {BOOST_IDS} from '../state';
 
 const gen = new Generations(Dex).get(9);
 
-function effect(entry: ConditionState): EffectSnapshot {
-  return {id: entry.id, state: entry.state, opaque: []};
-}
-
-function effects(set: ConditionSet): readonly EffectSnapshot[] {
-  return set.map(effect);
-}
-
-function boosts(vitals: PokemonVitals): BoostsSnapshot {
-  const table = {} as {[K in (typeof BOOST_IDS)[number]]: number};
-  for (const id of BOOST_IDS) table[id] = vitals.boosts[id];
-  return table as BoostsSnapshot;
-}
-
-function projectPokemon(build: PokemonBuild, vitals: PokemonVitals, active: boolean): PokemonSnapshot {
-  return {
-    species: build.species.name,
-    active,
-    hp: vitals.hp,
-    maxhp: build.stats.hp,
-    fainted: vitals.hp <= 0,
-    status: vitals.status?.id ?? '',
-    statusState: vitals.status === null ? null : effect(vitals.status),
-    boosts: boosts(vitals),
-    ability: vitals.ability.id,
-    item: vitals.item?.id ?? '',
-    lastItem: vitals.lastItem?.id ?? '',
-    types: vitals.types,
-    terastallized: vitals.terastallized,
-    volatiles: effects(vitals.volatiles),
-    moves: build.moves.map((slot, index) => ({id: slot.move.id, pp: vitals.pp[index]!, maxpp: slot.maxpp, disabled: false})),
-  };
-}
-
-function projectSide(battle: Battle, side: 0 | 1): SideSnapshot {
-  const build = battle.build.sides[side];
-  const vitals = battle.vitals.sides[side];
-  return {
-    id: build.id,
-    pokemon: build.team.map((member, index) => projectPokemon(member, vitals.pokemon[index]!, vitals.active.includes(index))),
-    conditions: effects(vitals.conditions),
-  };
-}
-
-function project(battle: Battle): BattleSnapshot {
-  return {
-    turn: battle.vitals.turn,
-    ended: false,
-    winner: null,
-    field: {
-      weather: battle.vitals.field.weather === null ? null : effect(battle.vitals.field.weather),
-      terrain: battle.vitals.field.terrain === null ? null : effect(battle.vitals.field.terrain),
-      pseudoWeather: effects(battle.vitals.field.pseudoWeather),
-    },
-    sides: [projectSide(battle, 0), projectSide(battle, 1)],
-  };
-}
-
 function setUpBoth(spec: BattleSpec): {projected: BattleSnapshot; sim: BattleSnapshot} {
   const battle = resolve(spec);
-  return {projected: project(battle), sim: snapshotBattle(buildBattle(oracleScenario(battle)))};
+  return {projected: snapshotOf(battle), sim: snapshotBattle(buildBattle(oracleScenario(battle)))};
 }
 
 describe('a resolved battle is the battle the sim builds from the same spec', () => {

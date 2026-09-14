@@ -1,4 +1,4 @@
-import type {ID} from '@pkmn/data';
+import type {Generation, ID} from '@pkmn/data';
 
 export type ConditionScalar = number | boolean | string;
 
@@ -13,6 +13,11 @@ export const NO_CONDITIONS: ConditionSet = [];
 
 export function condition(id: ID, state: {readonly [key: string]: ConditionScalar} = {}): ConditionState {
   return {id, state};
+}
+
+export function fresh(gen: Generation, id: ID): ConditionState {
+  const duration = gen.conditions.get(id)?.duration;
+  return condition(id, duration === undefined ? {} : {duration});
 }
 
 export function getCondition(set: ConditionSet, id: ID): ConditionState | undefined {

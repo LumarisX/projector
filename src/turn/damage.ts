@@ -6,7 +6,8 @@ import type {Distribution} from '../probability';
 import {evenly, flatMap, label} from '../probability';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
-import {actionAt, buildAt, moveBuild, vitalsAt} from '../state';
+import {vitalsAt} from '../state';
+import {attacked} from './target';
 import {critKey, critical} from './crit';
 import {boosted} from './speed';
 
@@ -26,20 +27,30 @@ export const VARIABLE_POWER: readonly string[] = [
   'acrobatics',
   'assurance',
   'avalanche',
+  'barbbarrage',
   'beatup',
   'boltbeak',
+  'brine',
+  'collisioncourse',
   'crushgrip',
   'dragonenergy',
   'echoedvoice',
   'electroball',
+  'electrodrift',
   'eruption',
+  'expandingforce',
+  'facade',
+  'ficklebeam',
   'firepledge',
   'fishiousrend',
   'flail',
   'frustration',
   'furycutter',
+  'fusionbolt',
+  'fusionflare',
   'grassknot',
   'grasspledge',
+  'gravapple',
   'gyroball',
   'hardpress',
   'heatcrash',
@@ -47,14 +58,19 @@ export const VARIABLE_POWER: readonly string[] = [
   'hex',
   'iceball',
   'infernalparade',
+  'knockoff',
+  'lashout',
   'lastrespects',
   'lowkick',
+  'mistyexplosion',
   'payback',
   'pikapapow',
   'powertrip',
+  'psyblade',
   'punishment',
   'pursuit',
   'ragefist',
+  'retaliate',
   'return',
   'revenge',
   'reversal',
@@ -62,6 +78,8 @@ export const VARIABLE_POWER: readonly string[] = [
   'rollout',
   'round',
   'smellingsalts',
+  'solarbeam',
+  'solarblade',
   'spitup',
   'stompingtantrum',
   'storedpower',
@@ -71,6 +89,7 @@ export const VARIABLE_POWER: readonly string[] = [
   'triplekick',
   'trumpcard',
   'veeveevolley',
+  'venoshock',
   'wakeupslap',
   'waterpledge',
   'watershuriken',
@@ -181,10 +200,19 @@ export function effectiveness(view: Engagement, move: Move): number {
   return Math.max(-6, Math.min(6, steps));
 }
 
-export function damageAt(battle: Battle, place: Participant, hit: Hit): number {
-  const action = actionAt(battle.commitment, place);
-  const move = moveBuild(buildAt(battle, place), action.slot).move;
-  const view = engagement(battle, place, action.target);
+type Charge = {
+  readonly view: Engagement;
+  readonly move: Move;
+  readonly consulted: readonly Consulted[];
+  readonly landing: Landing;
+  readonly typeMod: number;
+  readonly stab: number | null;
+  readonly burned: boolean;
+  readonly base: number;
+};
+
+function charged(battle: Battle, place: Participant, move: Move, crit: boolean, typeMod: number): Charge {
+  const view = engagement(battle, place, attacked(battle, place, move));
   if (move.category === 'Status') refuse(`the move "${move.name}" deals no damage`);
   if (move.damage !== undefined) refuse(`the move "${move.name}" deals a fixed amount of damage, which this does not model`);
   if (move.ohko) refuse(`the move "${move.name}" wins by a one-hit KO rule this does not model`);
@@ -193,26 +221,40 @@ export function damageAt(battle: Battle, place: Participant, hit: Hit): number {
   const physical = move.category === 'Physical';
   const attackStat: DamageStat = physical ? 'atk' : 'spa';
   const defenseStat: DamageStat = physical ? 'def' : 'spd';
-  const attack = statOf(view, move, attackStat, stageFor(view, move, attackStat, hit.crit));
-  const defense = statOf(view, move, defenseStat, stageFor(view, move, defenseStat, hit.crit));
+  const attack = statOf(view, move, attackStat, stageFor(view, move, attackStat, crit));
+  const defense = statOf(view, move, defenseStat, stageFor(view, move, defenseStat, crit));
   const level = selfBuild(attacking(view)).level;
 
   let damage = truncate(truncate(truncate(truncate((2 * level) / 5 + 2) * power * attack) / defense) / 50) + 2;
 
   const consulted = borneByBoth(view, 'damage');
-  const landing: Landing = {crit: hit.crit, typeMod: hit.typeMod};
+  const landing: Landing = {crit, typeMod};
   damage = applied(
     damage,
     consulted.map(({entry}) => entry.weatherModifyDamage?.(view, move, landing, damage) ?? null)
   );
-  if (hit.crit) damage = truncate(damage * CRIT_MODIFIER);
-  damage = truncate(truncate(damage * (100 - hit.roll)) / 100);
-  if (move.type !== NEUTRAL_TYPE) damage = modify(damage, stabFor(view, move));
-  for (let step = 0; step < hit.typeMod; step++) damage *= 2;
-  for (let step = 0; step > hit.typeMod; step--) damage = truncate(damage / 2);
-  if (selfVitals(attacking(view)).status?.id === BURN && physical && selfVitals(attacking(view)).ability.id !== GUTS) {
-    damage = modify(damage, 1, 2);
-  }
+  if (crit) damage = truncate(damage * CRIT_MODIFIER);
+
+  const attacker = selfVitals(attacking(view));
+  return {
+    view,
+    move,
+    consulted,
+    landing,
+    typeMod,
+    stab: move.type === NEUTRAL_TYPE ? null : stabFor(view, move),
+    burned: attacker.status?.id === BURN && physical && attacker.ability.id !== GUTS,
+    base: damage,
+  };
+}
+
+function rolled(charge: Charge, roll: number): number {
+  const {view, move, consulted, landing, typeMod} = charge;
+  let damage = truncate(truncate(charge.base * (100 - roll)) / 100);
+  if (charge.stab !== null) damage = modify(damage, charge.stab);
+  for (let step = 0; step < typeMod; step++) damage *= 2;
+  for (let step = 0; step > typeMod; step--) damage = truncate(damage / 2);
+  if (charge.burned) damage = modify(damage, 1, 2);
   damage = applied(
     damage,
     consulted.map(({entry, role}) => {
@@ -223,24 +265,24 @@ export function damageAt(battle: Battle, place: Participant, hit: Hit): number {
   return damage === 0 ? 1 : truncate(damage, 16);
 }
 
-export function typeModOf(battle: Battle, place: Participant): number {
-  const action = actionAt(battle.commitment, place);
-  const move = moveBuild(buildAt(battle, place), action.slot).move;
-  return effectiveness(engagement(battle, place, action.target), move);
+export function damageAt(battle: Battle, place: Participant, move: Move, hit: Hit): number {
+  return rolled(charged(battle, place, move, hit.crit, hit.typeMod), hit.roll);
 }
 
-export function damageRoll(battle: Battle, place: Participant): Distribution<number> {
-  const typeMod = typeModOf(battle, place);
-  return flatMap(critical(battle, place), damageKey, crit =>
-    label(
-      evenly(
-        [...Array(ROLLS).keys()].map(roll => damageAt(battle, place, {crit, typeMod, roll})),
-        damageKey
-      ),
-      'crits',
-      crit ? 1 : 0
-    )
-  );
+export function damagesAt(battle: Battle, place: Participant, move: Move, landing: Landing): Distribution<number> {
+  const charge = charged(battle, place, move, landing.crit, landing.typeMod);
+  const damages: number[] = [];
+  for (let roll = 0; roll < ROLLS; roll++) damages.push(rolled(charge, roll));
+  return evenly(damages, damageKey);
+}
+
+export function typeModOf(battle: Battle, place: Participant, move: Move): number {
+  return effectiveness(engagement(battle, place, attacked(battle, place, move)), move);
+}
+
+export function damageRoll(battle: Battle, place: Participant, move: Move): Distribution<number> {
+  const typeMod = typeModOf(battle, place, move);
+  return flatMap(critical(battle, place, move), damageKey, crit => label(damagesAt(battle, place, move, {crit, typeMod}), 'crits', crit ? 1 : 0));
 }
 
 export {critKey};

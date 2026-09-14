@@ -6,6 +6,7 @@ import {ONE, add, multiply, support, type Distribution, type Rational} from '../
 import {participant} from '../state';
 import {oracleScenario, outcomes, runTurn, type Decision} from '../test/oracle';
 import {critical} from './crit';
+import {declaredMove} from './variant';
 
 const gen = new Generations(Dex).get(9);
 
@@ -26,7 +27,8 @@ function shape(distribution: Distribution<boolean>): string {
 }
 
 function projected(spec: BattleSpec): string {
-  return shape(critical(resolve(spec), ATTACKER));
+  const battle = resolve(spec);
+  return shape(critical(battle, ATTACKER, declaredMove(battle, ATTACKER)));
 }
 
 function rollsDamage(point: Decision['point']): boolean {
@@ -85,11 +87,11 @@ describe('the crit chance the projector declares is the one the sim rolls', () =
     {what: 'Focus Energy on a high-crit move', spec: spec({...GRENINJA, volatiles: ['focusenergy']}, 'Night Slash', BLISSEY)},
     {
       what: 'Laser Focus, which guarantees a crit outright',
-      spec: spec({...GRENINJA, volatiles: [{id: 'laserfocus', state: {duration: 2}}]}, 'Water Gun', BLISSEY),
+      spec: spec({...GRENINJA, volatiles: ['laserfocus']}, 'Water Gun', BLISSEY),
     },
     {
       what: 'Laser Focus against Shell Armor, which still blocks it',
-      spec: spec({...GRENINJA, volatiles: [{id: 'laserfocus', state: {duration: 2}}]}, 'Water Gun', {species: 'Lapras', ability: 'Shell Armor'}),
+      spec: spec({...GRENINJA, volatiles: ['laserfocus']}, 'Water Gun', {species: 'Lapras', ability: 'Shell Armor'}),
     },
   ];
 
@@ -137,13 +139,11 @@ describe('volatiles the oracle cannot set up, so these are read from the sim’s
   });
 
   it('makes Laser Focus certain whatever the move', () => {
-    expect(projected(spec({...GRENINJA, volatiles: [{id: 'laserfocus', state: {duration: 2}}]}, 'Water Gun', BLISSEY))).toBe('true:1/1');
+    expect(projected(spec({...GRENINJA, volatiles: ['laserfocus']}, 'Water Gun', BLISSEY))).toBe('true:1/1');
   });
 
   it('still lets Shell Armor block Laser Focus', () => {
-    expect(
-      projected(spec({...GRENINJA, volatiles: [{id: 'laserfocus', state: {duration: 2}}]}, 'Water Gun', {species: 'Lapras', ability: 'Shell Armor'}))
-    ).toBe('false:1/1');
+    expect(projected(spec({...GRENINJA, volatiles: ['laserfocus']}, 'Water Gun', {species: 'Lapras', ability: 'Shell Armor'}))).toBe('false:1/1');
   });
 });
 

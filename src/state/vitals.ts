@@ -57,6 +57,30 @@ export function withHp(vitals: PokemonVitals, hp: number): PokemonVitals {
   return hp === vitals.hp ? vitals : {...vitals, hp};
 }
 
+export function withStatus(vitals: PokemonVitals, status: ConditionState | null): PokemonVitals {
+  return {...vitals, status};
+}
+
+export function withVolatiles(vitals: PokemonVitals, volatiles: ConditionSet): PokemonVitals {
+  return {...vitals, volatiles};
+}
+
+export function withConditions(side: SideVitals, conditions: ConditionSet): SideVitals {
+  return {...side, conditions};
+}
+
+export function withWeather(field: FieldVitals, weather: ConditionState | null): FieldVitals {
+  return {...field, weather};
+}
+
+export function withTerrain(field: FieldVitals, terrain: ConditionState | null): FieldVitals {
+  return {...field, terrain};
+}
+
+export function withPseudoWeather(field: FieldVitals, pseudoWeather: ConditionSet): FieldVitals {
+  return {...field, pseudoWeather};
+}
+
 export function withPp(vitals: PokemonVitals, slot: number, remaining: number): PokemonVitals {
   const next = [...vitals.pp];
   if (next[slot] === undefined) throw new Error(`no pp tracked for move slot ${slot}`);

@@ -290,6 +290,362 @@ Get the order backwards and the Sash is spent for nothing.
 a read-back check passes. Scenario setup has to ask the generation whether the condition exists before
 applying it, or a typo becomes a Pokemon carrying a status nothing implements.
 
+### Recoil and drain read the damage *dealt*, and that is what keeps merging sound
+
+Measured 2026-09-11. `move.totalDamage` accumulates what `Pokemon.damage` actually took off, not what
+`getDamage` rolled: an overkill roll against a target on 40 HP contributes 40. Drain is the same — it
+heals `round(dealt × d₀/d₁)` from inside `spreadDamage`, after the clamp.
+
+That is load-bearing for this projector, not a detail. Two damage rolls that both leave the target on
+0 HP merge into one outcome, and the recoil they owe is equal *because the damage they dealt was
+equal*. Damage dealt is recoverable from the state delta — the target's HP before the move minus its
+HP after — so the self-effect step needs no carried field, and a field carrying it would be exactly
+`dmg`'s worst bug shape: something that drives later evolution while sitting outside the merge key.
+
+**This holds only while nothing else moves the target's HP mid-move.** A Substitute taking the hit, a
+Sitrus Berry firing between hits, or drain aimed at a second target all break the derivation, and the
+step will need the dealt total threaded through the hit loop as a keyed quantity at that point.
+
+### The move's effects on its user happen in three different places
+
+They read like one step and are not. In order: **drain** fires per hit, inside `spreadDamage`;
+**recoil** fires once after the whole hit loop, off the accumulated `move.totalDamage`; **crash**
+(`hasCrashDamage`) fires from `MoveFail`, on the branch where the move never connected; and the
+**item toll** (Life Orb, Shell Bell) fires last, in `AfterMoveSecondarySelf` back in `useMoveInner`.
+
+The interaction that is easy to get wrong from the outside: **Sheer Force suppresses the whole
+`AfterMoveSecondarySelf` step**, not Life Orb specifically. `if (!(move.hasSheerForce &&
+pokemon.hasAbility('sheerforce')))` guards the event itself, so anything living there stops. Modelled
+as an item rule rather than a step suppression it would be wrong for every other participant in that
+event.
+
+`struggleRecoil` is the odd one out again: it goes through `directDamage`, which skips the `Damage`
+event entirely, so neither Magic Guard nor Rock Head sees it. Struggle is refused here anyway — its
+`onModifyMove` retypes it to `???`, which the damage step does not model.
+
+### Comparing the whole snapshot found four wrong answers the narrow comparison passed
+
+Measured 2026-09-11, on the first turn that resolved both sides. The move-level harness compared
+`hp:item:lastItem` for the two actives. The turn-level one compares the **entire** `BattleSnapshot` —
+every Pokémon on both teams, pp, boosts, volatiles, status, types, tera, side conditions and field —
+with only `turn`, `ended` and `winner` held out, each for a named reason. It immediately caught:
+
+| what the narrow comparison missed | what is true |
+| --- | --- |
+| a move with no pp left quietly did nothing | the sim **Struggles**, so the projector must refuse |
+| a fainted Pokémon stayed `active` | `faintMessages` sets `isActive = false` before the turn ends |
+| an unmodelled 10% secondary | it reweighs outcomes without changing the state they key on |
+| a crash move whose target was gone crashed | the sim fails on "no target" *before* `MoveFail` runs |
+
+Only the first of those is visible in HP at all, and only in a scenario nobody would think to write.
+**A turn-level comparison should read the whole resulting state; the fields are already there.** The
+cost is unreadable failures, which is fixed by diffing the flattened snapshots and naming the paths
+that differ rather than printing two 4KB strings.
+
+### A move aimed at a Pokémon that has fainted still spends pp, and does nothing else
+
+Three separate facts, each checked against the sim rather than assumed:
+
+`getTarget` does **not** return null for a fainted foe — it falls through to `getRandomTarget`, which
+in singles hands back the fainted foe itself. `getMoveTargets` then drops it, leaving `targets` empty,
+and `useMoveInner` returns on `if (!targets.length)` — which sits *above* the `MoveFail` call. So
+High Jump Kick into a Pokémon that fainted itself the same turn does **not** crash.
+
+PP is already gone by then: `runMove` deducts it before `useMove` is ever called. The Pressure extra
+is deducted separately, inside `useMoveInner`, and only for the move's pressure targets.
+
+This is reachable in singles only because a Pokémon can faint *on its own turn* — Life Orb, recoil,
+crash or contact punishment — and only when the side has a bench, since a 1v1 KO ends the battle and
+cancels what is left of the turn.
+
+### A fainted Pokémon's status is set by the switch request, not by fainting
+
+`faintMessages` clears volatiles, zeroes boosts and sets `isActive = false`, but it never writes
+`status`. That happens in `checkFainted()`, which runs when the battle asks the side for a
+replacement — so a Pokémon that faints in a 1v1 ends the turn with status `''` while one that faints
+with a bench behind it ends with `'fnt'`. Modelling either as the rule is wrong; the comparison
+normalises a fainted Pokémon's status on both sides and says so, because the difference is switching,
+which v1 does not model.
+
+Neighbouring trap, checked and harmless: `clearVolatile(false)` resets `moveSlots` to
+`baseMoveSlots.slice()`, which looks like it restores pp. It does not — the slice copies the array but
+shares the slot objects, and `deductPP` mutates the slot, so the deduction survives the faint.
+
+### Label axes convolve across both sides, so `hits` and `crits` become turn-wide
+
+`flatMap` adds numeric label axes when two steps both set them. That is what makes crit counts add
+across the hits of one move, and it keeps working when the turn composes two moves: the axes end up
+counting the hits and crits of the **turn**, not of a side. That is a sensible marginal and it comes
+for free, but it means `marginal(turn, 'crits')` cannot answer "did the attacker crit" — a per-side
+question needs per-side axes, which nothing needs yet.
+
+### Contact punishment is a fraction of the *attacker's* max HP, and it fires on the killing blow
+
+Measured 2026-09-11. `roughskin`, `ironbarbs` and `rockyhelmet` all read `source.baseMaxhp` — the
+attacker's maximum, not the target's. Reading it off the Pokémon holding the ability is the obvious
+mistake and no test of a mirror matchup would catch it.
+
+The `DamagingHit` event runs **even when the hit fainted the target**, which is not obvious from the
+event's position in the hit loop. The proof is in the dex rather than the engine: Aftermath's own
+handler opens with `if (!target.hp && …)`, which is only reachable because the event fires for a
+fainted holder.
+
+Contact itself, in gen 9, is `move.flags['contact']` and one inline exception for Protective Pads.
+Long Reach and Punching Glove do not participate in the check at all — they **delete the flag** in
+`onModifyMove` before anything reads it. All three are refused here by absence from the tables, so a
+team carrying one raises rather than answering as though it made contact.
+
+### `onDamagingHitOrder` is an order, not a priority, and nothing can currently tell
+
+Every other `*Order` field in these tables mirrors a sim `*Priority` and sorts **descending**.
+`onDamagingHitOrder` mirrors `order`, which `comparePriority` sorts **ascending** — Rough Skin at 1
+answers before Rocky Helmet at 2, and an entry with no order answers last. The field is stored with
+the sim's own numbers and sorted ascending, which is inconsistent with its neighbours and correct
+against the sim; correspondence with the sim is the more useful of the two.
+
+**No scenario here distinguishes the order, and that is recorded rather than papered over.** Every
+punisher currently subtracts a fixed fraction of the attacker's maximum HP, and the only nonlinearity
+is the clamp at zero, so the sum is order-independent. It becomes observable when a punisher does
+something other than damage — Static's paralysis, a Weakness Policy's boost — and those are refused
+today. Do not read the passing suite as evidence the ordering is right.
+
+### The pre-merge key inside a hit has to be a *full* key
+
+`oneHit` collapses the 16 damage rolls into distinct outcomes with a short string key before handing
+them to `branch`, which is a real speedup and a live hazard: two genuinely different states sharing a
+key are merged onto whichever was seen first, silently. The key is the target's resulting HP plus
+whether its item was spent, which stays sound only because everything applied afterwards — drain, then
+contact punishment — is a deterministic function of that resulting state. Anything added to the hit
+whose effect is **not** derivable from the key has to extend the key, or outcomes disappear with no
+error anywhere.
+
+### A silent wrong answer the census structurally cannot see: Air Balloon
+
+Air Balloon was sitting in the supported items list as inert. It grants Ground immunity, and it does
+so through `Pokemon#isGrounded` rather than any handler, so every hook signature the census scans for
+misses it — exactly the limit already recorded for `heatproof` and for handlers with no hook to be
+inert *for*. Earthquake into an Air Balloon returned a damage roll where the sim deals nothing.
+
+It is now marked `unreviewed` for `damage`, `hit` and `damagingHit`, so it refuses instead of
+answering. That is the shape of the fix whenever a mechanic is real but unmodelled: refuse for the
+hooks it would corrupt, rather than deleting the entry and losing the hooks it genuinely sits out.
+
+### The attacker can now faint in the middle of its own move
+
+The hit loop had one break condition — the target fainting. Contact punishment adds a second: the sim
+breaks on `if (!pokemon.hp && targets.length === 1)`, and it increments the hit counter first, so the
+hit that killed the attacker still counts as delivered. Without that break a three-hit move lands its
+third hit off a fainted attacker, which changes the *target's* HP — so the failure is visible on the
+side you would not be watching.
+
+### The census bites across hooks, not just within one
+
+Adding Rock Head for the new `self` hook failed the census for **`hit`** instead: its `onDamage`
+matches that signature too, and the entry was silently inert for it. Rock Head's handler only fires
+for `effect.id === 'recoil'`, so it genuinely does nothing at the move-damage hook — but the census
+cannot read a handler's body, and the fix is the established idiom of declaring the hook with a
+handler that answers nothing (`damageTaken: () => null`, as Magic Guard already did).
+
+An entry marked `unreviewed` for a hook is now skipped by that census: it refuses loudly when
+consulted, which is the opposite of silently inert, and holding it to the same bar would force a
+choice between implementing a mechanic and deleting the entry outright.
+
+### The residual step does not run at all when a replacement is owed
+
+Measured 2026-09-13. `turnLoop` queues one `residual` action behind the moves. `runAction` returns
+early the moment any side has a Pokémon to replace, `turnLoop` returns on that, and the queued
+residual action is never reached. So a turn where anything fainted ends **before** the weather, the
+status chip and the Leftovers — and the turn counter does not move either, because `nextTurn` is
+downstream of the same return.
+
+Both halves were wrong here at first, in the way a narrow comparison hides: a burned attacker that
+KO'd its target was projected 40 HP lower than the sim had it, and every fainting scenario disagreed
+on `turn`. Reading the whole snapshot named both on the first run.
+
+This is also the honest edge of chaining turns without switching. A line that KOs is a line whose
+next state needs a replacement sent in, and the projector now leaves the turn where the sim leaves
+it rather than inventing the residuals that the replacement would have changed.
+
+### A duration is ticked by the handler slot, not by a separate timer
+
+The sim has no timer step. `fieldEvent('Residual')` gathers handlers with `getKey = 'duration'`,
+which means **an effect with a duration is gathered even when it declares no handler at all** —
+that is the entire mechanism behind Reflect, Tailwind and Trick Room counting down. The decrement
+happens inside the handler loop, and reaching zero calls the effect's `end` and **skips the
+callback**: a sandstorm on its last turn subsides without dealing its damage.
+
+The order that tick happens at is the order of the handler slot the effect would have used —
+`onFieldResidualOrder` for weather and terrain, `onSideResidualOrder` for a screen, `onResidualOrder`
+for a volatile — and an effect that declares none of them ticks last, at the sim's `|| 4294967296`.
+`@pkmn/data` keeps every one of those `*Order` and `*SubOrder` fields and the `duration`, so the
+whole ordering is read from the generation rather than written down here; only what a handler *does*
+is a table entry.
+
+### The same condition is gathered twice, under two different orders
+
+Grassy Terrain is the case that forces the distinction. It is gathered once as a **field** handler at
+`onFieldResidualOrder` 27 — that is the tick, and it can end the terrain — and once **per active** at
+`onResidualOrder` 5, which is the heal, carrying that Pokémon's speed and no tick at all. Modelling a
+condition as a single residual entry gets one of the two wrong.
+
+Weather is the opposite shape: one entry at order 1 that both ticks *and* damages, because the
+sim's `onFieldResidual` calls `eachEvent('Weather')` from inside itself. So the damage is not
+per-active in the handler list; it is one handler that walks the actives in speed order.
+
+### Residual sub-order only becomes observable when a heal meets a damage
+
+`comparePriority` sorts residuals by order, then speed **descending**, then subOrder **ascending**.
+Three of those four keys are easy to get wrong and hard to catch, because almost every residual is a
+fixed fraction of one Pokémon's own maximum HP, and a sum of those is order-independent.
+
+Two perturbations that survived a first pass of scenarios, and what it took to make them bite:
+
+- **subOrder** needed Grassy Terrain (5.2, heals) and Black Sludge (5.4, hurts a non-Poison holder)
+  on the same Pokémon near full health, where healing into the cap first and then taking the eighth
+  is 10 HP away from taking the eighth and then healing.
+- **the heal cap** needed a holder within one Leftovers tick of full, rather than the comfortable
+  300/651 every other scenario used.
+
+Two perturbations still do not bite, and that is recorded rather than papered over:
+
+- **Reversing residual speed order changes nothing**, for the same reason `onDamagingHitOrder` cannot
+  be distinguished: every modelled residual reads only its own holder's HP. Leech Seed, which moves HP
+  from one side to the other, is what would make it observable, and it is refused today.
+- **Letting a fainted Pokémon take its residuals changes nothing**, because the step does not run at
+  all unless everyone is standing, and both the damage and the heal already no-op at zero HP. The
+  guard matches the sim (`handler.effectHolder.fainted`, and `getAllActive()` skipping the fainted)
+  and is kept for that reason, not because a test holds it.
+
+### `@pkmn/data` keeps residual ordering but drops the initial state a status starts in
+
+`gen.conditions.get('tox')` has `onResidualOrder: 9`, and `gen.items.get('leftovers')` has
+`5`/`4` — so the whole residual ordering is data. What is *not* data is that toxic starts at
+`stage: 0`: that lives in the condition's `onStart`, which the data layer strips, the same way it
+strips `damageTaken` and a sampled secondary's `onHit`.
+
+Before this step the projector left a spec'd status with no state at all and happened to agree with
+the sim anyway, because toxic's first residual sets the stage to 1 from either starting point. That
+is the shape of a comparison passing for the wrong reason. `resolve` now opens a status in the state
+the mechanics table says it starts in, and refuses sleep outright — a slept Pokémon starts in one of
+three states and the spec has to say which, rather than being handed a default nobody chose.
+
+The same defaulting closed a second-implementation smell: scenarios were writing
+`{id: 'laserfocus', state: {duration: 2}}` by hand because `resolve` did not read `duration` off the
+generation. They say `'laserfocus'` now.
+
+The weather immunities landed in the same table as the status immunities, because the sim keeps them
+in the same place: `damageTaken` on the type chart carries `brn: 3` next to `sandstorm: 3`. That table
+had been written down rather than derived, so it is now scanned out of the sim by a test — which also
+covers the status half that `src/turn/secondary.ts` has been relying on since C2.7.
+
+### Pressure reads a list the sim keeps separately from the target
+
+Measured 2026-09-13. `getMoveTargets` returns `{targets, pressureTargets}`, and the second is not
+the first: `foeSide` pressures **nobody** (Spikes, Stealth Rock), the `mustpressure` flag pressures
+**every foe regardless** — which is how Stealth Rock still costs two pp against Pressure — and a
+field move (`all`) pressures **both sides**, so Trick Room into Pressure costs two.
+
+Pressure's own handler then declines an ally: `onDeductPP(target, source) { if (target.isAlly(source)) return; return 1; }`.
+Both halves were wrong here. The engine aimed every action at the opposing slot, so Splash charged
+two pp against a Pressure holder it never targets; and the table answered `deductPP: () => 1`
+unconditionally, so once self-targeting was fixed a Pressure holder charged *itself* for its own
+Splash. The first bug hid the second.
+
+### `move.target` is fifteen values, and singles collapses six of them onto one Pokémon
+
+`normal`, `adjacentFoe`, `any`, `randomNormal`, `allAdjacentFoes` and `allAdjacent` all resolve to
+the single opposing active, which is why a spread move needs no spread machinery in singles. `self`,
+`allies` and `adjacentAllyOrSelf` resolve to the user. That leaves three genuine non-Pokémon targets
+— `allySide`, `foeSide` and `all` — and three that singles cannot answer: `adjacentAlly` (there is no
+ally), `allyTeam` (a whole party, not a side) and `scripted` (whoever last hit the user).
+
+The classification is a table the dex is scanned against, so a generation that adds a target value
+fails the test rather than falling into a default.
+
+### The target is derived, not defaulted, and that costs one B3 property
+
+`resolve` used to write `{side: opposing, position}` onto every action. That made "a sparse spec and
+a spec writing every default out resolve to equal battles" true for the target field — and it was
+true of a *wrong* value. The target is now derived from `move.target` at use time and the action
+carries only what the caller explicitly named, so there is no longer a default to write out. The B3
+equality test holds for every other field and the spec's `target` became an assertion rather than a
+default: naming the slot the move actually aims at is accepted, naming any other refuses, and naming
+one at all for a side- or field-targeting move refuses.
+
+### Eighteen damaging moves carry their own `onBasePower`, and every one was a silent wrong answer
+
+Found 2026-09-13 while checking whether Expanding Force's retargeting mattered. `VARIABLE_POWER` was
+derived by scanning for `basePowerCallback`, which is the shape Gyro Ball and Low Kick use. It is not
+the shape Facade uses: eighteen moves declare a plain `basePower` and then modify it in their own
+`onBasePower`, which `@pkmn/data` strips. Facade with a burn, Brine below half, Venoshock into
+poison, Knock Off against an item, Solar Beam in rain, Psyblade on Electric Terrain, Barb Barrage,
+Gravapple, Misty Explosion, Retaliate, Lash Out, Collision Course, Electro Drift, the Fusion pair and
+Solar Blade — all answered a plausible number with the multiplier missing.
+
+The derivation now scans `basePowerCallback !== undefined || onBasePower !== undefined` and the list
+went from 53 to 71. Nothing in the suite used any of the eighteen, which is exactly why it survived:
+a refusal list derived by too narrow a scan looks identical to a correct one until someone picks the
+move.
+
+### Three moves work out what they aim at
+
+`curse` (Ghost or not), `expandingforce` (a spread move on Psychic Terrain) and `terastarstorm`
+(Terapagos-Stellar) assign `move.target` inside `onModifyMove`. In singles the retarget itself is
+invisible — `allAdjacentFoes` and `normal` reach the same Pokémon — but the class is the same as
+`RANDOM_RESOLUTION`, and Curse genuinely resolves into two different moves. They are refused by name
+against a dex scan, the same way Fickle Beam and Shell Side Arm are.
+
+### Seven supported conditions could stop a move before it was used, and none of them did
+
+The largest silent wrong answer found in this pass. `onBeforeMove` and `onDisableMove` were known to
+be unmodelled and were recorded as a limit on *comparison* — scenarios were built so the statused
+side had already moved. They are not a comparison limit; they are a live wrong answer, because a spec
+can put the status on the side that acts.
+
+Measured on a paralysed Blissey using Splash: the projector answered one state at probability 1.0
+where the sim weighs it 0.75. The whole full-paralysis branch was absent. A taunted Pokémon used its
+status move anyway, and a `gravity`-flagged move worked under Gravity.
+
+`par`, `slp`, `frz`, `confusion`, `flinch`, `taunt` and `gravity` now refuse instead, each with the
+predicate that makes it exact — Taunt only stops a status move, Gravity only a move carrying the
+`gravity` flag, freeze only a move without `defrost` — against a scan of every condition in the
+tables that declares either handler. Modelling them is the next step; answering them was never an
+option.
+
+### Magic Room and Wonder Room are the Air Balloon class again
+
+Both sat in the inert list. Magic Room suppresses items through `Pokemon#ignoringItem`, which no hook
+signature can see — the same structural blindness already recorded for Air Balloon's `isGrounded` and
+for `heatproof`. Wonder Room swaps Defence and Special Defence in an `onModifyMove`, and the `damage`
+signature does not scan `onModifyMove` (the `hits` signature does, filtered to `multihit`). Both are
+marked unreviewed for every hook now, so a battle carrying one refuses at the first consult.
+
+### A condition opens on the duration the generation gives it, and nothing a team can carry changes that
+
+`addSideCondition`, `setWeather`, `setTerrain` and `addPseudoWeather` all take `duration` from the
+condition and then override it from `durationCallback`. Every callback among the settable conditions
+reads exactly one thing — Light Clay, Terrain Extender, Heat Rock, Damp Rock, Smooth Rock, Icy Rock
+or the ability Persistent — and none of those is in the tables, so a team that could change a duration
+cannot be built. That is asserted by a test rather than left as an argument about what refuses first.
+
+The opening state is shared with `resolve` rather than written twice: one `fresh(gen, id)` decides
+what a condition carries when it appears, whether a spec named it or a move set it.
+
+### A second use fails, except for the three rooms, which toggle
+
+`addSideCondition` and `addPseudoWeather` return false when the effect is already there and the
+condition declares no restart handler — so a second Reflect fails and the clock it is already on is
+**not** reset. The restart handlers that do exist among settable conditions are Trick Room, Magic Room
+and Wonder Room, which remove themselves, and Spikes and Toxic Spikes, which count layers in state the
+data layer strips. The layered pair is refused; the rooms toggle.
+
+Two perturbations only started biting once a scenario used a *non-default* duration: setting Grassy
+Terrain over a fresh Grassy Terrain is indistinguishable from failing, because the duration it would
+reset to is the duration it already has.
+
+Whether such a move "landed" is cosmetic here — nothing in the snapshot reads it, and a failed
+setting still spends its pp — so the flag is set from the result rather than asserted against the sim.
+
 ## The bug class that dominates: handlers that never fire
 
 A handler that is written, registered, and never invoked returns a plausible number. No test can tell
@@ -433,7 +789,83 @@ bug" that was this horizon wearing the wrong error message.
 ~1e-308 floor. No branch needs discarding for representability, so pruning is always a deliberate
 choice rather than a necessity.
 
-## Performance: what actually costs, in order
+## Performance: measured in this repo
+
+Measured 2026-09-11. Three changes, landed together, every outcome count identical and all 259 tests
+green throughout.
+
+**Measure outside jest.** The first pass of these numbers was taken through a jest-hosted bench and
+was not reproducible — the same build varied 300 ms to 700 ms run to run, which is larger than two of
+the three changes being measured. The table below is best-of-15 from a standalone script over the
+CJS build, before and after taken back to back on an idle machine, and it does reproduce. The
+intermediate per-step figures from the jest harness are discarded rather than recorded.
+
+| scenario | before | after | |
+| --- | --- | --- | --- |
+| Icicle Spear 1v1 | 376 ms | 180 ms | 2.1x |
+| Icicle Spear 6v6 | 1089 ms | 493 ms | 2.2x |
+| Scale Shot 1v1 | 518 ms | 217 ms | 2.4x |
+| Scale Shot 6v6 | 1401 ms | 346 ms | 4.0x |
+
+### Inert bench-mates cost about 2.9x runtime
+
+The cleanest measurement in the set. A 6v6 and a 1v1 of the same scenario reach the **same 414
+outcomes** — the five bench Pokémon a side cannot change during the turn — yet 6v6 ran 2.9x slower
+(1089 ms against 376 ms). The whole difference is key size: `vitalsKey` serialises every team member,
+so one battle key is 1596 chars against 360, and building one cost 12.9 µs against 3.1 µs. Roughly
+119,000 key builds happen in one multi-hit resolve.
+
+Memoising the key per object at each level — `WeakMap` on `PokemonVitals`, `SideVitals`,
+`FieldVitals`, `BattleVitals` — is what the `build`/`vitals` split makes possible:
+`withHp`/`withBoosts`/`withPp` preserve object identity for untouched vitals and `withVitalsOf`
+rebuilds only the touched side, so about 11 of 12 Pokémon and one of two sides hit the memo every
+branch. The jest suite went from 18.5 s to 10.7 s.
+
+**It does not remove the team-size penalty, and that is the instructive part.** After memoisation
+6v6 is still 2.74x the 1v1 cost. Each new battle produces a new `BattleVitals` and a new `SideVitals`
+for the struck side, so per branch the leaves are free but a ~750-char side string and a ~1600-char
+battle string are still *concatenated*, and `accumulate` still hashes the full 1600 chars on the
+`Map` get and again on the set. Memoisation removed the encoding, not the concatenation or the
+hashing. Only interning shortens the key itself.
+
+**This is not the rejected "intern by object identity" design.** That one failed because identity was
+used *as the merge key*, so a fresh boosts object from Stamina stopped everything merging. Memoising
+a value-derived string keyed by object identity is the thing this document already recommends
+("intern by value, memoised per object"): a miss simply recomputes the correct string.
+
+### `damageAt` recomputed the whole formula 16 times per crit branch
+
+`hit.roll` is read at exactly one line. Everything above it — base power, both stat lookups, both
+stage lookups, `borneByBoth`, the weather pass, the crit multiplier — is roll-independent, and
+`stabFor` ran a *second* `borneByBoth` per roll. Splitting the roll-invariant prefix into a `Charge`
+computed once per crit branch, with only the roll tail per roll, took the entire damage path out of
+the profile: `borneByBoth` 5.5% → below 0.3%, `damageAt` 3.2% → gone, `statOf` 1.0% → gone.
+
+This is the same shape as `dmg`'s finding #2, and it was worth the same order of magnitude.
+
+### Where the cost sits now
+
+After all three changes, ~65% of runtime is the key-and-merge machinery:
+
+| | |
+| --- | --- |
+| `accumulate` | 45.8% |
+| the key memo lookup | 15.4% |
+| garbage collector | 12.8% |
+| `keyEncoder` | 4.0% |
+| `finish` | 3.0% |
+
+**The predicted `finish()` optimisation was not justified.** Unconditional GCD normalisation on every
+`flatMap` looked like an obvious cost and measured 3.0%. Do not spend the threshold-tuning work on it.
+
+The one real lever left is that `accumulate` hashes a ~1600-char string on every `Map` get and set,
+and `executionKey` builds a fresh concatenation per call, so the hash is never cached. Interning each
+distinct vitals key to an integer would shorten it to ~10 chars. It is deliberately **not** done here:
+interning must be *by value* to stay correct, which needs a strong `string → number` table, and a
+module-level one is an unbounded cache that never frees — a genuine leak for the long-running server
+case. The table has to be scoped to a projection before this is safe.
+
+## Performance in `dmg`: what actually cost, in order
 
 Measured across eight optimisation steps on `dmg`, which took a five-hit move from 129 ms to 14 ms
 and a ten-hit move from 127 ms to 55 ms.

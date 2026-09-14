@@ -1,10 +1,14 @@
 import type {SparseBoostsTable} from '@pkmn/sim';
-import type {Battle, BattleVitals, PokemonBuild, PokemonVitals} from '../../state';
+import type {Battle, BattleVitals, ConditionSet, ConditionState, PokemonBuild, PokemonVitals} from '../../state';
 import {BOOST_IDS} from '../../state';
-import type {ActiveState, OracleField, OracleScenario, OracleSet, OracleSide, OracleVolatile, VolatileScalar} from './scenario';
+import type {ActiveState, ConditionScalar, OracleCondition, OracleField, OracleScenario, OracleSet, OracleSide} from './scenario';
 
 function unsupported(what: string): never {
   throw new Error(`the oracle cannot set up ${what}`);
+}
+
+function spentPP(build: PokemonBuild, vitals: PokemonVitals): boolean {
+  return build.moves.some((slot, index) => vitals.pp[index] !== slot.maxpp);
 }
 
 function oracleSet(build: PokemonBuild, vitals: PokemonVitals): OracleSet {
@@ -13,9 +17,6 @@ function oracleSet(build: PokemonBuild, vitals: PokemonVitals): OracleSet {
   if (vitals.lastItem !== null) unsupported('an already consumed item');
   if (vitals.terastallized !== null) unsupported('a terastallised Pokemon');
   if (vitals.types.join('/') !== build.species.types.join('/')) unsupported('types changed away from the species');
-  build.moves.forEach((slot, index) => {
-    if (vitals.pp[index] !== slot.maxpp) unsupported(`${slot.move.name} at ${vitals.pp[index]} of ${slot.maxpp} pp`);
-  });
   return {
     name: build.species.name,
     species: build.species.name,
@@ -32,22 +33,28 @@ function oracleSet(build: PokemonBuild, vitals: PokemonVitals): OracleSet {
   };
 }
 
-function oracleVolatiles(vitals: PokemonVitals): readonly OracleVolatile[] {
-  return vitals.volatiles.map(entry => {
-    const state: {[key: string]: VolatileScalar} = {};
-    for (const [key, value] of Object.entries(entry.state)) state[key] = value;
-    return Object.keys(state).length > 0 ? {id: entry.id, state} : {id: entry.id};
-  });
+function oracleCondition(entry: ConditionState): OracleCondition {
+  const state: {[key: string]: ConditionScalar} = {};
+  for (const [key, value] of Object.entries(entry.state)) state[key] = value;
+  return Object.keys(state).length > 0 ? {id: entry.id, state} : {id: entry.id};
+}
+
+function oracleConditions(set: ConditionSet): readonly OracleCondition[] {
+  return set.map(oracleCondition);
 }
 
 function activeState(build: PokemonBuild, vitals: PokemonVitals): ActiveState | undefined {
-  const state: {hp?: number; status?: string; boosts?: SparseBoostsTable; volatiles?: readonly OracleVolatile[]} = {};
-  if (vitals.volatiles.length > 0) state.volatiles = oracleVolatiles(vitals);
+  const state: {
+    hp?: number;
+    status?: OracleCondition;
+    boosts?: SparseBoostsTable;
+    volatiles?: readonly OracleCondition[];
+    pp?: readonly number[];
+  } = {};
+  if (vitals.volatiles.length > 0) state.volatiles = oracleConditions(vitals.volatiles);
+  if (spentPP(build, vitals)) state.pp = build.moves.map((_slot, index) => vitals.pp[index]!);
   if (vitals.hp !== build.stats.hp) state.hp = vitals.hp;
-  if (vitals.status !== null) {
-    if (Object.keys(vitals.status.state).length > 0) unsupported(`the status "${vitals.status.id}" with its counters set`);
-    state.status = vitals.status.id;
-  }
+  if (vitals.status !== null) state.status = oracleCondition(vitals.status);
   const boosts: SparseBoostsTable = {};
   for (const id of BOOST_IDS) if (vitals.boosts[id] !== 0) boosts[id] = vitals.boosts[id];
   if (Object.keys(boosts).length > 0) state.boosts = boosts;
@@ -62,34 +69,22 @@ function oracleSide(battle: Battle, side: 0 | 1): OracleSide {
   const build = battle.build.sides[side];
   const vitals = battle.vitals.sides[side];
   if (vitals.active.length !== 1 || vitals.active[0] !== 0) unsupported('an active that is not the lead');
-  for (const condition of vitals.conditions) {
-    if (Object.keys(condition.state).length > 0) unsupported(`the side condition "${condition.id}" with its counters set`);
-  }
   const team = build.team.map((member, index) => {
     const memberVitals = vitals.pokemon[index]!;
     if (index > 0 && !untouched(member, memberVitals)) unsupported(`${member.species.name} on the bench in a state of its own`);
     return oracleSet(member, memberVitals);
   });
   const state = activeState(build.team[0]!, vitals.pokemon[0]!);
-  const conditions = vitals.conditions.map(condition => condition.id);
+  const conditions = oracleConditions(vitals.conditions);
   const built = conditions.length > 0 ? {team, conditions} : {team};
   return state === undefined ? built : {...built, state};
 }
 
 function oracleField(field: BattleVitals['field']): OracleField | undefined {
-  const spec: {weather?: string; terrain?: string; pseudoWeather?: readonly string[]} = {};
-  for (const condition of field.pseudoWeather) {
-    if (Object.keys(condition.state).length > 0) unsupported(`the field condition "${condition.id}" with its counters set`);
-  }
-  if (field.pseudoWeather.length > 0) spec.pseudoWeather = field.pseudoWeather.map(condition => condition.id);
-  for (const [entry, name] of [
-    [field.weather, 'weather'],
-    [field.terrain, 'terrain'],
-  ] as const) {
-    if (entry === null) continue;
-    if (Object.keys(entry.state).length > 0) unsupported(`${name} "${entry.id}" with its counters set`);
-    spec[name] = entry.id;
-  }
+  const spec: {weather?: OracleCondition; terrain?: OracleCondition; pseudoWeather?: readonly OracleCondition[]} = {};
+  if (field.pseudoWeather.length > 0) spec.pseudoWeather = oracleConditions(field.pseudoWeather);
+  if (field.weather !== null) spec.weather = oracleCondition(field.weather);
+  if (field.terrain !== null) spec.terrain = oracleCondition(field.terrain);
   return Object.keys(spec).length > 0 ? spec : undefined;
 }
 

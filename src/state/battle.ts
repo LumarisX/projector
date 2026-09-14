@@ -2,7 +2,7 @@ import type {Commitment} from './action';
 import type {BattleBuild, MoveBuild, PokemonBuild, SideBuild} from './build';
 import {moveBuild, teamMember} from './build';
 import type {Participant, SideIndex, TeamSlot} from './ids';
-import type {BattleVitals, PokemonVitals, SideVitals} from './vitals';
+import type {BattleVitals, FieldVitals, PokemonVitals, SideVitals} from './vitals';
 import {pp} from './vitals';
 
 export type BattleState = {
@@ -20,6 +20,10 @@ export type ResolvedBattle = BattleState & {
 
 export function select(resolved: ResolvedBattle, commitment: Commitment): Battle {
   return {build: resolved.build, vitals: resolved.vitals, commitment};
+}
+
+export function resolved(battle: Battle): ResolvedBattle {
+  return {build: battle.build, vitals: battle.vitals, producedBy: battle.commitment};
 }
 
 export function sideBuild(state: BattleState, side: SideIndex): SideBuild {
@@ -66,6 +70,20 @@ export function withVitalsOf(state: BattleState, member: TeamSlot, vitals: Pokem
 
 export function withVitalsAt(state: BattleState, place: Participant, vitals: PokemonVitals): BattleState {
   return withVitalsOf(state, slotAt(state, place), vitals);
+}
+
+export function withSideVitals(state: BattleState, side: SideIndex, vitals: SideVitals): BattleState {
+  const sides: [SideVitals, SideVitals] = [state.vitals.sides[0], state.vitals.sides[1]];
+  sides[side] = vitals;
+  return {build: state.build, vitals: {...state.vitals, sides}};
+}
+
+export function withField(state: BattleState, field: FieldVitals): BattleState {
+  return {build: state.build, vitals: {...state.vitals, field}};
+}
+
+export function withTurn(state: BattleState, turn: number): BattleState {
+  return {build: state.build, vitals: {...state.vitals, turn}};
 }
 
 export type MoveSlot = {

@@ -6,6 +6,7 @@ import {ONE, add, multiply, support, type Distribution, type Rational} from '../
 import {participant} from '../state';
 import {oracleScenario, outcomes, runTurn, type Decision} from '../test/oracle';
 import {declaredHits, rolledHits} from './hits';
+import {declaredMove} from './variant';
 
 const gen = new Generations(Dex).get(9);
 
@@ -27,7 +28,8 @@ function shape(distribution: Distribution<number>): string {
 }
 
 function projected(spec: BattleSpec): string {
-  return shape(declaredHits(resolve(spec), ATTACKER));
+  const battle = resolve(spec);
+  return shape(declaredHits(battle, ATTACKER, declaredMove(battle, ATTACKER)));
 }
 
 const DAMAGE_ROLLS = 16;

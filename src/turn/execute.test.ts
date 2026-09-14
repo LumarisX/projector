@@ -2,16 +2,12 @@ import {Generations} from '@pkmn/data';
 import {Dex} from '@pkmn/dex';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
-import {add, map, marginal, support, toNumber, type Rational} from '../probability';
-import {participant, vitalsAt} from '../state';
-import {enumerateTurn, oracleScenario} from '../test/oracle';
+import {marginal, support, toNumber} from '../probability';
+import {vitalsAt} from '../state';
+import {ATTACKER, DEFENDER, projected, simulated} from '../test/comparison';
 import {executeMove} from './execute';
 
 const gen = new Generations(Dex).get(9);
-
-const ATTACKER = participant(0, 0);
-
-const DEFENDER = participant(1, 0);
 
 function spec(attacker: PokemonSpec, move: string, defender: PokemonSpec): BattleSpec {
   return {
@@ -19,34 +15,6 @@ function spec(attacker: PokemonSpec, move: string, defender: PokemonSpec): Battl
     p1: {team: {level: 50, evs: {atk: 252, spa: 252}, ...attacker}, action: move},
     p2: {team: {evs: {hp: 252}, ...defender}, action: 'Splash'},
   };
-}
-
-function tallied(entries: Iterable<readonly [string, Rational]>): string {
-  const totals = new Map<string, Rational>();
-  for (const [state, share] of entries) totals.set(state, add(totals.get(state) ?? {numerator: 0n, denominator: 1n}, share));
-  return [...totals]
-    .sort((a, b) => (a[0] < b[0] ? -1 : 1))
-    .map(([state, share]) => `${state}@${toNumber(share).toFixed(10)}`)
-    .join(' ');
-}
-
-function projected(spec: BattleSpec): string {
-  const battle = resolve(spec);
-  const reached = map(executeMove(battle, ATTACKER), String, execution => {
-    const vitals = vitalsAt(execution.battle, DEFENDER);
-    return `${vitals.hp}:${vitals.item?.id ?? '-'}:${vitals.lastItem?.id ?? '-'}`;
-  });
-  return tallied(support(reached).map(entry => [entry.value, entry.probability] as const));
-}
-
-function simulated(spec: BattleSpec): string {
-  const distribution = enumerateTurn(oracleScenario(resolve(spec)), {maxRuns: 400_000});
-  return tallied(
-    distribution.outcomes.map(outcome => {
-      const pokemon = outcome.snapshot.sides[1]!.pokemon[0]!;
-      return [`${pokemon.hp}:${pokemon.item || '-'}:${pokemon.lastItem || '-'}`, outcome.probability] as const;
-    })
-  );
 }
 
 function hitsDelivered(spec: BattleSpec): readonly string[] {
@@ -136,5 +104,22 @@ describe('hits and crits ride along as labels rather than keying the outcome', (
   it('counts no hits at all on a move that missed', () => {
     const spread = marginal(executeMove(resolve(spec(GRENINJA, 'Hydro Pump', BLISSEY)), ATTACKER), 'hits');
     expect([...spread].map(([hits, share]) => `${hits}:${toNumber(share).toFixed(4)}`).sort()).toEqual(['0:0.2000', '1:0.8000']);
+  });
+});
+
+describe('a move whose resolution is not modelled is refused rather than answered', () => {
+  const used = (attacker: PokemonSpec, move: string) => (): unknown => executeMove(resolve(spec(attacker, move, BLISSEY)), ATTACKER);
+
+  it('refuses one that rolls its own base power', () => {
+    expect(used({species: 'Sneasler'}, 'Fickle Beam')).toThrow(/decides at random/);
+  });
+
+  it('refuses one that picks its category from the damage it would deal', () => {
+    expect(used({species: 'Slowbro'}, 'Shell Side Arm')).toThrow(/decides at random/);
+  });
+
+  it('refuses one that works out the damage it deals', () => {
+    expect(used({species: 'Hariyama'}, 'Super Fang')).toThrow(/works out the damage it deals/);
+    expect(used({species: 'Hariyama'}, 'Seismic Toss')).toThrow(/fixed amount of damage/);
   });
 });

@@ -5,6 +5,7 @@ import type {BattleSpec, PokemonSpec} from '../spec';
 import {actionAt, buildAt, moveBuild, participant} from '../state';
 import {oracleScenario, runTurn} from '../test/oracle';
 import {lands, moveAccuracy} from './accuracy';
+import {declaredMove} from './variant';
 
 const gen = new Generations(Dex).get(9);
 
@@ -31,7 +32,8 @@ function asked(spec: BattleSpec): number | null {
 }
 
 function hitChance(spec: BattleSpec): string {
-  const distribution = lands(resolve(spec), ATTACKER);
+  const battle = resolve(spec);
+  const distribution = lands(battle, ATTACKER, declaredMove(battle, ATTACKER));
   const hit = distribution.outcomes.get('true');
   return hit === undefined ? '0' : `${hit.weight}/${distribution.total}`;
 }

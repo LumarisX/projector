@@ -35,7 +35,7 @@ const explicit: BattleSpec = {
     },
     active: [0],
     conditions: [],
-    action: {move: 'Tackle', target: {side: 1, position: 0}},
+    action: {move: 'Tackle'},
   },
   p2: {
     team: {
@@ -57,7 +57,7 @@ const explicit: BattleSpec = {
     },
     active: [0],
     conditions: [],
-    action: {move: 'Splash', target: {side: 0, position: 0}},
+    action: {move: 'Splash'},
   },
   field: {pseudoWeather: []},
   turn: 1,
@@ -127,13 +127,22 @@ describe('what a missing field means', () => {
     expect(battle.vitals.sides[0].active).toEqual([0]);
   });
 
-  it('starts on turn one with an empty field and targets across', () => {
+  it('starts on turn one with an empty field', () => {
     const battle = resolve(sparse);
     expect(battle.vitals.turn).toBe(1);
     expect(battle.vitals.field).toEqual({weather: null, terrain: null, pseudoWeather: NO_CONDITIONS});
     expect(battle.vitals.sides[0].conditions).toEqual(NO_CONDITIONS);
-    expect(battle.commitment[0][0]?.target).toEqual({side: 1, position: 0});
-    expect(battle.commitment[1][0]?.target).toEqual({side: 0, position: 0});
+  });
+
+  it('names no target, because what a move aims at is derived from the move rather than defaulted', () => {
+    const battle = resolve(sparse);
+    expect(battle.commitment[0][0]?.declaredTarget).toBeNull();
+    expect(battle.commitment[1][0]?.declaredTarget).toBeNull();
+  });
+
+  it('keeps a target the spec does name', () => {
+    const aimed = resolve({...sparse, p1: {team: {species: 'Dragapult'}, action: {move: 'Tackle', target: {side: 1}}}});
+    expect(aimed.commitment[0][0]?.declaredTarget).toEqual({side: 1, position: 0});
   });
 });
 

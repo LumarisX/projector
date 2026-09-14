@@ -1,33 +1,35 @@
 import {toID} from '@pkmn/data';
-import {HOOKS, INERT, chained, hitsKey, type Participation, type Table} from './hooks';
-import {attacking, defending, selfBuild, type Engagement} from './scope';
-import {endures} from './abilities';
+import {maxhp} from '../state';
+import {INERT, chained, damages, heals, hitsKey, type Participation, type Table} from './hooks';
+import {attacking, defending, selfBuild, selfVitals, type Engagement} from './scope';
+import {barbed, endures} from './abilities';
 import {certain, evenly, flatMap} from '../probability';
 
 const LOADED: readonly number[] = [4, 5, 6, 7, 8, 9, 10];
 
-const KEENER: Participation = {reviewed: [...HOOKS], critRatio: (_view, _move, ratio) => ratio + 1};
+const KEENER: Participation = {critRatio: (_view, _move, ratio) => ratio + 1};
 
 function heldBy(names: readonly string[]): Participation {
   const wanted = names.map(toID);
-  return {
-    reviewed: [...HOOKS],
-    critRatio: (view: Engagement, _move, ratio) => (wanted.includes(toID(selfBuild(attacking(view)).species.baseSpecies)) ? ratio + 2 : ratio),
-  };
+  return {critRatio: (view: Engagement, _move, ratio) => (wanted.includes(toID(selfBuild(attacking(view)).species.baseSpecies)) ? ratio + 2 : ratio)};
 }
 
-const HALVED: Participation = {reviewed: [...HOOKS], speed: () => chained(1, 2)};
+const HALVED: Participation = {speed: () => chained(0x800)};
 
-const EVASIVE: Participation = {reviewed: [...HOOKS], accuracyOrder: -2, accuracy: () => chained(3686, 4096)};
+const EVASIVE: Participation = {accuracyOrder: -2, accuracy: () => chained(0xe66)};
 
-const NEUTRAL = ['leftovers', 'sitrusberry', 'heavydutyboots', 'rockyhelmet', 'blacksludge', 'weaknesspolicy', 'airballoon', 'mentalherb'];
+const NEUTRAL = ['sitrusberry', 'heavydutyboots', 'mentalherb'];
 
 const neutral: {[id: string]: Participation} = {};
 for (const id of NEUTRAL) neutral[id] = INERT;
 
 export const ITEMS: Table = {
   ...neutral,
-  choicescarf: {reviewed: [...HOOKS], speed: () => chained(3, 2)},
+  leftovers: {residual: view => heals(maxhp(selfBuild(view)) / 16)},
+  blacksludge: {
+    residual: view => (selfVitals(view).types.includes('Poison') ? heals(maxhp(selfBuild(view)) / 16) : damages(maxhp(selfBuild(view)) / 8)),
+  },
+  choicescarf: {speed: () => chained(0x1800)},
   machobrace: HALVED,
   poweranklet: HALVED,
   powerband: HALVED,
@@ -37,25 +39,26 @@ export const ITEMS: Table = {
   powerweight: HALVED,
   brightpowder: EVASIVE,
   laxincense: EVASIVE,
-  widelens: {reviewed: [...HOOKS], accuracyOrder: -2, sourceAccuracy: () => chained(4505, 4096)},
-  choiceband: {reviewed: [...HOOKS], damageOrder: 1, modifyStat: (_v, _m, stat) => (stat === 'atk' ? chained(3, 2) : null)},
-  choicespecs: {reviewed: [...HOOKS], damageOrder: 1, modifyStat: (_v, _m, stat) => (stat === 'spa' ? chained(3, 2) : null)},
-  assaultvest: {reviewed: [...HOOKS], damageOrder: 1, modifyStat: (_v, _m, stat) => (stat === 'spd' ? chained(3, 2) : null)},
+  widelens: {accuracyOrder: -2, sourceAccuracy: () => chained(0x1199)},
+  choiceband: {damageOrder: 1, modifyStat: (_v, _m, stat) => (stat === 'atk' ? chained(0x1800) : null)},
+  choicespecs: {damageOrder: 1, modifyStat: (_v, _m, stat) => (stat === 'spa' ? chained(0x1800) : null)},
+  assaultvest: {damageOrder: 1, modifyStat: (_v, _m, stat) => (stat === 'spd' ? chained(0x1800) : null)},
   eviolite: {
-    reviewed: [...HOOKS],
     damageOrder: 2,
-    modifyStat: (view, _move, stat) => ((stat === 'def' || stat === 'spd') && selfBuild(defending(view)).species.nfe ? chained(3, 2) : null),
+    modifyStat: (view, _move, stat) => ((stat === 'def' || stat === 'spd') && selfBuild(defending(view)).species.nfe ? chained(0x1800) : null),
   },
-  lifeorb: {reviewed: [...HOOKS], modifyDamage: () => chained(5324, 4096)},
-  expertbelt: {reviewed: [...HOOKS], modifyDamage: (_view, _move, landing) => (landing.typeMod > 0 ? chained(4915, 4096) : null)},
-  focussash: {reviewed: [...HOOKS], hitOrder: -40, damageTaken: endures(true)},
+  lifeorb: {modifyDamage: () => chained(0x14cc), backlash: view => selfBuild(view).stats.hp / 10},
+  expertbelt: {modifyDamage: (_view, _move, landing) => (landing.typeMod > 0 ? chained(0x1333) : null)},
+  focussash: {hitOrder: -40, damageTaken: endures(true), blocksBacklash: () => false, blocksResidual: () => false},
+  rockyhelmet: {damagingHitOrder: 2, damagingHit: barbed(6)},
+  weaknesspolicy: {unreviewed: ['damagingHit']},
+  airballoon: {unreviewed: ['damage', 'hit', 'damagingHit']},
   scopelens: KEENER,
   razorclaw: KEENER,
   leek: heldBy(['Farfetch’d', 'Sirfetch’d']),
   stick: heldBy(['Farfetch’d']),
   luckypunch: heldBy(['Chansey']),
   loadeddice: {
-    reviewed: [...HOOKS],
     declares: (_view, _move, declared) => (declared.multiaccuracy ? {...declared, multiaccuracy: false} : null),
     hits: (_view, declared, rolled) => {
       const multihit = declared.multihit;

@@ -33,7 +33,7 @@ describe('scenario setup', () => {
   it('reads applied state back rather than trusting the write', () => {
     const battle = buildBattle({
       ...oneAttack,
-      p2: {team: oneAttack.p2.team, state: {hp: 300, status: 'brn', boosts: {def: -1}}},
+      p2: {team: oneAttack.p2.team, state: {hp: 300, status: {id: 'brn'}, boosts: {def: -1}}},
     });
     const pokemon = battle.p2.active[0];
     expect(pokemon?.hp).toBe(300);
@@ -42,7 +42,7 @@ describe('scenario setup', () => {
   });
 
   it('refuses a status this generation does not have rather than setting it anyway', () => {
-    expect(() => buildBattle({...oneAttack, p2: {team: oneAttack.p2.team, state: {status: 'notastatus'}}})).toThrow(/not a condition/);
+    expect(() => buildBattle({...oneAttack, p2: {team: oneAttack.p2.team, state: {status: {id: 'notastatus'}}}})).toThrow(/not a condition/);
   });
 });
 

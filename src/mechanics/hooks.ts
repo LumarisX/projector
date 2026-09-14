@@ -1,6 +1,7 @@
 import type {ID, Move} from '@pkmn/data';
 import type {Distribution} from '../probability';
 import {refuse} from '../refuse';
+import type {ConditionScalar} from '../state';
 import type {Engagement, Scope} from './scope';
 
 export type Modifier = readonly [numerator: number, denominator: number];
@@ -13,7 +14,7 @@ export type Adjustment = Chain | {readonly kind: 'set'; readonly value: number};
 
 export type AccuracyEffect = Adjustment;
 
-export function chained(numerator: number, denominator = 1): Chain {
+export function chained(numerator: number, denominator = 0x1000): Chain {
   return {kind: 'chain', modifier: [numerator, denominator]};
 }
 
@@ -25,7 +26,11 @@ export function fixed(value: number): Adjustment {
   return {kind: 'set', value};
 }
 
-export const HOOKS = ['speed', 'priority', 'accuracy', 'hits', 'crit', 'damage', 'hit'] as const;
+export function makesContact(move: Move): boolean {
+  return move.flags['contact'] === 1;
+}
+
+export const HOOKS = ['speed', 'priority', 'pp', 'accuracy', 'hits', 'crit', 'damage', 'hit', 'damagingHit', 'status', 'self', 'residual'] as const;
 
 export type Hook = (typeof HOOKS)[number];
 
@@ -37,6 +42,8 @@ export type HitDeclaration = {
 export type SpeedHook = (view: Scope) => SpeedEffect | null;
 
 export type PriorityHook = (view: Scope, move: Move, priority: number) => number;
+
+export type DeductPPHook = (view: Engagement, move: Move) => number | null;
 
 export type AccuracyHook = (view: Engagement, move: Move, accuracy: number) => AccuracyEffect | null;
 
@@ -82,11 +89,48 @@ export type DamageTakenHook = (view: Engagement, move: Move, damage: number) => 
 
 export type BlocksCritHook = (view: Engagement, move: Move) => boolean;
 
+export type DamagingHitHook = (view: Engagement, move: Move, damage: number) => number | null;
+
+export type BlocksStatusHook = (view: Engagement, move: Move, status: ID) => boolean;
+
+export type SuppressesSecondaryHook = (view: Engagement, move: Move) => boolean;
+
+export const LAST_ORDER = Number.MAX_SAFE_INTEGER;
+
+export type Backlash = 'recoil' | 'crash' | 'item' | 'punishment';
+
+export type BacklashHook = (view: Scope, move: Move) => number | null;
+
+export type BlocksBacklashHook = (view: Scope, move: Move, cause: Backlash) => boolean;
+
+export type SuppressesBacklashHook = (view: Scope, move: Move) => boolean;
+
+export type ConditionFields = {readonly [key: string]: ConditionScalar};
+
+export type Residue = {
+  readonly kind: 'damage' | 'heal';
+  readonly amount: number;
+  readonly state: ConditionFields | null;
+};
+
+export function damages(amount: number, state: ConditionFields | null = null): Residue {
+  return {kind: 'damage', amount, state};
+}
+
+export function heals(amount: number, state: ConditionFields | null = null): Residue {
+  return {kind: 'heal', amount, state};
+}
+
+export type ResidualHook = (view: Scope) => Residue | null;
+
+export type BlocksResidualHook = (view: Scope, source: ID) => boolean;
+
 export type Participation = {
-  readonly reviewed: readonly Hook[];
+  readonly unreviewed?: readonly Hook[];
   readonly speed?: SpeedHook;
   readonly speedOrder?: number;
   readonly priority?: PriorityHook;
+  readonly deductPP?: DeductPPHook;
   readonly accuracy?: AccuracyHook;
   readonly sourceAccuracy?: AccuracyHook;
   readonly accuracyOrder?: number;
@@ -106,16 +150,26 @@ export type Participation = {
   readonly damageOrder?: number;
   readonly damageTaken?: DamageTakenHook;
   readonly hitOrder?: number;
+  readonly damagingHit?: DamagingHitHook;
+  readonly damagingHitOrder?: number;
+  readonly blocksStatus?: BlocksStatusHook;
+  readonly suppressesSecondary?: SuppressesSecondaryHook;
+  readonly backlash?: BacklashHook;
+  readonly blocksBacklash?: BlocksBacklashHook;
+  readonly suppressesBacklash?: SuppressesBacklashHook;
+  readonly residual?: ResidualHook;
+  readonly upkeep?: ResidualHook;
+  readonly blocksResidual?: BlocksResidualHook;
 };
 
 export type Table = {readonly [id: string]: Participation};
 
-export const INERT: Participation = {reviewed: [...HOOKS]};
+export const INERT: Participation = {};
 
 export function participation(table: Table, kind: string, id: ID, hook: Hook): Participation {
   const entry = table[id];
   if (entry === undefined) refuse(`the ${kind} "${id}" is not supported`);
-  if (!entry.reviewed.includes(hook)) refuse(`the ${kind} "${id}" has not been reviewed for ${hook}`);
+  if (entry.unreviewed?.includes(hook)) refuse(`the ${kind} "${id}" has not been reviewed for ${hook}`);
   return entry;
 }
 
@@ -123,6 +177,7 @@ export function declaredHooks(entry: Participation): readonly Hook[] {
   const declared: Hook[] = [];
   if (entry.speed !== undefined) declared.push('speed');
   if (entry.priority !== undefined) declared.push('priority');
+  if (entry.deductPP !== undefined) declared.push('pp');
   if (entry.accuracy !== undefined || entry.sourceAccuracy !== undefined || entry.neverMisses !== undefined || entry.ignoresBoosts !== undefined) {
     declared.push('accuracy');
   }
@@ -141,5 +196,9 @@ export function declaredHooks(entry: Participation): readonly Hook[] {
     declared.push('damage');
   }
   if (entry.damageTaken !== undefined) declared.push('hit');
+  if (entry.damagingHit !== undefined) declared.push('damagingHit');
+  if (entry.blocksStatus !== undefined || entry.suppressesSecondary !== undefined) declared.push('status');
+  if (entry.backlash !== undefined || entry.blocksBacklash !== undefined || entry.suppressesBacklash !== undefined) declared.push('self');
+  if (entry.residual !== undefined || entry.upkeep !== undefined || entry.blocksResidual !== undefined) declared.push('residual');
   return declared;
 }

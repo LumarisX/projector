@@ -6,12 +6,16 @@ export {
   moveSlotAt,
   moveSlotOf,
   places,
+  resolved,
   select,
   sideBuild,
   sideVitals,
   slotAt,
   vitalsAt,
   vitalsOf,
+  withField,
+  withSideVitals,
+  withTurn,
   withVitalsAt,
   withVitalsOf,
   type Battle,
@@ -27,6 +31,7 @@ export {
   condition,
   conditionSet,
   counter,
+  fresh,
   getCondition,
   hasCondition,
   withCondition,
@@ -38,7 +43,23 @@ export {
 
 export {battleKey, fieldKey, pokemonKey, resolvedKey, sideKey, vitalsKey} from './identity';
 
-export {SIDE_IDS, SIDE_INDICES, opposing, participant, samePlace, sameSlot, type Participant, type SideIndex, type TeamSlot} from './ids';
+export {
+  FIELD,
+  SIDE_IDS,
+  SIDE_INDICES,
+  atSide,
+  atSlot,
+  opposing,
+  participant,
+  samePlace,
+  sameSlot,
+  sameTarget,
+  targetKey,
+  type Participant,
+  type SideIndex,
+  type Target,
+  type TeamSlot,
+} from './ids';
 
 export {INVARIANT, TELEMETRY, keyEncoder, keyed, keyedFields, type Classification, type FieldRole} from './role';
 
@@ -49,8 +70,14 @@ export {
   fainted,
   pp,
   withBoosts,
+  withConditions,
   withHp,
   withPp,
+  withPseudoWeather,
+  withStatus,
+  withTerrain,
+  withVolatiles,
+  withWeather,
   type BattleVitals,
   type FieldVitals,
   type PokemonVitals,

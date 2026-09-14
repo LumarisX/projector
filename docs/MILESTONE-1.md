@@ -244,11 +244,48 @@ Verified against `enumerateTurn` over the whole move — every crit and roll of 
 item and last item, across nine scenarios including a target that faints partway and a Sash spent between
 hits. Six perturbations, each confirmed to fail.
 
-*Still unmodelled, and not silently:* `onDamagingHit` (Rough Skin, Rocky Helmet, Static, Weakness Policy),
-`onTryHit` (the absorb abilities, Protect), berries and `onUpdate`, and Life Orb's recoil. Those are the
-next step's work — effects pointing back at the attacker, then secondaries — and the census cannot flag
-them, because a handler with no hook to be inert *for* is invisible to it. That is this technique's known
-limit, the same shape as the reachability assertion's blindness to `heatproof`.
+**What the move costs its user done 2026-09-11.** It lives in `src/turn/self.ts` behind a new `self`
+hook. Drain heals per hit from inside the loop; recoil, the crash and the item toll come after it, in the
+three separate places `FINDINGS.md` now records. All of them read the damage **dealt**, which is
+recoverable from the target's HP delta — so nothing new is carried on an outcome, and the merge key is
+untouched. Rock Head, Magic Guard and Life Orb came out of the inert lists, and Sheer Force gained the
+suppression of the whole `AfterMoveSecondarySelf` step that its Life Orb interaction actually is.
+
+Verified against `enumerateTurn` across nineteen scenarios, reading **both** actives' hp, item and last
+item rather than the target's alone — the existing hit-loop comparison was widened the same way, since a
+move can now touch its user. Twelve perturbations, each confirmed to fail: drain rounding, drain's cap at
+full health, drain off the rolled damage rather than the dealt, recoil rounding, recoil's floor of one,
+the crash fraction, the crash firing on the branch that hit, the item toll firing on a miss, Rock Head
+blocking causes it should not, Sheer Force's suppression inverted, Magic Guard blocking nothing, and the
+Life Orb taking an eighth.
+
+What a move does to its user that this **refuses** rather than guesses: `selfdestruct`, `selfSwitch`, a
+`self` hit effect (Close Combat's drop, Draco Meteor's), `selfBoost`, a `heal` share, `struggleRecoil`,
+`mindBlownRecoil` and Chloroblast. Every one of them was silently doing nothing before this step.
+
+**Contact punishment done 2026-09-11.** It lives in `src/turn/punish.ts` behind a new `damagingHit` hook,
+consulted on the target and applied to the attacker through the same block the self-effects go through —
+so Magic Guard declines it for free. Rough Skin, Iron Barbs, Rocky Helmet and Aftermath answer; each takes
+its fraction of the **attacker's** maximum hp, and the event fires on the hit that fainted the target,
+which is what Aftermath needs. The hit loop gained its second break condition: the attacker can now faint
+in the middle of its own move.
+
+Verified across ten more oracle comparisons, and nine perturbations, each confirmed to fail: Rough Skin's
+fraction, Rocky Helmet's fraction, Aftermath firing on a surviving target, every move counting as contact,
+no move counting as contact, the chain stopping at its first answer, the hit loop running on past the
+attacker's faint, Magic Guard letting punishment through, and the `hits` marginal on a move cut short.
+**The handler ordering is not among them** — `FINDINGS.md` records why nothing can currently distinguish
+it.
+
+Refused rather than answered: Static and Flame Body (a branch), a Weakness Policy (a boost), a frozen
+target (it thaws to a Fire hit), and an Air Balloon — which turned out to be a silent wrong answer of the
+kind the census structurally cannot see, since its Ground immunity comes from `isGrounded` and not from
+any handler.
+
+*Still unmodelled, and not silently:* `onTryHit` (the absorb abilities, Protect), and berries and
+`onUpdate`. Secondaries are the next step. The census cannot flag what is left, because a handler with no
+hook to be inert *for* is invisible to it. That is this technique's known limit, the same shape as the
+reachability assertion's blindness to `heatproof`.
 
 **The census is now a test, 2026-09-10.** `src/mechanics/census.test.ts` scans the gen 9 dex for the
 handler names each hook corresponds to and fails if anything in the tables is marked inert while the dex
@@ -279,13 +316,196 @@ new hook is a compile error on every entry.
 - **Branch declarations are a function of the participants, not a static array.** Magnitude branches
   only if the caller did not pin it; Shell Side Arm's 50/50 fires only on an exact damage tie.
 
+### C2.5 — the turn itself
+
+**Done 2026-09-11**, and it was not in this plan: C1 ordered actions and C2 resolved one move, but
+nothing composed them, so `actionOrder` had never run against the sim and the projector had never
+resolved two sides. It lives in `src/turn/turn.ts` — `projectTurn(battle)` branches over the ordering,
+then for each place in turn spends pp and resolves the move, skipping a side that has fainted, and
+returns a `Distribution<ResolvedBattle>`.
+
+Three things came with it. **PP** is spent per move, with a new `pp` hook that Pressure answers — it
+had to, because the comparison reads pp. **Status moves** reach the engine now that both sides act, and
+a move that declares no effect at all idles (`NO_EFFECT`, checked against the dex by a test) while every
+other status move is refused. **A move whose target has already fainted** spends its pp and does nothing
+— not even a crash, which the sim decides above `MoveFail`.
+
+*The comparison changed shape here.* It reads the **whole** `BattleSnapshot` on both sides, holding out
+only `turn`, `ended` and `winner`, and reports the flattened paths that differ rather than two enormous
+strings. `FINDINGS.md` records the four wrong answers that found on the first run, including a PP-less
+move quietly doing nothing where the sim Struggles. Ten scenarios, and nine perturbations, each confirmed
+to fail: the ordering reversed, pp not spent, a pp-less move used anyway, a fainted side still acting,
+Pressure costing nothing, a fainted target's move resolving anyway, and the three from the hit loop.
+
+What is still held out of that comparison, and why: `turn` and the residual step land together in C3;
+`ended` and `winner` are the battle ending, which is switching, and out of v1.
+
+### C2.6 — what move is actually being used
+
+**Done 2026-09-11**, ahead of the moves that need it. Every step re-derived the move from the
+commitment, so there was nowhere for a move that resolves into something else to resolve, and the hit
+loop assumed sixteen equally likely damages. Both are now gone.
+
+It lives in `src/turn/variant.ts`. `resolvedMoves(battle, place)` returns a `Distribution<Move>` and is
+branched **once per move**, above the hit loop, where the sim runs `onModifyMove`; the move it yields is
+threaded through accuracy, hit count, crit, damage, the self effects and contact punishment, so the
+*declared* move and the *resolved* move are now different things and only the pre-move steps — priority
+and pp — read the declared one. Magnitude, Present, Fickle Beam and Shell Side Arm are all expressible
+as weighted arms over a derived `Move`, which is what the sim does to an `ActiveMove`; adding them is a
+branch in that one function.
+
+`damagesAt` returns a weighted `Distribution<number>` instead of a sixteen-element array, and the hit
+loop maps over it rather than counting each entry once. Psywave's 101 values and a stated damage's
+single value now differ from an ordinary move only in what that distribution holds. `ROLLS` is local to
+`damage.ts` and nothing downstream knows the number.
+
+Two refusal lists came with it, both derived from the dex by a test rather than remembered:
+`SELF_DAMAGING` (a `damageCallback` — Psywave, Super Fang, Counter, Final Gambit and seven more, which
+were being caught only incidentally by the zero-base-power guard and told the wrong story about why) and
+`RANDOM_RESOLUTION` (a damaging move with `this.random`/`randomChance` in a handler). The second list is
+the one that mattered: **Fickle Beam and Shell Side Arm passed every existing gate** — neither declares
+a `basePowerCallback`, so both were answered with a plausible, wrong number, Fickle Beam missing its 30%
+double-power arm and Shell Side Arm always treated as Special. They are refused now.
+
+### C2.7 — secondary effects
+
+**Done 2026-09-11.** Until now a move's `secondaries` were dropped without a word, which put Tri Attack
+and Dire Claw in the worst class the findings name: right damage, silently no status. Status secondaries
+are modelled now and every other shape is refused.
+
+It lives in `src/turn/secondary.ts`, applied per hit after the damage and the contact punishment, behind
+a new `status` hook. Two things the dex does not tell the runtime had to become tables, because
+`@pkmn/data` strips both: **which status a sampled secondary inflicts** — Tri Attack and Dire Claw carry
+only `{chance}`, their `onHit` gone, so `SAMPLED_STATUS` names the three each can inflict — and **the
+type immunities**, since `damageTaken` keeps `"brn": 3` on the sim side and drops it on the data side.
+Both are derived from the dex by a test rather than remembered, the second against a generation cutoff
+(Electric resists paralysis only from gen 6).
+
+The chance splits over a common denominator of `100 × arms`, so an arm the target is immune to gives its
+share back to *no status at all* rather than to its siblings — Tri Attack into a Fire type is 86.67%
+nothing, 6.67% paralysis, 6.67% freeze, not 10% and 10%. **Sleep and toxic carry state**, and both are
+exact: sleep branches over `this.random(2, 5)` into three durations carrying `time` and `startTime`,
+toxic starts at `stage: 0`. Sheer Force is asked before the shape is read, so it suppresses a secondary
+this would otherwise refuse.
+
+The census pulled eight entries out of the inert lists — Immunity, Insomnia, Limber, Water Bubble,
+Safeguard, Electric Terrain, Misty Terrain, and sun blocking freeze — and `SIGNATURES.status` reads the
+handler source, because `onImmunity` answers for weather on Sand Veil and for status on Immunity and
+nothing in the names distinguishes them.
+
+Verified by comparing the **whole snapshot** against an exhaustive enumeration of the sim across six
+scenarios, `statusState` included. Two limits on what that comparison can see, both C3's: a status with a
+residual cannot be verified this way until the residual step lands, and neither can one applied to a
+Pokémon that has still to act, because `onBeforeMove` — paralysis' 25%, freeze's 20% thaw, the sleep
+counter — is not modelled. Every scenario is therefore built so the target has already moved, and the
+splits themselves are asserted directly.
+
+*Refused, not dropped:* a secondary that sets a volatile (Iron Head's flinch), one that changes stats
+(Shadow Ball), one that works out its own effect (Throat Chop), and any move carrying more than one.
+`turn.test.ts` lost Iron Head to this and uses Earthquake for that scenario now; it had only been
+passing because the flincher moved second, so the volatile was gone by the snapshot.
+
 ### C3 — residuals
 
-Net-new work, not a port — `dmg` declared `onResidual` and never called it. Weather damage, status
-chip, leftovers, timer ticks, in the sim's residual order.
+**Done 2026-09-13.** Net-new work, not a port — `dmg` declared `onResidual` and never called it. It
+lives in `src/turn/residual.ts` behind a new `residual` hook, and the comparison now holds out only
+`ended` and `winner`: `turn` moves with it.
 
-*Done means:* the turn ends exactly where the sim's turn ends, and the A1 snapshot matches through
-the residual step, not just through the last move.
+The step gathers every effect on the field the way `fieldEvent('Residual')` does — the field and side
+conditions once as their own handler, then again per active, then each active's status, volatiles,
+ability and item — sorts them by order, speed descending and sub-order ascending, branches over
+whatever ties, and folds. **The ordering is read from the generation**, not written down: `@pkmn/data`
+keeps every `onResidualOrder`, `onFieldResidualOrder`, `onSideResidualOrder` and their sub-orders,
+plus `duration`. Only what a handler *does* is a table entry.
+
+Modelled: weather damage with its type immunities, the burn, poison and toxic chip with toxic's stage,
+Leftovers, Black Sludge, Grassy Terrain's heal, and the duration tick for anything that carries one —
+which is what counts down the screens, Tailwind, Trick Room, the terrains and the weathers without any
+of them declaring a handler. Magic Guard, Sand Veil, Sand Rush and Snow Cloak came out of the inert
+lists to decline what they decline; Healer is refused, because in doubles it is a branch over an ally.
+
+Three things came with it. **A duration is ticked by the handler slot itself** and reaching zero ends
+the effect *instead of* running its callback — a sandstorm on its last turn subsides without dealing
+damage. **The residual step does not run at all when a replacement is owed**, and the turn does not
+advance either; `FINDINGS.md` records why, and that both halves were wrong before the whole-snapshot
+comparison named them. **`resolve` now opens a condition in the state the generation gives it**, so a
+spec'd Reflect carries `duration: 5` and a spec'd toxic carries `stage: 0`; sleep is refused, since it
+starts in one of three states and the spec has to say which. That deleted the hand-written
+`{duration: 2}` the crit scenarios were carrying.
+
+Verified by comparing the whole snapshot against an exhaustive enumeration of the sim across 29
+scenarios. Twenty perturbations, eighteen confirmed to fail. The two that do not are recorded in
+`FINDINGS.md` rather than papered over: residual speed order is unobservable while every modelled
+residual reads only its own holder's HP, and so is skipping a Pokémon that fainted mid-step. Two more
+survived a first pass and drove two new scenarios — sub-order needed a heal meeting a damage on one
+Pokémon, and the heal cap needed a holder within one Leftovers tick of full.
+
+`src/mechanics/status.test.ts` came with it: the type-immunity table had been written down rather
+than derived, and it is now scanned out of the sim's type chart by a test — the weather half this step
+added and the status half C2.7 has been relying on. Two perturbations, both confirmed to fail.
+
+*Still unmodelled, and not silently:* Leech Seed and the other source-reading residuals, the orb and
+barb items, Speed Boost and the rest of the residual abilities, and berries. All refuse.
+
+### C4 — targeting
+
+**Done 2026-09-13.** It lives in `src/turn/target.ts` (what a move aims at) and
+`src/turn/conditions.ts` (what a move sets when it gets there). `ActionSpec.target` stopped being a
+default and became an assertion.
+
+`targeting(battle, place, move)` returns a `Target` — slot, side or field — and the separate list of
+Pokémon **Pressure** reads, which the sim keeps separately and this did not. `AIMS` classifies every
+`move.target` the dex declares, checked against a scan, and three are refused by name rather than
+defaulted: `adjacentAlly` (singles has none), `allyTeam` (a party, not a side) and `scripted`. Doubles
+refuses outright at this layer, which is the first place the boundary is stated rather than implied.
+`attacked()` is the one narrowing point from a `Target` to a Pokémon, so accuracy, crit, damage, the
+hit count and the hit loop all get the resolved slot and a side- or field-targeting move cannot reach
+them.
+
+`src/turn/conditions.ts` is what that unlocks: a status move whose only declared effect is a
+`sideCondition`, `pseudoWeather`, `terrain` or `weather` now lands it, on the duration the generation
+gives it. Reflect, Light Screen, Aurora Veil, Safeguard, Mist, Tailwind, the terrains, the weathers,
+Trick Room, Gravity, Stealth Rock and Sticky Web all work; a second use fails without resetting the
+clock, and the three rooms toggle off instead. Spikes and Toxic Spikes are refused (they count layers
+in state the data layer strips), so are Quick Guard and Wide Guard (a stripped handler), and so is any
+setting move that also does something else — Chilly Reception's switch, or a damaging move carrying a
+setting.
+
+*Done means, and now is:* the target is derived from `move.target`, an illegal declared target refuses,
+a side- and a field-targeting move each have somewhere to land, and **Pressure charges Splash one pp**.
+
+Verified across 18 whole-snapshot oracle comparisons for the settings and two for Pressure, plus unit
+assertions on the resolution itself. Nineteen perturbations, all nineteen confirmed to fail — two only
+after the scenarios were sharpened, since resetting a fresh clock to the value it already has is
+indistinguishable from failing.
+
+**Three silent wrong answers were found on the way, and all three are closed.**
+
+*Eighteen damaging moves carry their own `onBasePower`.* `VARIABLE_POWER` was derived by scanning for
+`basePowerCallback` alone, which misses Facade, Brine, Venoshock, Knock Off, Solar Beam, Psyblade and
+twelve more — every one answered a plausible number with its multiplier missing. The scan now reads
+`basePowerCallback || onBasePower` and the list went from 53 to 71 refusals. `FINDINGS.md` records why
+nothing caught it.
+
+*Seven conditions could stop a move before it was used, and none did.* `onBeforeMove` was recorded as
+a limit on comparison; it is a live wrong answer, because a spec can put the status on the side that
+acts. A paralysed Blissey was projected at probability 1.0 where the sim weighs 0.75 — the whole
+full-paralysis branch was absent. `src/turn/prevent.ts` refuses for `par`, `slp`, `frz`, `confusion`,
+`flinch`, `taunt` and `gravity`, each with the predicate that makes it exact, against a scan of the
+tables. **Modelling them is the obvious next step** and is what the milestone's held-out `onBeforeMove`
+note was really pointing at.
+
+*Magic Room and Wonder Room were inert and are invisible to the census*, the same way Air Balloon was:
+one works through `ignoringItem`, the other through an `onModifyMove` no hook signature scans. Both
+refuse now.
+
+*Also closed here:* three moves that work out what they aim at (Curse, Expanding Force, Tera Starstorm)
+are refused against a dex scan, and `resolve` and the setting step now share one `fresh(gen, id)` so
+what a condition carries when it appears is decided in one place.
+
+*Still refused, and named:* spread damage, redirection and position go with doubles. Everything
+`onTryHit` covers — the absorb abilities, Protect — and everything a berry or `onUpdate` does, are
+still outside.
 
 ## Phase D — the bar
 
@@ -322,9 +542,18 @@ comparison silently pass.
 
 ## What is not in this milestone
 
-Switching, hazards, on-entry abilities, doubles, move-calling moves, uncertainty over sets, and any
-product query over a projection. Chaining past one turn works as far as no line needs a replacement
-sent in; a faint ends the useful part of that line.
+Switching, on-entry abilities, doubles, move-calling moves, uncertainty over sets, and any product
+query over a projection. Chaining past one turn works as far as no line needs a replacement sent in; a
+faint ends the useful part of that line. Hazards can be *set* since C4 — nothing ever switches into
+them, which is the same boundary.
+
+Doubles staying out did **not** put targeting out with it — C4 is done, and `targeting()` is now the
+one place that says so out loud, refusing a side with more than one active. Spread damage, redirection
+and position go with doubles and stay here.
+
+What C4 turned up and could not finish is `onBeforeMove`: paralysis' quarter, freeze's thaw, the sleep
+counter, confusion, flinch and Taunt all refuse rather than answer. That is the next step in phase C,
+and it is a branch each rather than a new layer.
 
 Performance work is also out. `FINDINGS.md` has the profile in order — allocation by a mile, then
 hoisting, then key length — and the rule that governs it: measure first, re-profile after every

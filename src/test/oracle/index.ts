@@ -19,12 +19,12 @@ export {
   SOURCE_DEPENDENT,
   buildBattle,
   type ActiveState,
+  type ConditionScalar,
+  type OracleCondition,
   type OracleField,
   type OracleScenario,
   type OracleSet,
   type OracleSide,
-  type OracleVolatile,
-  type VolatileScalar,
 } from './scenario';
 
 export {

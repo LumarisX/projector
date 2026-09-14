@@ -1,11 +1,11 @@
-import type {ID} from '@pkmn/data';
+import type {ID, Move} from '@pkmn/data';
 import {attacking, borneBy, engagement, hitsKey} from '../mechanics';
 import type {HitDeclaration, Participation} from '../mechanics';
 import type {Distribution, Weighted} from '../probability';
 import {branch, certain, evenly} from '../probability';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
-import {actionAt, buildAt, moveBuild} from '../state';
+import {attacked} from './target';
 
 const BEAT_UP = 'beatup' as ID;
 
@@ -40,11 +40,9 @@ export function rolledHits(gen: number, declared: HitDeclaration): Distribution<
   return evenly(span(least, most), hitsKey);
 }
 
-export function declaredHits(battle: Battle, place: Participant): Distribution<number> {
-  const action = actionAt(battle.commitment, place);
-  const move = moveBuild(buildAt(battle, place), action.slot).move;
+export function declaredHits(battle: Battle, place: Participant, move: Move): Distribution<number> {
   if (move.id === BEAT_UP) refuse(`the move "${move.name}" draws its hits from the party, which this does not model`);
-  const view = engagement(battle, place, action.target);
+  const view = engagement(battle, place, attacked(battle, place, move));
   const consulted: readonly Participation[] = borneBy(attacking(view), 'hits');
   let declared: HitDeclaration = {multihit: move.multihit ?? null, multiaccuracy: move.multiaccuracy === true};
   for (const entry of consulted) declared = entry.declares?.(view, move, declared) ?? declared;

@@ -1,0 +1,213 @@
+import {resolve} from '../spec';
+import type {BattleSpec} from '../spec';
+import {add, map, support, toNumber, type Rational} from '../probability';
+import {BOOST_IDS, participant, resolvedKey, vitalsAt} from '../state';
+import type {BattleState, ConditionSet, ConditionState, PokemonBuild, PokemonVitals} from '../state';
+import {executeMove, projectTurn} from '../turn';
+import {enumerateTurn, oracleScenario, stableStringify} from './oracle';
+import type {BattleSnapshot, BoostsSnapshot, EffectSnapshot, PokemonSnapshot, SideSnapshot} from './oracle';
+
+export const ATTACKER = participant(0, 0);
+
+export const DEFENDER = participant(1, 0);
+
+const MAX_RUNS = 400_000;
+
+export function tallied(entries: Iterable<readonly [string, Rational]>): string {
+  const totals = new Map<string, Rational>();
+  for (const [state, share] of entries) totals.set(state, add(totals.get(state) ?? {numerator: 0n, denominator: 1n}, share));
+  return [...totals]
+    .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+    .map(([state, share]) => `${state}@${toNumber(share).toFixed(10)}`)
+    .join(' ');
+}
+
+function readback(vitals: PokemonVitals): string {
+  return `${vitals.hp}:${vitals.item?.id ?? '-'}:${vitals.lastItem?.id ?? '-'}`;
+}
+
+function reported(pokemon: PokemonSnapshot): string {
+  return `${pokemon.hp}:${pokemon.item || '-'}:${pokemon.lastItem || '-'}`;
+}
+
+export function projected(spec: BattleSpec): string {
+  const reached = map(
+    executeMove(resolve(spec), ATTACKER),
+    String,
+    execution => `${readback(vitalsAt(execution.battle, ATTACKER))}/${readback(vitalsAt(execution.battle, DEFENDER))}`
+  );
+  return tallied(support(reached).map(entry => [entry.value, entry.probability] as const));
+}
+
+export function simulated(spec: BattleSpec): string {
+  const distribution = enumerateTurn(oracleScenario(resolve(spec)), {maxRuns: MAX_RUNS});
+  return tallied(
+    distribution.outcomes.map(outcome => {
+      const attacker = outcome.snapshot.sides[0]!.pokemon[0]!;
+      const defender = outcome.snapshot.sides[1]!.pokemon[0]!;
+      return [`${reported(attacker)}/${reported(defender)}`, outcome.probability] as const;
+    })
+  );
+}
+
+function effect(entry: ConditionState): EffectSnapshot {
+  return {id: entry.id, state: entry.state, opaque: []};
+}
+
+function effects(set: ConditionSet): readonly EffectSnapshot[] {
+  return set.map(effect);
+}
+
+function boosts(vitals: PokemonVitals): BoostsSnapshot {
+  const table = {} as {[K in (typeof BOOST_IDS)[number]]: number};
+  for (const id of BOOST_IDS) table[id] = vitals.boosts[id];
+  return table as BoostsSnapshot;
+}
+
+function snapshotPokemon(build: PokemonBuild, vitals: PokemonVitals, active: boolean): PokemonSnapshot {
+  const down = vitals.hp <= 0;
+  return {
+    species: build.species.name,
+    active: active && !down,
+    hp: vitals.hp,
+    maxhp: build.stats.hp,
+    fainted: down,
+    status: vitals.status?.id ?? '',
+    statusState: vitals.status === null ? null : effect(vitals.status),
+    boosts: boosts(vitals),
+    ability: vitals.ability.id,
+    item: vitals.item?.id ?? '',
+    lastItem: vitals.lastItem?.id ?? '',
+    types: vitals.types,
+    terastallized: vitals.terastallized,
+    volatiles: effects(vitals.volatiles),
+    moves: build.moves.map((slot, index) => ({id: slot.move.id, pp: vitals.pp[index]!, maxpp: slot.maxpp, disabled: false})),
+  };
+}
+
+function snapshotSide(state: BattleState, side: 0 | 1): SideSnapshot {
+  const build = state.build.sides[side];
+  const vitals = state.vitals.sides[side];
+  return {
+    id: build.id,
+    pokemon: build.team.map((member, index) => snapshotPokemon(member, vitals.pokemon[index]!, vitals.active.includes(index))),
+    conditions: effects(vitals.conditions),
+  };
+}
+
+export function snapshotOf(state: BattleState): BattleSnapshot {
+  return {
+    turn: state.vitals.turn,
+    ended: false,
+    winner: null,
+    field: {
+      weather: state.vitals.field.weather === null ? null : effect(state.vitals.field.weather),
+      terrain: state.vitals.field.terrain === null ? null : effect(state.vitals.field.terrain),
+      pseudoWeather: effects(state.vitals.field.pseudoWeather),
+    },
+    sides: [snapshotSide(state, 0), snapshotSide(state, 1)],
+  };
+}
+
+const UNMODELLED = {ended: false, winner: null};
+
+function awaitingReplacement(pokemon: PokemonSnapshot): PokemonSnapshot {
+  return pokemon.fainted ? {...pokemon, status: '', statusState: null} : pokemon;
+}
+
+function comparable(snapshot: BattleSnapshot): string {
+  const sides = snapshot.sides.map(side => ({...side, pokemon: side.pokemon.map(awaitingReplacement)}));
+  return stableStringify({...snapshot, ...UNMODELLED, sides});
+}
+
+type Tally = ReadonlyMap<string, number>;
+
+function tallyOf(entries: Iterable<readonly [string, Rational]>): Tally {
+  const totals = new Map<string, Rational>();
+  for (const [state, share] of entries) totals.set(state, add(totals.get(state) ?? {numerator: 0n, denominator: 1n}, share));
+  return new Map([...totals].map(([state, share]) => [state, toNumber(share)]));
+}
+
+function projectedTally(spec: BattleSpec): Tally {
+  const reached = support(projectTurn(resolve(spec)));
+  return tallyOf(reached.map(entry => [comparable(snapshotOf(entry.value)), entry.probability] as const));
+}
+
+function simulatedTally(spec: BattleSpec): Tally {
+  const distribution = enumerateTurn(oracleScenario(resolve(spec)), {maxRuns: MAX_RUNS});
+  return tallyOf(distribution.outcomes.map(outcome => [comparable(outcome.snapshot), outcome.probability] as const));
+}
+
+function flatten(value: unknown, path: string, into: Map<string, string>): void {
+  if (value === null || typeof value !== 'object') {
+    into.set(path, JSON.stringify(value) ?? 'null');
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((entry, index) => flatten(entry, `${path}[${index}]`, into));
+    return;
+  }
+  for (const [name, entry] of Object.entries(value as {[key: string]: unknown})) flatten(entry, `${path}.${name}`, into);
+}
+
+function fields(snapshot: string): Map<string, string> {
+  const flat = new Map<string, string>();
+  flatten(JSON.parse(snapshot), '', flat);
+  return flat;
+}
+
+function differingFields(mine: string, theirs: string): readonly string[] {
+  const left = fields(mine);
+  const right = fields(theirs);
+  const named: string[] = [];
+  for (const path of new Set([...left.keys(), ...right.keys()])) {
+    const a = left.get(path) ?? 'absent';
+    const b = right.get(path) ?? 'absent';
+    if (a !== b) named.push(`${path}: projected ${a}, sim ${b}`);
+  }
+  return named.sort();
+}
+
+function nearest(wanted: string, options: Iterable<string>): string | null {
+  let best: string | null = null;
+  let fewest = Infinity;
+  for (const option of options) {
+    const apart = differingFields(wanted, option).length;
+    if (apart < fewest) {
+      fewest = apart;
+      best = option;
+    }
+  }
+  return best;
+}
+
+export function turnDifference(spec: BattleSpec): string | null {
+  const mine = projectedTally(spec);
+  const theirs = simulatedTally(spec);
+  for (const [state, share] of mine) {
+    const found = theirs.get(state);
+    if (found === undefined) {
+      const closest = nearest(state, theirs.keys());
+      const apart = closest === null ? ['nothing to compare against'] : differingFields(state, closest);
+      return `projected a state the sim never reached (${toFixed(share)}):\n  ${apart.join('\n  ')}`;
+    }
+    if (Math.abs(found - share) > 1e-12) return `a state the sim weighs ${toFixed(found)} was projected at ${toFixed(share)}`;
+  }
+  for (const [state, share] of theirs) {
+    if (mine.has(state)) continue;
+    const closest = nearest(state, mine.keys());
+    const apart = closest === null ? ['nothing to compare against'] : differingFields(closest, state);
+    return `the sim reached a state that was never projected (${toFixed(share)}):\n  ${apart.join('\n  ')}`;
+  }
+  return null;
+}
+
+function toFixed(share: number): string {
+  return share.toFixed(10);
+}
+
+export function attackerHps(spec: BattleSpec): readonly number[] {
+  const seen = new Set<number>();
+  for (const entry of support(executeMove(resolve(spec), ATTACKER))) seen.add(vitalsAt(entry.value.battle, ATTACKER).hp);
+  return [...seen].sort((a, b) => a - b);
+}

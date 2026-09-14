@@ -6,6 +6,7 @@ import type {BattleSpec, FieldSpec, PokemonSpec, SideSpec} from '../spec';
 import {participant, vitalsAt} from '../state';
 import {oracleScenario, runTurn} from '../test/oracle';
 import {VARIABLE_POWER, damageAt, typeModOf} from './damage';
+import {declaredMove} from './variant';
 
 const gen = new Generations(Dex).get(9);
 
@@ -69,7 +70,8 @@ function simDamage(scene: Scene, crit: boolean, roll: number, startingHp: number
 
 function compare(scene: Scene): {readonly projected: readonly number[]; readonly sim: readonly number[]} {
   const battle = resolve(specFor(scene));
-  const typeMod = typeModOf(battle, ATTACKER);
+  const move = declaredMove(battle, ATTACKER);
+  const typeMod = typeModOf(battle, ATTACKER, move);
   const startingHp = vitalsAt(battle, DEFENDER).hp;
   const projected: number[] = [];
   const sim: number[] = [];
@@ -78,7 +80,7 @@ function compare(scene: Scene): {readonly projected: readonly number[]; readonly
       const measured = simDamage(scene, crit, roll, startingHp);
       if (Number.isNaN(measured)) continue;
       sim.push(measured);
-      projected.push(damageAt(battle, ATTACKER, {crit, typeMod, roll}));
+      projected.push(damageAt(battle, ATTACKER, move, {crit, typeMod, roll}));
     }
   }
   return {projected, sim};
@@ -189,8 +191,10 @@ describe('the damage the projector works out is the damage the sim deals', () =>
 describe('the damage step refuses what it does not model', () => {
   const plain =
     (move: string, attacker: PokemonSpec = GRENINJA) =>
-    () =>
-      damageAt(resolve(specFor({attacker, move, defender: BLISSEY})), ATTACKER, {crit: false, typeMod: 0, roll: 0});
+    () => {
+      const battle = resolve(specFor({attacker, move, defender: BLISSEY}));
+      return damageAt(battle, ATTACKER, declaredMove(battle, ATTACKER), {crit: false, typeMod: 0, roll: 0});
+    };
 
   it('refuses a move that works out its own base power', () => {
     expect(plain('Low Kick', {species: 'Hariyama'})).toThrow(/works out its own base power/);
@@ -206,9 +210,8 @@ describe('the damage step refuses what it does not model', () => {
   });
 
   it('leaves an immune matchup to the hit steps', () => {
-    expect(() => typeModOf(resolve(specFor({attacker: {species: 'Garchomp'}, move: 'Earthquake', defender: {species: 'Zapdos'}})), ATTACKER)).toThrow(
-      /does not affect/
-    );
+    const battle = resolve(specFor({attacker: {species: 'Garchomp'}, move: 'Earthquake', defender: {species: 'Zapdos'}}));
+    expect(() => typeModOf(battle, ATTACKER, declaredMove(battle, ATTACKER))).toThrow(/does not affect/);
   });
 });
 
@@ -216,7 +219,7 @@ describe('the list of variable-power moves is derived, not remembered', () => {
   it('matches a fresh scan of the generation', () => {
     const scanned = SimDex.forGen(9)
       .moves.all()
-      .filter(move => move.basePowerCallback !== undefined)
+      .filter(move => move.basePowerCallback !== undefined || move.onBasePower !== undefined)
       .map(move => move.id)
       .sort();
     expect(scanned).toEqual([...VARIABLE_POWER].sort());
