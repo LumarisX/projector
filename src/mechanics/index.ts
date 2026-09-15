@@ -7,9 +7,11 @@ export {CONDITIONS} from './conditions';
 export {borneBy, onField} from './consult';
 
 export {
+  ALWAYS,
   HOOKS,
   INERT,
   LAST_ORDER,
+  NEVER,
   afterwards,
   chained,
   damages,
@@ -42,9 +44,13 @@ export {
   type BlocksCritHook,
   type BlocksResidualHook,
   type Chain,
+  type Chance,
   type ConditionFields,
   type CritRatioHook,
   type DeclaresHook,
+  type DisablesHook,
+  type Interference,
+  type PreventHook,
   type HitDeclaration,
   type HitsHook,
   type Hook,
@@ -75,6 +81,7 @@ export {
   SLEEP,
   STATUS_IDS,
   TOXIC,
+  openingStates,
   statusStates,
   typeBlocks,
 } from './status';

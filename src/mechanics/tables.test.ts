@@ -6,7 +6,7 @@ import {CONDITIONS} from './conditions';
 import {declaredHooks, participation, type Table} from './hooks';
 import {ITEMS} from './items';
 
-const generations = new Generations(Dex);
+const generations = new Generations(Dex, data => (data.kind === 'Ability' && data.id === 'noability' ? true : Generations.DEFAULT_EXISTS(data)));
 
 const anyGeneration = (read: (gen: Generation, id: string) => unknown) => (id: string) => {
   for (const gen of generations) if (read(gen, id) !== undefined) return true;

@@ -8,7 +8,7 @@ import {ABILITIES, ITEMS} from '../mechanics';
 import {support} from '../probability';
 import {FIELD, atSide, participant} from '../state';
 import {turnDifference} from '../test/comparison';
-import {LAYERED, SCRIPTED_SETTING, SETTINGS, TOGGLED, sets, settingOf} from './conditions';
+import {LAYERED, SETTINGS, TOGGLED, sets, settingOf} from './conditions';
 import {executeMove} from './execute';
 import {projectTurn} from './turn';
 import {declaredMove} from './variant';
@@ -136,9 +136,9 @@ describe('the setting step refuses what it does not model', () => {
     expect(using('Chilly Reception')).toThrow(/also sets "selfSwitch"/);
   });
 
-  it('refuses a move that works out what it does on the way in', () => {
-    expect(using('Quick Guard')).toThrow(/works out what it does/);
-    expect(using('Wide Guard')).toThrow(/works out what it does/);
+  it('refuses a setting move that carries behaviour the data layer strips', () => {
+    expect(using('Quick Guard')).toThrow(/the data layer strips/);
+    expect(using('Wide Guard')).toThrow(/the data layer strips/);
   });
 
   it('refuses a condition the tables have never been shown', () => {
@@ -165,17 +165,6 @@ describe('the lists the setting step keeps are derived from the dex, not remembe
       })
       .sort();
     expect(scanned.filter(id => !LAYERED.includes(id))).toEqual([...TOGGLED].sort());
-  });
-
-  it('names every setting move carrying a handler the data layer strips', () => {
-    const stripped = ['onHit', 'onHitField', 'onHitSide', 'onTryHit', 'onTryHitField', 'onTryHitSide', 'onModifyMove', 'onPrepareHit', 'onAfterHit'];
-    const scanned = sim.moves
-      .all()
-      .filter(move => SETTINGS.some(kind => (move as unknown as {[key: string]: unknown})[kind] !== undefined))
-      .filter(move => stripped.some(name => (move as unknown as {[key: string]: unknown})[name] !== undefined))
-      .map(move => move.id)
-      .sort();
-    expect(scanned).toEqual([...SCRIPTED_SETTING].sort());
   });
 
   it('cannot build a team that would change any of these durations', () => {

@@ -5,6 +5,7 @@ import type {BattleSpec, PokemonSpec} from '../spec';
 import {vitalsAt} from '../state';
 import {ATTACKER, attackerHps, projected, simulated} from '../test/comparison';
 import {executeMove} from './execute';
+import {selfEffects} from './self';
 
 const gen = new Generations(Dex).get(9);
 
@@ -105,6 +106,10 @@ describe('the user of a move is refused whatever this cannot answer for', () => 
     return () => executeMove(resolve(spec(attacker, move)), ATTACKER);
   }
 
+  function reading(move: string): () => unknown {
+    return () => selfEffects(gen.moves.get(move)!);
+  }
+
   it('refuses a move that faints its user', () => {
     expect(executing({species: 'Gengar', ability: 'Levitate'}, 'Explosion')).toThrow(/faints its user/);
   });
@@ -118,14 +123,14 @@ describe('the user of a move is refused whatever this cannot answer for', () => 
   });
 
   it('refuses Struggle, whose recoil comes off its own maximum hp', () => {
-    expect(executing({species: 'Hitmonlee', ability: 'Limber'}, 'Struggle')).toThrow(/maximum hp/);
+    expect(reading('struggle')).toThrow(/maximum hp/);
   });
 
   it('refuses a move that recoils between hits rather than after the move', () => {
-    expect(executing({species: 'Garchomp', ability: 'Sand Veil'}, 'Steel Beam')).toThrow(/between hits/);
+    expect(reading('steelbeam')).toThrow(/between hits/);
   });
 
   it('refuses Chloroblast, whose recoil comes off its own maximum hp', () => {
-    expect(executing({species: 'Calyrex', ability: 'Unnerve'}, 'Chloroblast')).toThrow(/maximum hp/);
+    expect(executing({species: 'Calyrex', ability: 'Levitate'}, 'Chloroblast')).toThrow(/maximum hp/);
   });
 });

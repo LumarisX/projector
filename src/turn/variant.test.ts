@@ -4,7 +4,8 @@ import {Dex as SimDex} from '@pkmn/sim';
 import {resolve} from '../spec';
 import type {BattleSpec} from '../spec';
 import {participant} from '../state';
-import {RANDOM_RESOLUTION, RETARGETING, SELF_DAMAGING, resolvedMoves} from './variant';
+import {MODELLED_HANDLERS, RANDOM_RESOLUTION, RETARGETING, SCRIPTED, SELF_DAMAGING, resolvedMoves} from './variant';
+import {NO_EFFECT} from './execute';
 
 const gen = new Generations(Dex).get(9);
 
@@ -13,6 +14,8 @@ const ATTACKER = participant(0, 0);
 const RANDOM = /this\.random\(|randomChance\(|this\.sample\(/;
 
 const RETARGETS = /move\.target\s*=[^=]/;
+
+type Handlers = {readonly [name: string]: unknown};
 
 const sim = SimDex.forGen(9);
 
@@ -69,6 +72,26 @@ describe('the moves whose resolution is not modelled are derived, not remembered
     expect(scanned).toEqual([...RETARGETING].sort());
   });
 
+  it('names every gen 9 move carrying behaviour the data layer strips', () => {
+    const scanned = sim.moves
+      .all()
+      .filter(move => gen.moves.get(move.id) !== undefined)
+      .filter(move => Object.keys(move).some(name => name.startsWith('on') && typeof (move as unknown as Handlers)[name] === 'function'))
+      .map(move => move.id)
+      .filter(id => !MODELLED_HANDLERS.includes(id))
+      .sort();
+    expect(scanned.length).toBeGreaterThan(100);
+    expect(scanned).toEqual([...SCRIPTED].sort());
+  });
+
+  it('exempts a move only where something else in the engine already reads what its handler does', () => {
+    for (const id of MODELLED_HANDLERS) {
+      const move = gen.moves.get(id);
+      if (move === undefined) continue;
+      expect([id, NO_EFFECT.includes(id) || move.hasCrashDamage === true]).toEqual([id, true]);
+    }
+  });
+
   it('finds the randomness it is scanning for, so a silent miss is not mistaken for a clean sweep', () => {
     expect(randomizes(sim.moves.get('ficklebeam') as unknown as object)).toBe(true);
     expect(randomizes(sim.moves.get('shellsidearm') as unknown as object)).toBe(true);
@@ -91,6 +114,14 @@ describe('the resolution step refuses what it does not model', () => {
   it('refuses a move that works out what it aims at', () => {
     expect(() => resolvedMoves(resolve(specFor('Expanding Force')), ATTACKER)).toThrow(/works out/);
     expect(() => resolvedMoves(resolve(specFor('Curse')), ATTACKER)).toThrow(/works out what it aims at/);
+  });
+
+  it('refuses a move whose own handler the data layer strips', () => {
+    expect(() => resolvedMoves(resolve(specFor('Freeze-Dry')), ATTACKER)).toThrow(/the data layer strips/);
+    expect(() => resolvedMoves(resolve(specFor('Thief')), ATTACKER)).toThrow(/the data layer strips/);
+    expect(() => resolvedMoves(resolve(specFor('False Swipe')), ATTACKER)).toThrow(/the data layer strips/);
+    expect(() => resolvedMoves(resolve(specFor('Sucker Punch')), ATTACKER)).toThrow(/the data layer strips/);
+    expect(() => resolvedMoves(resolve(specFor('Fly')), ATTACKER)).toThrow(/the data layer strips/);
   });
 
   it('passes an ordinary move through as the one move it resolves to', () => {

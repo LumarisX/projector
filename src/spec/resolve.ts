@@ -1,6 +1,6 @@
 import type {GenderName, Generation, Move, SideID} from '@pkmn/data';
 import {toID} from '@pkmn/data';
-import {statusStates} from '../mechanics';
+import {openingStates} from '../mechanics';
 import {known, refuse} from '../refuse';
 import type {
   Action,
@@ -36,19 +36,20 @@ function maxpp(move: Move): number {
 function conditionState(gen: Generation, spec: ConditionSpec, what: string): ConditionState {
   const name = typeof spec === 'string' ? spec : spec.id;
   known(gen.conditions.get(name), `${what} "${name}"`);
+  const id = toID(name);
   const stated = typeof spec === 'string' ? {} : (spec.state ?? {});
-  return condition(toID(name), {...fresh(gen, toID(name)).state, ...stated});
+  const opened = fresh(gen, id).state;
+  if (Object.keys(stated).length > 0) return condition(id, {...opened, ...stated});
+  const opening = openingStates(id);
+  if (opening.length > 1) refuse(`the ${what} "${name}" starts in ${opening.length} different states, one of which the spec has to name`);
+  return condition(id, {...opened, ...(opening[0] ?? {})});
 }
 
 function statusState(gen: Generation, spec: ConditionSpec): ConditionState {
   const name = typeof spec === 'string' ? spec : spec.id;
   const found = known(gen.conditions.get(name), `status "${name}"`);
   if (found.effectType !== 'Status') refuse(`"${name}" is a ${found.effectType}, not a status`);
-  const applied = conditionState(gen, spec, 'status');
-  if (Object.keys(applied.state).length > 0) return applied;
-  const opening = statusStates(applied.id);
-  if (opening.length > 1) refuse(`the status "${name}" starts in ${opening.length} different states, one of which the spec has to name`);
-  return condition(applied.id, opening[0] ?? {});
+  return conditionState(gen, spec, 'status');
 }
 
 function conditions(gen: Generation, specs: readonly ConditionSpec[] | undefined, what: string): ConditionSet {

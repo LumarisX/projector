@@ -595,6 +595,72 @@ invisible — `allAdjacentFoes` and `normal` reach the same Pokémon — but the
 `RANDOM_RESOLUTION`, and Curse genuinely resolves into two different moves. They are refused by name
 against a dex scan, the same way Fickle Beam and Shell Side Arm are.
 
+### The whole class, swept: 56 of 209 gen 9 moves were answered with their own behaviour missing
+
+Measured 2026-09-13, after the third instance of the same shape turned up by accident. The scan is
+the obvious one nobody had run: **every gen 9 move that carries a handler function of its own**, put
+through `executeMove`, counting how many come back with an answer instead of a refusal.
+
+209 of 685 gen 9 moves carry at least one own handler. **56 of them were answered.** Only four of
+those were legitimate — Splash and Celebrate, whose handlers print a message, and High Jump Kick and
+Supercell Slam, whose `onMoveFail` is the crash damage `selfEffects` already reads. The other 52 were
+silently wrong, and the list is not obscure:
+
+| what was missing | moves |
+| --- | --- |
+| the type chart is overridden | Freeze-Dry, Flying Press |
+| the move's own type changes | Weather Ball, Terrain Pulse, Judgment, Revelation Dance, Ivy Cudgel, Raging Bull |
+| accuracy becomes perfect in weather | Blizzard, Thunder, Sandsear Storm, Wild Bolt Storm |
+| the target's item is taken or eaten | Thief, Covet, Bug Bite, Pluck, Incinerate |
+| damage is capped at one hp | False Swipe |
+| the move fails unless a condition holds | Sucker Punch, Thunderclap, Belch, Last Resort, Poltergeist, First Impression, Dream Eater, Aurora Veil, Steel Roller |
+| it takes two turns | Fly, Dig, Dive, Bounce, Phantom Force, Shadow Force, Meteor Beam, Electro Shot, Freeze Shock, Ice Burn |
+| screens, hazards or terrain are removed | Brick Break, Psychic Fangs, Ice Spinner, Mortal Spin, Rapid Spin |
+| boosts are reset, or a forme changes | Clear Smog, Fell Stinger, Order Up, Relic Song |
+| damage is delayed a turn | Future Sight, Doom Desire |
+
+Each of these had been reachable since the day the move was accepted. Nothing failed, nothing warned:
+`@pkmn/data` strips handler functions, the engine reads the declared fields, and a move whose
+behaviour lives only in code looks identical to one that has none.
+
+**The fix is one list and one invariant**, not ten more scans. `SCRIPTED` in `src/turn/variant.ts`
+names all 205 (209 minus the four the engine reads), derived from the dex by a test, and
+`resolvedMoves` refuses on it. `src/turn/scripted.test.ts` then asserts the property directly rather
+than trusting the list: it runs every handler-carrying move through `executeMove` and requires that
+the only ones answered are the four. That is stronger than a list comparison, because it fails if a
+*different* refusal is ever relaxed out from under one of them.
+
+The three lists that found individual instances — `RETARGETING`, `PRIORITY_SHIFTING` and the eighteen
+added to `VARIABLE_POWER` — are now subsumed by it and kept anyway, because a specific refusal message
+is worth more to a caller than a general one. `SCRIPTED_SETTING` was deleted outright, being nothing
+but a two-entry subset.
+
+*What this does not cover, and is the same shape one level down:* an **ability**, **item** or
+**condition** whose behaviour lives in a handler no hook signature scans. The census catches those
+only where a signature names the handler, which is why Air Balloon, Magic Room, Wonder Room and
+`heatproof` all got through. The move half is now closed by construction; the participant half still
+depends on the signature list being right.
+
+### Grassy Glide is the priority instance of the same silent wrong answer
+
+Found 2026-09-13 while answering a question about how ordering works. `movePriority` read
+`move.priority` off the generation, which is the right source for every move but one: Grassy Glide
+carries an `onModifyPriority` that adds 1 on Grassy Terrain, and `@pkmn/data` strips it, so the data
+reports `0`. Measured against the oracle, Rillaboom was ordered second and took a Dragon Claw it
+should never have been around for — 221 hp projected where the sim has 341.
+
+It is the only move in gen 9 with either `onModifyPriority` or `onFractionalPriority`, and it is
+refused by name against a scan for both, the same way `RETARGETING` and `RANDOM_RESOLUTION` are. The
+refusal fires unconditionally rather than only on Grassy Terrain, matching how Fickle Beam is handled:
+a move that works something out for itself is outside the supported class wherever it is used.
+
+The pattern is now three deep — `onBasePower`, `onModifyPriority`, `onModifyMove` rewriting a target —
+and it has one shape: **a move whose own handler modifies a value the engine otherwise reads straight
+off the data.** Each was invisible until someone scanned for that specific handler name. What would
+close the class rather than these three instances is a scan over *every* handler name a move can
+carry, checked against the fields the engine reads; that is worth doing before the supported move list
+grows.
+
 ### Seven supported conditions could stop a move before it was used, and none of them did
 
 The largest silent wrong answer found in this pass. `onBeforeMove` and `onDisableMove` were known to
@@ -645,6 +711,78 @@ reset to is the duration it already has.
 
 Whether such a move "landed" is cosmetic here — nothing in the snapshot reads it, and a failed
 setting still spends its pp — so the flag is set from the result rather than asserted against the sim.
+
+### pp is deducted *after* the before-move step, so a move full paralysis stops is free
+
+Found 2026-09-14 while modelling `onBeforeMove`. `runMove` runs the `BeforeMove` event, returns early
+if anything answers false, and only then calls `deductPP`. The projector spent pp first — `projectTurn`
+called `spend` and handed the result to `executeMove` — so every branch would have paid for a move it
+never used.
+
+The fix is structural rather than an ordering tweak: **`executeMove` is now `runMove`, not `useMove`.**
+It runs the before-move step, spends the pp, and then resolves the move, so no caller can reach the
+move without the step that can stop it. `ppCost` moved into `execute.ts` with it. Had the step been
+bolted onto `projectTurn` instead, the library's own README example — which calls `executeMove`
+directly — would have kept answering a paralysed Pokémon at probability 1.
+
+### `onDisableMove` is a selection rule, and the honest answer to it is a refusal
+
+Taunt, Gravity and Assault Vest do not just stop a move; they take it out of the request. A Pokémon
+already taunted when the turn begins could not have *chosen* a status move, and `strictChoices` in the
+sim rejects the choice outright — so there is no oracle run to compare a branch against, because the
+battle being described cannot exist.
+
+That splits the seven conditions C4 refused into two different shapes. `par`, `slp`, `frz`, `flinch`
+and `confusion` are branches and are modelled. Taunt, Gravity and Assault Vest refuse the *declared
+action*, the way C4 made `ActionSpec.target` an assertion rather than a default. Taunt's `onBeforeMove`
+exists for the doubles case where the Taunt lands first in the same turn, which is out of scope with
+doubles.
+
+**The check has to run over every interferer before any branching**, not inside the fold. Handlers are
+ordered by `onBeforeMovePriority` and the chain stops at the first one that answers, so a flinched
+*and* taunted Pokémon never reaches Taunt (flinch is 8, Taunt is 5) — and the refusal would silently
+disappear on exactly the input that needs it most.
+
+### Early Bird is invisible to the census, and it was already in the inert list
+
+The sleep handler is the one that reads it — `if (pokemon.hasAbility('earlybird')) pokemon.statusState.time--`
+— so Early Bird itself declares no handler at all, and no signature scan can see that it participates.
+It had been sitting in the ability table's neutral list since the beginning, which was correct for
+every hook that existed then and would have become a wrong answer the moment sleep was modelled: an
+Early Bird sleeper would have woken a turn late.
+
+This is the third instance of the same blindness, after `heatproof` and Air Balloon, and the first
+where the *reader* is a condition in the tables rather than the engine. Nothing in the census can find
+these; what found this one was porting the handler and reading it line by line.
+
+### Confusion damage is its own formula, and the Damage event still runs
+
+`getConfusionDamage` is not the damage formula with a different move. It reads `calculateStat('atk')`
+and `calculateStat('def')` off the confused Pokémon — **boosts and nothing else**, no ability
+modifiers, no item, no burn halving, no STAB and no type chart, since the stub it builds is typed
+`'???'`. The base is truncated to 16 bits, then the ordinary 16 rolls apply, then a floor of one.
+
+But `this.damage(damage, pokemon, pokemon, activeMove)` does run the `Damage` event with a stub whose
+`effectType` is `'Move'`, so **Sturdy and Focus Sash answer it** and Magic Guard does not block it. The
+self-hit therefore goes through the same endurance chain a move's damage does. That chain's hook took
+a `Move`; it takes `Move | null` now, because the thing dealing this damage is not a move the dex
+names, and no participant may be handed a move that is really a stand-in.
+
+The perturbation for that chain is the one that did not bite on the first try, and the reason is worth
+keeping: the scenario used a level 1 Deoxys-Attack, whose confusion damage is 4 against 12 hp, so the
+Sash it was holding was never in a position to answer anything. **A scenario that cannot reach the
+mechanic passes every perturbation of it.** The replacement is a Cyclizar at +6 Attack and −6 Defence,
+where the self-hit is fatal from full health and the Sash is the only reason a state survives.
+
+### A volatile can start in more than one state too
+
+C3 made `resolve` refuse a bare `slp`, since sleep opens on one of three counters and the spec has to
+say which. Confusion is the same shape — `this.random(2, 6)`, four openings — and was not covered,
+because the rule was written for statuses. It is one rule over conditions now.
+
+The oracle is what makes this non-negotiable rather than tidy: `addVolatile('confusion')` rolls the
+counter itself, and `scenario.ts`'s read-back check fails on any applied state the spec did not set.
+A projector that defaulted the counter would have had no way to build the comparison it needs.
 
 ## The bug class that dominates: handlers that never fire
 

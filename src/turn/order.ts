@@ -2,10 +2,13 @@ import type {Move} from '@pkmn/data';
 import {CONDITIONS, borneBy, onField, ownConditions, participation, scope, type Participation, type Scope} from '../mechanics';
 import type {Distribution} from '../probability';
 import {certain, evenly, flatMap} from '../probability';
+import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
 import {places} from '../state';
 import {actionSpeed} from './speed';
 import {declaredMove} from './variant';
+
+export const PRIORITY_SHIFTING: readonly string[] = ['grassyglide'];
 
 export type Ordering = readonly Participant[];
 
@@ -22,6 +25,7 @@ export function consultedForPriority(view: Scope): readonly Participation[] {
 
 export function movePriority(battle: Battle, place: Participant): number {
   const move: Move = declaredMove(battle, place);
+  if (PRIORITY_SHIFTING.includes(move.id)) refuse(`the move "${move.name}" works out its own priority, which this does not model`);
   const view = scope(battle, place);
   let priority = move.priority;
   for (const entry of consultedForPriority(view)) priority = entry.priority?.(view, move, priority) ?? priority;

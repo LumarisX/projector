@@ -39,8 +39,8 @@ export function projected(spec: BattleSpec): string {
   return tallied(support(reached).map(entry => [entry.value, entry.probability] as const));
 }
 
-export function simulated(spec: BattleSpec): string {
-  const distribution = enumerateTurn(oracleScenario(resolve(spec)), {maxRuns: MAX_RUNS});
+export function simulated(spec: BattleSpec, mod?: string): string {
+  const distribution = enumerateTurn(oracleScenario(resolve(spec), mod), {maxRuns: MAX_RUNS});
   return tallied(
     distribution.outcomes.map(outcome => {
       const attacker = outcome.snapshot.sides[0]!.pokemon[0]!;
@@ -133,8 +133,8 @@ function projectedTally(spec: BattleSpec): Tally {
   return tallyOf(reached.map(entry => [comparable(snapshotOf(entry.value)), entry.probability] as const));
 }
 
-function simulatedTally(spec: BattleSpec): Tally {
-  const distribution = enumerateTurn(oracleScenario(resolve(spec)), {maxRuns: MAX_RUNS});
+function simulatedTally(spec: BattleSpec, mod?: string): Tally {
+  const distribution = enumerateTurn(oracleScenario(resolve(spec), mod), {maxRuns: MAX_RUNS});
   return tallyOf(distribution.outcomes.map(outcome => [comparable(outcome.snapshot), outcome.probability] as const));
 }
 
@@ -181,9 +181,9 @@ function nearest(wanted: string, options: Iterable<string>): string | null {
   return best;
 }
 
-export function turnDifference(spec: BattleSpec): string | null {
+export function turnDifference(spec: BattleSpec, mod?: string): string | null {
   const mine = projectedTally(spec);
-  const theirs = simulatedTally(spec);
+  const theirs = simulatedTally(spec, mod);
   for (const [state, share] of mine) {
     const found = theirs.get(state);
     if (found === undefined) {

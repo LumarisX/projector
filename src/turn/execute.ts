@@ -1,10 +1,11 @@
 import type {Move} from '@pkmn/data';
 import {CONDITIONS, borneBy, defending, engagement, onField, ownConditions, participation} from '../mechanics';
-import type {Endurance, Engagement, Participation} from '../mechanics';
+import type {Engagement, Participation} from '../mechanics';
 import type {Distribution} from '../probability';
 import {certain, flatMap, label, map} from '../probability';
 import type {Battle, Participant} from '../state';
-import {fainted, vitalsAt, vitalsKey, withHp, withVitalsAt} from '../state';
+import {actionAt, fainted, pp, vitalsAt, vitalsKey, withPp, withVitalsAt} from '../state';
+import {enduring, interceptors, struck} from './endure';
 import {critical} from './crit';
 import {damagesAt, typeModOf} from './damage';
 import {declaredHits} from './hits';
@@ -12,10 +13,10 @@ import {lands} from './accuracy';
 import {refuse} from '../refuse';
 import {punished} from './punish';
 import {backlashed, drained, selfEffects, type SelfEffects} from './self';
-import {resolvedMoves} from './variant';
+import {declaredMove, resolvedMoves} from './variant';
 import {attacked, targeting} from './target';
 import {sets, settingOf} from './conditions';
-import {unprevented} from './prevent';
+import {attempted} from './prevent';
 import {secondaries} from './secondary';
 
 export type Execution = {
@@ -25,37 +26,6 @@ export type Execution = {
 
 export function executionKey(execution: Execution): string {
   return `${execution.landed ? 'hit' : 'missed'}|${vitalsKey(execution.battle.vitals)}`;
-}
-
-function interceptors(view: Engagement): readonly Participation[] {
-  const target = defending(view);
-  const consulted: Participation[] = [...borneBy(target, 'hit')];
-  for (const condition of ownConditions(target)) consulted.push(participation(CONDITIONS, 'side condition', condition.id, 'hit'));
-  consulted.push(...onField(target, 'hit'));
-  return consulted.sort((a, b) => (b.hitOrder ?? 0) - (a.hitOrder ?? 0));
-}
-
-function enduring(chain: readonly Participation[], view: Engagement, move: Move, damage: number): Endurance {
-  let taken = damage;
-  let consumesItem = false;
-  for (const entry of chain) {
-    const endurance = entry.damageTaken?.(view, move, taken) ?? null;
-    if (endurance === null) continue;
-    taken = endurance.damage;
-    consumesItem = consumesItem || endurance.consumesItem;
-  }
-  return {damage: taken, consumesItem};
-}
-
-export function endured(view: Engagement, move: Move, damage: number): Endurance {
-  return enduring(interceptors(view), view, move, damage);
-}
-
-function struck(battle: Battle, target: Participant, endurance: Endurance): Battle {
-  const before = vitalsAt(battle, target);
-  const after = withHp(before, Math.max(0, before.hp - endurance.damage));
-  const consumed = endurance.consumesItem && after.item !== null ? {...after, item: null, lastItem: after.item} : after;
-  return {...battle, ...withVitalsAt(battle, target, consumed)};
 }
 
 function oneHit(battle: Battle, place: Participant, target: Participant, move: Move): Distribution<Execution> {
@@ -131,9 +101,38 @@ function noTarget(battle: Battle): Distribution<Execution> {
   return settled(battle, false);
 }
 
-export function executeMove(battle: Battle, place: Participant): Distribution<Execution> {
+function deductors(view: Engagement): readonly Participation[] {
+  const target = defending(view);
+  const consulted: Participation[] = [...borneBy(target, 'pp')];
+  for (const condition of ownConditions(target)) consulted.push(participation(CONDITIONS, 'side condition', condition.id, 'pp'));
+  consulted.push(...onField(target, 'pp'));
+  return consulted;
+}
+
+export function ppCost(battle: Battle, place: Participant): number {
+  const move = declaredMove(battle, place);
+  let cost = 1;
+  for (const pressured of targeting(battle, place, move).pressured) {
+    const view = engagement(battle, place, pressured);
+    for (const entry of deductors(view)) cost += entry.deductPP?.(view, move) ?? 0;
+  }
+  return cost;
+}
+
+function spend(battle: Battle, place: Participant): Battle {
+  const action = actionAt(battle.commitment, place);
+  const vitals = vitalsAt(battle, place);
+  const remaining = pp(vitals, action.slot);
+  if (remaining === 0) {
+    const move = declaredMove(battle, place);
+    refuse(`the move "${move.name}" has no pp left, and a Pokemon out of pp Struggles, which this does not model`);
+  }
+  const left = Math.max(0, remaining - ppCost(battle, place));
+  return {...battle, ...withVitalsAt(battle, place, withPp(vitals, action.slot, left))};
+}
+
+function used(battle: Battle, place: Participant): Distribution<Execution> {
   return flatMap(resolvedMoves(battle, place), executionKey, move => {
-    unprevented(battle, place, move);
     if (move.category === 'Status') return statusMove(battle, place, move);
     if (settingOf(move) !== null)
       refuse(`the move "${move.name}" sets something on a side or the field as well as dealing damage, which this does not model`);
@@ -151,4 +150,11 @@ export function executeMove(battle: Battle, place: Participant): Distribution<Ex
         : failed(battle, place, effects)
     );
   });
+}
+
+export function executeMove(battle: Battle, place: Participant): Distribution<Execution> {
+  const declared = declaredMove(battle, place);
+  return flatMap(attempted(battle, place, declared), executionKey, attempt =>
+    attempt.acts ? used(spend(attempt.battle, place), place) : settled(attempt.battle, false)
+  );
 }

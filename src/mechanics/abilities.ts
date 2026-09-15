@@ -40,7 +40,7 @@ function evasiveInWeather(kinds: readonly ID[]) {
 }
 
 export function endures(consumesItem: boolean) {
-  return (view: Engagement, _move: Move, damage: number): Endurance | null => {
+  return (view: Engagement, _move: Move | null, damage: number): Endurance | null => {
     const target = defending(view);
     const vitals = selfVitals(target);
     if (vitals.hp !== selfBuild(target).stats.hp || damage < vitals.hp) return null;
@@ -65,6 +65,7 @@ function pinch(type: string) {
 }
 
 const NEUTRAL = [
+  'noability',
   'clearbody',
   'naturalcure',
   'infiltrator',

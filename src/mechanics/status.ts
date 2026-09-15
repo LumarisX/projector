@@ -41,12 +41,21 @@ export const IMMUNITIES: {readonly [id: string]: readonly TypeName[]} = Object.f
   Object.entries(IMMUNE).map(([id, immunity]) => [id, immunity.types])
 );
 
+export const CONFUSION = 'confusion' as ID;
+
 const SLEEP_TURNS: readonly number[] = [2, 3, 4];
+
+const CONFUSION_TURNS: readonly number[] = [2, 3, 4, 5];
 
 export function statusStates(status: ID): readonly {readonly [key: string]: ConditionScalar}[] {
   if (status === SLEEP) return SLEEP_TURNS.map(time => ({startTime: time, time}));
   if (status === TOXIC) return [{stage: 0}];
   return [{}];
+}
+
+export function openingStates(id: ID): readonly {readonly [key: string]: ConditionScalar}[] {
+  if (id === CONFUSION) return CONFUSION_TURNS.map(time => ({time}));
+  return statusStates(id);
 }
 
 export const SAMPLED_STATUS: {readonly [id: string]: readonly ID[]} = {

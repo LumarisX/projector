@@ -14,6 +14,7 @@ export type Signature = {
 export const SIGNATURES: {readonly [K in Hook]: readonly Signature[]} = {
   speed: [{names: ['onModifySpe', 'onAnyModifySpe']}],
   priority: [{names: ['onModifyPriority', 'onFractionalPriority', 'onAnyModifyPriority']}],
+  prevent: [{names: ['onBeforeMove', 'onAnyBeforeMove', 'onFoeBeforeMove', 'onDisableMove', 'onAnyDisableMove', 'onFoeDisableMove']}],
   pp: [{names: ['onDeductPP', 'onAnyDeductPP', 'onSourceDeductPP', 'onFoeDeductPP']}],
   accuracy: [
     {

@@ -503,9 +503,75 @@ refuse now.
 are refused against a dex scan, and `resolve` and the setting step now share one `fresh(gen, id)` so
 what a condition carries when it appears is decided in one place.
 
+*And then the class itself was closed.* **C4.5 — the scripted-move sweep, done 2026-09-13.** Three
+instances of one shape had turned up by accident, so the obvious scan finally got run: every gen 9
+move carrying a handler function of its own, put through `executeMove`. 209 moves carry one; **56 were
+answered**, and only four of those legitimately. The other 52 included Freeze-Dry, Weather Ball,
+Thief, False Swipe, Sucker Punch, Brick Break, Blizzard in snow and every two-turn move.
+
+`SCRIPTED` in `src/turn/variant.ts` names all 205, derived from the dex by a test, and `resolvedMoves`
+refuses on it. `src/turn/scripted.test.ts` asserts the property rather than the list — it sweeps every
+handler-carrying move and requires the only ones answered to be the four the engine genuinely reads
+(Splash and Celebrate print a message; High Jump Kick and Supercell Slam crash, which `selfEffects`
+already handles). Four perturbations, all four confirmed to fail. `FINDINGS.md` has the table of what
+was missing and the note that the ability/item/condition half of the same shape is still open.
+
+*Before that, one more of the same class:* **Grassy Glide** carries an
+`onModifyPriority` worth +1 on Grassy Terrain, which the data strips, so it was ordered on a reported
+priority of zero — measured at 221 hp where the sim has 341. It is the only gen 9 move with either
+priority handler and is refused against a scan for both. That makes three instances of one shape — a
+move modifying a value the engine reads off the data — and `FINDINGS.md` records what would close the
+class rather than the instances.
+
 *Still refused, and named:* spread damage, redirection and position go with doubles. Everything
 `onTryHit` covers — the absorb abilities, Protect — and everything a berry or `onUpdate` does, are
 still outside.
+
+### C5 — what stops a move before it is used
+
+**Done 2026-09-14.** C4 found seven conditions that could stop a move and refused all seven; this
+answers five of them and turns the other two into a refusal of a different kind. It lives in
+`src/turn/prevent.ts` behind a new `prevent` hook, and it moved the pp step: the sim runs `BeforeMove`
+**above** `deductPP`, so a move full paralysis stops costs nothing, which the old order got wrong.
+
+`executeMove` is now the sim's `runMove` rather than its `useMove` — the before-move step, then pp,
+then the move — so nothing a caller can reach skips the step. `ppCost` moved with it, and
+`projectTurn` is one call thinner.
+
+Modelled, each a branch and a state write: **paralysis** (a quarter), **sleep** (the counter down one,
+two under Early Bird, waking at zero, and the sleep-usable moves passing through), **freeze** (a fifth
+to thaw, and a `defrost` move thaws outright), **flinch**, and **confusion** — the counter down one,
+then a third of the time a 40-power typeless physical hit on its own user, off its own Attack and
+Defence with the sim's own 16 rolls. That hit goes through the same endurance chain a move's damage
+does, so a Focus Sash answers it.
+
+**Taunt, Gravity and Assault Vest are a different shape and refuse.** All three work through
+`onDisableMove`, which is a *selection*-time rule: a Pokémon already taunted at the start of the turn
+could never have chosen the status move in the first place, and the sim's own validator would reject
+the choice. Answering a branch there would be answering for a battle that cannot exist, so the
+declared action is refused instead. The check runs over every interferer before any branching, because
+a stopper earlier in the chain would otherwise hide it — a flinched *and* taunted Pokémon must still
+refuse.
+
+The ordering is read from the generation, not written down: `@pkmn/data` keeps `onBeforeMovePriority`,
+and the step sorts by it and refuses a tie rather than picking one. Nothing in gen 9 ties, which is
+why the refusal is cheap.
+
+`resolve` grew the other half of C3's opening-state rule: a **volatile** that starts in more than one
+state now has to be named, so a bare `confusion` refuses the way a bare `slp` already did. The oracle
+needs it — `addVolatile` rolls the counter itself, and the read-back check catches any state the spec
+did not set.
+
+Verified by comparing the whole snapshot against an exhaustive enumeration of the sim across twelve
+scenarios, plus the pp share of a full-paralysis turn asserted directly. Nineteen perturbations, all
+nineteen confirmed to fail — one of them only after its scenario was sharpened, since the Focus Sash
+case was first written on a Pokémon whose own confusion damage could never reach its hp. The
+nineteenth is the census itself: marking Taunt inert for `prevent` makes `census.test.ts` name it, so
+the scan that was supposed to catch this whole class for the new hook is shown to work rather than
+assumed to.
+
+*Still refused, and named:* Truant and Gorilla Tactics (neither is in the tables), the recharge turn,
+Choice lock, and every two-turn move, which `SCRIPTED` already covers.
 
 ## Phase D — the bar
 
@@ -551,9 +617,10 @@ Doubles staying out did **not** put targeting out with it — C4 is done, and `t
 one place that says so out loud, refusing a side with more than one active. Spread damage, redirection
 and position go with doubles and stay here.
 
-What C4 turned up and could not finish is `onBeforeMove`: paralysis' quarter, freeze's thaw, the sleep
-counter, confusion, flinch and Taunt all refuse rather than answer. That is the next step in phase C,
-and it is a branch each rather than a new layer.
+What C4 turned up and could not finish was `onBeforeMove`, and C5 closed it: paralysis' quarter,
+freeze's thaw, the sleep counter, confusion and flinch are branches now, and Taunt, Gravity and
+Assault Vest refuse the declared action instead, because what they really do is take the move out of
+the request.
 
 Performance work is also out. `FINDINGS.md` has the profile in order — allocation by a mile, then
 hoisting, then key length — and the rule that governs it: measure first, re-profile after every

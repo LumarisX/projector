@@ -6,7 +6,7 @@ import type {BattleSpec, PokemonSpec} from '../spec';
 import {participant, targetKey} from '../state';
 import {turnDifference} from '../test/comparison';
 import {AIMS, UNAIMED, targeting} from './target';
-import {ppCost} from './turn';
+import {ppCost} from './execute';
 import {declaredMove} from './variant';
 
 const gen = new Generations(Dex).get(9);

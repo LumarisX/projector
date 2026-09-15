@@ -30,7 +30,21 @@ export function makesContact(move: Move): boolean {
   return move.flags['contact'] === 1;
 }
 
-export const HOOKS = ['speed', 'priority', 'pp', 'accuracy', 'hits', 'crit', 'damage', 'hit', 'damagingHit', 'status', 'self', 'residual'] as const;
+export const HOOKS = [
+  'speed',
+  'priority',
+  'prevent',
+  'pp',
+  'accuracy',
+  'hits',
+  'crit',
+  'damage',
+  'hit',
+  'damagingHit',
+  'status',
+  'self',
+  'residual',
+] as const;
 
 export type Hook = (typeof HOOKS)[number];
 
@@ -85,7 +99,7 @@ export type Endurance = {
   readonly consumesItem: boolean;
 };
 
-export type DamageTakenHook = (view: Engagement, move: Move, damage: number) => Endurance | null;
+export type DamageTakenHook = (view: Engagement, move: Move | null, damage: number) => Endurance | null;
 
 export type BlocksCritHook = (view: Engagement, move: Move) => boolean;
 
@@ -106,6 +120,23 @@ export type BlocksBacklashHook = (view: Scope, move: Move, cause: Backlash) => b
 export type SuppressesBacklashHook = (view: Scope, move: Move) => boolean;
 
 export type ConditionFields = {readonly [key: string]: ConditionScalar};
+
+export type Chance = readonly [numerator: number, denominator: number];
+
+export const ALWAYS: Chance = [1, 1];
+
+export const NEVER: Chance = [0, 1];
+
+export type Interference = {
+  readonly stops: Chance;
+  readonly state?: ConditionFields;
+  readonly ends?: boolean;
+  readonly hurts?: number;
+};
+
+export type PreventHook = (view: Scope, move: Move) => Interference | null;
+
+export type DisablesHook = (view: Scope, move: Move) => boolean;
 
 export type Residue = {
   readonly kind: 'damage' | 'heal';
@@ -130,6 +161,8 @@ export type Participation = {
   readonly speed?: SpeedHook;
   readonly speedOrder?: number;
   readonly priority?: PriorityHook;
+  readonly prevents?: PreventHook;
+  readonly disables?: DisablesHook;
   readonly deductPP?: DeductPPHook;
   readonly accuracy?: AccuracyHook;
   readonly sourceAccuracy?: AccuracyHook;
@@ -177,6 +210,7 @@ export function declaredHooks(entry: Participation): readonly Hook[] {
   const declared: Hook[] = [];
   if (entry.speed !== undefined) declared.push('speed');
   if (entry.priority !== undefined) declared.push('priority');
+  if (entry.prevents !== undefined || entry.disables !== undefined) declared.push('prevent');
   if (entry.deductPP !== undefined) declared.push('pp');
   if (entry.accuracy !== undefined || entry.sourceAccuracy !== undefined || entry.neverMisses !== undefined || entry.ignoresBoosts !== undefined) {
     declared.push('accuracy');

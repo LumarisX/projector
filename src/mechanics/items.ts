@@ -42,7 +42,11 @@ export const ITEMS: Table = {
   widelens: {accuracyOrder: -2, sourceAccuracy: () => chained(0x1199)},
   choiceband: {damageOrder: 1, modifyStat: (_v, _m, stat) => (stat === 'atk' ? chained(0x1800) : null)},
   choicespecs: {damageOrder: 1, modifyStat: (_v, _m, stat) => (stat === 'spa' ? chained(0x1800) : null)},
-  assaultvest: {damageOrder: 1, modifyStat: (_v, _m, stat) => (stat === 'spd' ? chained(0x1800) : null)},
+  assaultvest: {
+    damageOrder: 1,
+    modifyStat: (_v, _m, stat) => (stat === 'spd' ? chained(0x1800) : null),
+    disables: (_view, move) => move.category === 'Status',
+  },
   eviolite: {
     damageOrder: 2,
     modifyStat: (view, _move, stat) => ((stat === 'def' || stat === 'spd') && selfBuild(defending(view)).species.nfe ? chained(0x1800) : null),

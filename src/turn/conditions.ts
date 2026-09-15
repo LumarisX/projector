@@ -55,8 +55,6 @@ export const LAYERED: readonly string[] = ['spikes', 'toxicspikes'];
 
 export const TOGGLED: readonly string[] = ['magicroom', 'trickroom', 'wonderroom'];
 
-export const SCRIPTED_SETTING: readonly string[] = ['quickguard', 'wideguard'];
-
 type Declared = {readonly [key: string]: unknown};
 
 export function settingOf(move: Move): Setting | null {
@@ -65,7 +63,6 @@ export function settingOf(move: Move): Setting | null {
   const kind = named[0];
   if (kind === undefined) return null;
   if (named.length > 1) refuse(`the move "${move.name}" sets ${named.length} things at once, which this does not model`);
-  if (SCRIPTED_SETTING.includes(move.id)) refuse(`the move "${move.name}" works out what it does on the way in, which this does not model`);
   for (const field of EFFECT_FIELDS) {
     if (field === kind || declared[field] === undefined) continue;
     refuse(`the move "${move.name}" also sets "${field}", which this does not model`);

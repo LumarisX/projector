@@ -1,9 +1,24 @@
 import type {ID} from '@pkmn/data';
-import {counter, maxhp} from '../state';
+import {counter, getCondition, maxhp, type ConditionState} from '../state';
+import {refuse} from '../refuse';
 import {modify} from './arithmetic';
-import {HOOKS, INERT, afterwards, chained, damages, fixed, heals, type Participation, type Residue, type Table} from './hooks';
+import {
+  ALWAYS,
+  HOOKS,
+  INERT,
+  NEVER,
+  afterwards,
+  chained,
+  damages,
+  fixed,
+  heals,
+  type Chance,
+  type Participation,
+  type Residue,
+  type Table,
+} from './hooks';
 import {attacking, defending, grounded, hasAbility, ownConditions, selfBuild, selfVitals, type Scope} from './scope';
-import {FREEZE, HAIL, SANDSTORM, SLEEP, typeBlocks} from './status';
+import {CONFUSION, FREEZE, HAIL, SANDSTORM, SLEEP, typeBlocks} from './status';
 
 const WEAKENED_BY_GRASS: readonly string[] = ['earthquake', 'bulldoze', 'magnitude'];
 
@@ -17,9 +32,47 @@ function SCREEN(category: 'Physical' | 'Special'): Participation {
 
 const QUICK_FEET = 'quickfeet' as ID;
 
+const EARLY_BIRD = 'earlybird' as ID;
+
+const FULL_PARALYSIS: Chance = [1, 4];
+
+const THAW: Chance = [4, 5];
+
+const SELF_HIT: Chance = [33, 100];
+
+const CONFUSION_POWER = 40;
+
 const PARALYSIS: Participation = {
   speedOrder: -101,
   speed: view => (hasAbility(view, QUICK_FEET) ? null : afterwards(speed => Math.floor((speed * 50) / 100))),
+  prevents: () => ({stops: FULL_PARALYSIS}),
+};
+
+function countdown(view: Scope, entry: ConditionState | null | undefined, what: string): number {
+  const time = counter(entry, 'time');
+  if (time === undefined) refuse(`"${what}" on ${selfBuild(view).species.name} carries no turn count to read`);
+  return time;
+}
+
+const ASLEEP: Participation = {
+  prevents: (view, move) => {
+    const left = countdown(view, selfVitals(view).status, 'slp') - (hasAbility(view, EARLY_BIRD) ? 2 : 1);
+    if (left <= 0) return {stops: NEVER, ends: true};
+    return {stops: move.sleepUsable === true ? NEVER : ALWAYS, state: {time: left}};
+  },
+};
+
+const FROZEN: Participation = {
+  unreviewed: ['damagingHit'],
+  prevents: (_view, move) => ({stops: move.flags['defrost'] === 1 ? NEVER : THAW, ends: true}),
+};
+
+const CONFUSED: Participation = {
+  prevents: view => {
+    const left = countdown(view, getCondition(selfVitals(view).volatiles, CONFUSION), 'confusion') - 1;
+    if (left <= 0) return {stops: NEVER, ends: true};
+    return {stops: SELF_HIT, state: {time: left}, hurts: CONFUSION_POWER};
+  },
 };
 
 const MAX_TOXIC_STAGE = 15;
@@ -42,20 +95,7 @@ function stung(view: Scope): Residue {
   return damages(Math.max(1, Math.floor(maxhp(selfBuild(view)) / 16)) * stage, {stage});
 }
 
-const NEUTRAL = [
-  'slp',
-  'confusion',
-  'substitute',
-  'taunt',
-  'flinch',
-  'protect',
-  'trickroom',
-  'mist',
-  'stealthrock',
-  'spikes',
-  'toxicspikes',
-  'stickyweb',
-];
+const NEUTRAL = ['substitute', 'protect', 'trickroom', 'mist', 'stealthrock', 'spikes', 'toxicspikes', 'stickyweb'];
 
 const neutral: {[id: string]: Participation} = {};
 for (const id of NEUTRAL) neutral[id] = INERT;
@@ -66,9 +106,13 @@ export const CONDITIONS: Table = {
   psn: chip(8),
   tox: {residual: stung},
   par: PARALYSIS,
-  frz: {unreviewed: ['damagingHit']},
+  frz: FROZEN,
+  slp: ASLEEP,
+  confusion: CONFUSED,
+  flinch: {prevents: () => ({stops: ALWAYS})},
+  taunt: {disables: (_view, move) => move.category === 'Status'},
   tailwind: {speed: () => chained(0x2000)},
-  gravity: {accuracy: () => chained(0x1ab8)},
+  gravity: {accuracy: () => chained(0x1ab8), disables: (_view, move) => move.flags['gravity'] === 1},
   sunnyday: {
     weatherModifyDamage: (_view, move) => (move.type === 'Fire' ? chained(0x1800) : move.type === 'Water' ? chained(0x800) : null),
     blocksStatus: (_view, _move, status) => status === FREEZE,

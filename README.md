@@ -23,13 +23,14 @@ Milestone 1 — one two-sided turn, oracle-exact — is **in progress**. What yo
 | | |
 | --- | --- |
 | ✅ `resolve(spec)` | build a complete battle from a partial description |
-| ✅ `executeMove(battle, place)` | the full distribution of states one move reaches, through multi-hit, accuracy, crits, damage rolls, endurance effects and item consumption |
+| ✅ `executeMove(battle, place)` | the full distribution of states one move reaches — everything asked before it is used (full paralysis, the sleep counter, a thaw, a flinch, confusion's hit on its own user), then its pp, then multi-hit, accuracy, crits, damage rolls, endurance effects and item consumption |
 | ✅ `actionOrder(battle)` | the distribution of orders the declared actions resolve in, including speed ties |
 | ✅ `projectTurn(battle)` | a whole two-sided turn — ordering, both moves, then the residual step, ending where the sim's turn ends |
 | ✅ `residuals(battle)` | the end-of-turn step on its own: weather damage, the status chip, Leftovers and every duration ticking down |
 
 Gen 9 only. Singles only. No switching or on-entry abilities — hazards and screens can be set, but
-nothing switches into them. See
+nothing switches into them. A move whose behaviour lives in a handler `@pkmn/data` strips is refused
+rather than answered, which is most of the dex; see
 [`docs/SCOPE.md`](docs/SCOPE.md) for the full boundary.
 
 ## Install
@@ -187,7 +188,10 @@ Pokémon in the mirrored position, so in singles you can just write the move nam
 | `terastallized` | `false` | |
 
 A `ConditionSpec` is a name (`'brn'`, `'Trick Room'`) or `{id, state}` when a condition carries
-counters — `{id: 'tox', state: {toxicTurns: 3}}`.
+counters — `{id: 'tox', state: {stage: 3}}`. A condition that *starts* in more than one state has to
+be spelled out rather than defaulted: sleep is `{id: 'slp', state: {time: 2, startTime: 3}}` and
+confusion is `{id: 'confusion', state: {time: 3}}`, since neither the turn it wakes on nor the turn
+it snaps out on is a choice this library will make for you.
 
 **Defaults are completion, not uncertainty.** A sparse spec resolves to one battle, and the
 projection is exact for *that* battle — a different claim from exact for the matchup you had in mind.
@@ -219,7 +223,13 @@ the move "Seismic Toss" deals a fixed amount of damage, which this does not mode
 the move "Gyro Ball" works out its own base power, which this does not model
 the move "Swords Dance" deals no damage
 the ability "angerpoint" is not supported
+a Pokemon under "taunt" could not have chosen "Splash", which this refuses rather than answering anyway
 ```
+
+That last one is a different kind of refusal, and worth knowing about: Taunt, Gravity and Assault Vest
+take a move *out of the request* rather than stopping it, so a battle where one of them is up and that
+move is declared is a battle the sim would never have allowed. The declared action is refused, the way
+an illegal target is.
 
 Support is tracked **per hook**, not per name: an ability may be reviewed for damage and refused for
 accuracy, and it will say so. That is what makes "supported" an honest claim.

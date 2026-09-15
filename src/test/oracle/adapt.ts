@@ -95,13 +95,14 @@ function choice(battle: Battle, side: 0 | 1): string {
   return `move ${action.slot + 1}`;
 }
 
-export function oracleScenario(battle: Battle): OracleScenario {
+export function oracleScenario(battle: Battle, mod?: string): OracleScenario {
   if (battle.vitals.turn !== 1) unsupported(`a battle already on turn ${battle.vitals.turn}`);
   const field = oracleField(battle.vitals.field);
   const scenario = {
     p1: oracleSide(battle, 0),
     p2: oracleSide(battle, 1),
     choices: [choice(battle, 0), choice(battle, 1)] as [string, string],
+    ...(mod === undefined ? {} : {mod}),
   };
   return field === undefined ? scenario : {...scenario, field};
 }

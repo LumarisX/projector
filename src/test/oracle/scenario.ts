@@ -1,5 +1,5 @@
-import {Battle, toID} from '@pkmn/sim';
-import type {ID, PokemonSet, SparseBoostsTable, StatsTable} from '@pkmn/sim';
+import {Battle, Dex, toID} from '@pkmn/sim';
+import type {Format, ID, PokemonSet, SparseBoostsTable, StatsTable} from '@pkmn/sim';
 
 export type OracleSet = {
   readonly name: string;
@@ -69,6 +69,7 @@ export type OracleField = {
 
 export type OracleScenario = {
   readonly formatid?: string;
+  readonly mod?: string;
   readonly p1: OracleSide;
   readonly p2: OracleSide;
   readonly field?: OracleField;
@@ -212,9 +213,19 @@ function applyField(battle: Battle, field: OracleField): void {
   }
 }
 
+function formatOf(scenario: OracleScenario): {formatid: ID; format?: Format} {
+  const formatid = toID(scenario.formatid ?? DEFAULT_FORMAT);
+  if (scenario.mod === undefined) return {formatid};
+  const mod = toID(scenario.mod);
+  if (Dex.dexes[mod] === undefined) {
+    throw new Error(`oracle setup: no mod "${scenario.mod}" is registered with the sim`);
+  }
+  return {formatid, format: {...Dex.formats.get(formatid), mod} as Format};
+}
+
 export function buildBattle(scenario: OracleScenario): Battle {
   const battle = new Battle({
-    formatid: toID(scenario.formatid ?? DEFAULT_FORMAT),
+    ...formatOf(scenario),
     seed: SEED,
     strictChoices: true,
     p1: {name: 'p1', team: scenario.p1.team.map(toPokemonSet)},

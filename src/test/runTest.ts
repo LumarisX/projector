@@ -1,13 +1,10 @@
-import {Generations, type Dex as DexInterface} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
-import {add, buildAt, executeMove, maxhp, participant, resolve, support, toNumber, vitalsAt, type Rational} from '@pdz/projector';
-
-const gen = new Generations(Dex as unknown as DexInterface).get(9);
+import {add, buildAt, executeMove, maxhp, participant, resolve, support, toNumber, vitalsAt, type Rational} from '../index';
+import {CONTROL_SPECIES, controlGen} from './control';
 
 const battle = resolve({
-  gen,
-  p1: {team: {species: 'Garchomp'}, action: 'Scale Shot'},
-  p2: {team: {species: 'Blissey'}, action: 'Splash'},
+  gen: controlGen,
+  p1: {team: {species: 'Garchomp'}, action: 'Dual Wingbeat'},
+  p2: {team: {species: CONTROL_SPECIES}, action: 'Splash'},
 });
 
 const attacker = participant(0, 0);

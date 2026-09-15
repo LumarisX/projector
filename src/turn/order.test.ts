@@ -1,13 +1,16 @@
 import {Generations} from '@pkmn/data';
 import {Dex} from '@pkmn/dex';
+import {Dex as SimDex} from '@pkmn/sim';
 import {support, toNumber} from '../probability';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
 import {oracleScenario, runTurn} from '../test/oracle';
 import type {Ordering} from './order';
-import {actionOrder, ranks} from './order';
+import {PRIORITY_SHIFTING, actionOrder, movePriority, ranks} from './order';
 
 const gen = new Generations(Dex).get(9);
+
+const sim = SimDex.forGen(9);
 
 function spec(p1: PokemonSpec, p1move: string, p2: PokemonSpec, p2move: string, field?: BattleSpec['field']): BattleSpec {
   const base = {gen, p1: {team: p1, action: p1move}, p2: {team: p2, action: p2move}};
@@ -100,5 +103,38 @@ describe('distinct speeds order without branching', () => {
 describe('ordering refuses what it has not been shown', () => {
   it('raises on an ability outside the table', () => {
     expect(() => orderings(spec({species: 'Flutter Mane', ability: 'Protosynthesis'}, 'Tackle', SLOW, 'Tackle'))).toThrow(/not supported/);
+  });
+});
+
+describe('a move that works out its own priority is refused, not ordered on the number the data reports', () => {
+  const RILLABOOM: PokemonSpec = {species: 'Rillaboom', ability: 'Overgrow'};
+
+  it('refuses Grassy Glide, whose priority the data reports as zero', () => {
+    expect(gen.moves.get('grassyglide')?.priority).toBe(0);
+    const battle = resolve(spec(RILLABOOM, 'Grassy Glide', SLOW, 'Tackle', {terrain: 'grassyterrain'}));
+    expect(() => movePriority(battle, {side: 0, position: 0})).toThrow(/works out its own priority/);
+  });
+
+  it('refuses it off the terrain too, rather than only where the shift would show', () => {
+    const battle = resolve(spec(RILLABOOM, 'Grassy Glide', SLOW, 'Tackle'));
+    expect(() => actionOrder(battle)).toThrow(/works out its own priority/);
+  });
+
+  it('names every move that works out its own priority, derived rather than remembered', () => {
+    const scanned = sim.moves
+      .all()
+      .filter(move => {
+        const declared = move as unknown as {readonly [key: string]: unknown};
+        return declared['onModifyPriority'] !== undefined || declared['onFractionalPriority'] !== undefined;
+      })
+      .map(move => move.id)
+      .sort();
+    expect(scanned).toEqual([...PRIORITY_SHIFTING].sort());
+  });
+
+  it('leaves an ordinary priority move alone', () => {
+    const battle = resolve(spec(SLOW, 'Quick Attack', FAST, 'Tackle'));
+    expect(movePriority(battle, {side: 0, position: 0})).toBe(1);
+    expect(orderings(spec(SLOW, 'Quick Attack', FAST, 'Tackle'))[0]?.order).toBe('p1>p2');
   });
 });
