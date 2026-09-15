@@ -1,6 +1,6 @@
 import {resolve} from '../spec';
 import type {BattleSpec} from '../spec';
-import {add, map, support, toNumber, type Rational} from '../probability';
+import {add, equals, map, reduce, support, toNumber, type Rational} from '../probability';
 import {BOOST_IDS, participant, resolvedKey, vitalsAt} from '../state';
 import type {BattleState, ConditionSet, ConditionState, PokemonBuild, PokemonVitals} from '../state';
 import {executeMove, projectTurn} from '../turn';
@@ -120,12 +120,12 @@ function comparable(snapshot: BattleSnapshot): string {
   return stableStringify({...snapshot, ...UNMODELLED, sides});
 }
 
-type Tally = ReadonlyMap<string, number>;
+type Tally = ReadonlyMap<string, Rational>;
 
 function tallyOf(entries: Iterable<readonly [string, Rational]>): Tally {
   const totals = new Map<string, Rational>();
   for (const [state, share] of entries) totals.set(state, add(totals.get(state) ?? {numerator: 0n, denominator: 1n}, share));
-  return new Map([...totals].map(([state, share]) => [state, toNumber(share)]));
+  return totals;
 }
 
 function projectedTally(spec: BattleSpec): Tally {
@@ -191,7 +191,7 @@ export function turnDifference(spec: BattleSpec, mod?: string): string | null {
       const apart = closest === null ? ['nothing to compare against'] : differingFields(state, closest);
       return `projected a state the sim never reached (${toFixed(share)}):\n  ${apart.join('\n  ')}`;
     }
-    if (Math.abs(found - share) > 1e-12) return `a state the sim weighs ${toFixed(found)} was projected at ${toFixed(share)}`;
+    if (!equals(found, share)) return `a state the sim weighs ${exactly(found)} was projected at ${exactly(share)}`;
   }
   for (const [state, share] of theirs) {
     if (mine.has(state)) continue;
@@ -202,8 +202,13 @@ export function turnDifference(spec: BattleSpec, mod?: string): string | null {
   return null;
 }
 
-function toFixed(share: number): string {
-  return share.toFixed(10);
+function toFixed(share: Rational): string {
+  return toNumber(share).toFixed(10);
+}
+
+function exactly(share: Rational): string {
+  const reduced = reduce(share);
+  return `${reduced.numerator}/${reduced.denominator}`;
 }
 
 export function attackerHps(spec: BattleSpec): readonly number[] {

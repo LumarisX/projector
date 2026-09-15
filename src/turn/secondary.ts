@@ -1,18 +1,5 @@
 import type {ID, Move} from '@pkmn/data';
-import {
-  CONDITIONS,
-  SAMPLED_STATUS,
-  attacking,
-  borneBy,
-  defending,
-  engagement,
-  onField,
-  ownConditions,
-  participation,
-  selfVitals,
-  statusStates,
-  typeBlocks,
-} from '../mechanics';
+import {SAMPLED_STATUS, consultedIn, defending, engagement, selfVitals, statusStates, typeBlocks} from '../mechanics';
 import type {Engagement, Participation} from '../mechanics';
 import type {Distribution} from '../probability';
 import {branch, certain} from '../probability';
@@ -57,15 +44,15 @@ export function secondaryOf(move: Move): Secondary | null {
 }
 
 function consulted(view: Engagement): readonly Participation[] {
-  const target = defending(view);
-  const entries: Participation[] = [...borneBy(target, 'status')];
-  for (const entry of ownConditions(target)) entries.push(participation(CONDITIONS, 'side condition', entry.id, 'status'));
-  entries.push(...onField(target, 'status'));
-  return entries;
+  return consultedIn(view, 'status')
+    .filter(({role}) => role !== 'attacker')
+    .map(({entry}) => entry);
 }
 
 function suppressed(view: Engagement, move: Move): boolean {
-  return borneBy(attacking(view), 'status').some(entry => entry.suppressesSecondary?.(view, move) ?? false);
+  return consultedIn(view, 'status')
+    .filter(({role}) => role === 'attacker')
+    .some(({entry}) => entry.suppressesSecondary?.(view, move) ?? false);
 }
 
 export function takesStatus(view: Engagement, move: Move, status: ID): boolean {

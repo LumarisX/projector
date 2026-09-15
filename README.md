@@ -18,7 +18,9 @@ tractable.
 
 ## Status
 
-Milestone 1 — one two-sided turn, oracle-exact — is **in progress**. What you can call today:
+Milestone 1 — one two-sided turn, oracle-exact — is **done** (2026-09-14): `src/test/golden.test.ts`
+is a named two-sided turn whose every branch matches a forced-branch `@pkmn/sim` run exactly, rational
+against rational. What you can call today:
 
 | | |
 | --- | --- |
@@ -32,6 +34,10 @@ Gen 9 only. Singles only. No switching or on-entry abilities — hazards and scr
 nothing switches into them. A move whose behaviour lives in a handler `@pkmn/data` strips is refused
 rather than answered, which is most of the dex; see
 [`docs/SCOPE.md`](docs/SCOPE.md) for the full boundary.
+
+Generation data is read, never hardcoded: a mod that raises a move's base power changes the projection
+with no code change, and the projection still matches the simulator running that same mod
+(`src/test/mod.test.ts`).
 
 ## Install
 
@@ -270,7 +276,8 @@ npm run build         # ESM + CJS
 ```
 
 Correctness is checked against `@pkmn/sim` with a fixed seed and forced branches, comparing whole
-distributions exactly rather than sampling them.
+distributions exactly rather than sampling them — exactly meaning rational against rational, with no
+tolerance anywhere. `src/test/golden.test.ts` is the named scenario that whole discipline exists for.
 
 ## Design docs
 

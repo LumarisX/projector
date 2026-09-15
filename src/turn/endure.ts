@@ -1,15 +1,13 @@
 import type {Move} from '@pkmn/data';
-import {CONDITIONS, borneBy, defending, onField, ownConditions, participation} from '../mechanics';
+import {consultedIn} from '../mechanics';
 import type {Endurance, Engagement, Participation} from '../mechanics';
 import type {Battle, Participant} from '../state';
 import {vitalsAt, withHp, withVitalsAt} from '../state';
 
 export function interceptors(view: Engagement): readonly Participation[] {
-  const target = defending(view);
-  const consulted: Participation[] = [...borneBy(target, 'hit')];
-  for (const condition of ownConditions(target)) consulted.push(participation(CONDITIONS, 'side condition', condition.id, 'hit'));
-  consulted.push(...onField(target, 'hit'));
-  return consulted.sort((a, b) => (b.hitOrder ?? 0) - (a.hitOrder ?? 0));
+  return consultedIn(view, 'hit')
+    .map(({entry}) => entry)
+    .sort((a, b) => (b.hitOrder ?? 0) - (a.hitOrder ?? 0));
 }
 
 export function enduring(chain: readonly Participation[], view: Engagement, move: Move | null, damage: number): Endurance {

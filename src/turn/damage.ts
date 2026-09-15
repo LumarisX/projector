@@ -1,6 +1,6 @@
 import type {ID, Move, StatID} from '@pkmn/data';
-import {CONDITIONS, attacking, borneBy, chain, defending, engagement, modify, onField, ownConditions, participation, truncate} from '../mechanics';
-import type {Adjustment, DamageStat, Engagement, Landing, Participation} from '../mechanics';
+import {attacking, chain, consultedIn, defending, engagement, modify, truncate} from '../mechanics';
+import type {Adjustment, DamageStat, Engagement, Landing, Participation, Role} from '../mechanics';
 import {selfBuild, selfVitals} from '../mechanics';
 import type {Distribution} from '../probability';
 import {evenly, flatMap, label} from '../probability';
@@ -105,24 +105,12 @@ export function damageKey(damage: number): string {
   return String(damage);
 }
 
-type Role = 'attacker' | 'defender' | 'field';
-
 type Consulted = {readonly entry: Participation; readonly role: Role};
 
 function borneByBoth(view: Engagement, hook: 'damage'): readonly Consulted[] {
-  const attacker = attacking(view);
-  const target = defending(view);
-  const collected: Consulted[] = [];
-  for (const entry of borneBy(attacker, hook)) collected.push({entry, role: 'attacker'});
-  for (const condition of ownConditions(attacker)) {
-    collected.push({entry: participation(CONDITIONS, 'side condition', condition.id, hook), role: 'attacker'});
-  }
-  for (const entry of borneBy(target, hook)) collected.push({entry, role: 'defender'});
-  for (const condition of ownConditions(target)) {
-    collected.push({entry: participation(CONDITIONS, 'side condition', condition.id, hook), role: 'defender'});
-  }
-  for (const entry of onField(attacker, hook)) collected.push({entry, role: 'field'});
-  return collected.sort((a, b) => (b.entry.damageOrder ?? 0) - (a.entry.damageOrder ?? 0));
+  return consultedIn(view, hook)
+    .map(({entry, role}) => ({entry, role}))
+    .sort((a, b) => (b.entry.damageOrder ?? 0) - (a.entry.damageOrder ?? 0));
 }
 
 function applied(value: number, adjustments: readonly (Adjustment | null)[]): number {
@@ -159,7 +147,7 @@ function statOf(view: Engagement, move: Move, stat: DamageStat, stage: number): 
   return applied(
     raw,
     consulted.map(({entry, role}) => {
-      const owns = role === 'field' || (offensive ? role === 'attacker' : role === 'defender');
+      const owns = role === 'field' || (offensive ? role === 'attacker' : role === 'target');
       const hook = owns ? entry.modifyStat : entry.foeModifyStat;
       return hook?.(view, move, stat, raw) ?? null;
     })
@@ -172,8 +160,8 @@ function stageFor(view: Engagement, move: Move, stat: DamageStat, crit: boolean)
   const stage = vitalsAt(view.state, place).boosts[stat];
   if (offensive && (move.ignoreOffensive || (crit && stage < 0))) return 0;
   if (!offensive && (move.ignoreDefensive || (crit && stage > 0))) return 0;
-  const watching = offensive ? defending(view) : attacking(view);
-  if (borneBy(watching, 'damage').some(entry => entry.ignoresBoosts?.(view) ?? false)) return 0;
+  const watching: Role = offensive ? 'target' : 'attacker';
+  if (borneByBoth(view, 'damage').some(({entry, role}) => role === watching && (entry.ignoresBoosts?.(view) ?? false))) return 0;
   return stage;
 }
 
@@ -258,7 +246,7 @@ function rolled(charge: Charge, roll: number): number {
   damage = applied(
     damage,
     consulted.map(({entry, role}) => {
-      const hook = role === 'defender' ? entry.foeModifyDamage : entry.modifyDamage;
+      const hook = role === 'target' ? entry.foeModifyDamage : entry.modifyDamage;
       return hook?.(view, move, landing, damage) ?? null;
     })
   );

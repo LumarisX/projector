@@ -1,6 +1,8 @@
+import {toID} from '@pkmn/data';
 import {Dex as SimDex} from '@pkmn/sim';
 import {ABILITIES} from '../mechanics/abilities';
 import {CONDITIONS} from '../mechanics/conditions';
+import type {Site} from '../mechanics/consult';
 import {type Hook, type Table} from '../mechanics/hooks';
 import {ITEMS} from '../mechanics/items';
 
@@ -148,6 +150,56 @@ export function hooksClaimedBy(entry: object): readonly Hook[] {
     if (participatesIn(entry, signatures)) claimed.push(hook);
   }
   return claimed;
+}
+
+const SET_BY: readonly (readonly [field: string, site: Site])[] = [
+  ['status', 'status'],
+  ['volatileStatus', 'volatile'],
+  ['sideCondition', 'side condition'],
+  ['weather', 'weather'],
+  ['terrain', 'terrain'],
+  ['pseudoWeather', 'field condition'],
+];
+
+const BY_EFFECT_TYPE: {readonly [effectType: string]: Site} = {Status: 'status', Weather: 'weather', Terrain: 'terrain'};
+
+function place(found: Map<string, Set<Site>>, holder: unknown): void {
+  if (holder === null || typeof holder !== 'object') return;
+  const fields = holder as {readonly [key: string]: unknown};
+  for (const [field, site] of SET_BY) {
+    const declared = fields[field];
+    if (typeof declared !== 'string') continue;
+    const sites = found.get(toID(declared)) ?? new Set<Site>();
+    sites.add(site);
+    found.set(toID(declared), sites);
+  }
+  place(found, fields['self']);
+  place(found, fields['condition']);
+  place(found, fields['secondary']);
+  const secondaries = fields['secondaries'];
+  if (Array.isArray(secondaries)) for (const secondary of secondaries) place(found, secondary);
+}
+
+let placed: Map<string, Set<Site>> | null = null;
+
+function placements(): Map<string, Set<Site>> {
+  if (placed !== null) return placed;
+  const found = new Map<string, Set<Site>>();
+  for (const move of sim.moves.all()) place(found, move);
+  for (const ability of sim.abilities.all()) place(found, ability);
+  for (const item of sim.items.all()) place(found, item);
+  placed = found;
+  return found;
+}
+
+export function sitesOf(kind: string, id: string): readonly Site[] {
+  if (kind === 'ability') return ['ability'];
+  if (kind === 'item') return ['item'];
+  const found = new Set<Site>(placements().get(id) ?? []);
+  const condition = sim.conditions.get(id);
+  const typed = condition.exists ? BY_EFFECT_TYPE[String((condition as unknown as {readonly effectType?: unknown}).effectType ?? '')] : undefined;
+  if (typed !== undefined) found.add(typed);
+  return [...found];
 }
 
 export type Gap = {

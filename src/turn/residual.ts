@@ -1,5 +1,5 @@
 import type {ID} from '@pkmn/data';
-import {ABILITIES, CONDITIONS, ITEMS, borneBy, onField, ownConditions, participation, scope} from '../mechanics';
+import {ABILITIES, CONDITIONS, ITEMS, consultedBy, participation, scope} from '../mechanics';
 import type {ConditionFields, Participation, Residue, Scope, Table} from '../mechanics';
 import type {Distribution} from '../probability';
 import {certain, evenly, flatMap, map} from '../probability';
@@ -227,10 +227,7 @@ export function gathered(battle: Battle): readonly Residual[] {
 }
 
 function blockers(view: Scope): readonly Participation[] {
-  const consulted: Participation[] = [...borneBy(view, 'residual')];
-  for (const entry of ownConditions(view)) consulted.push(participation(CONDITIONS, 'side condition', entry.id, 'residual'));
-  consulted.push(...onField(view, 'residual'));
-  return consulted;
+  return consultedBy(view, 'residual').map(({entry}) => entry);
 }
 
 function worn(battle: Battle, place: Participant, source: ID, amount: number): Battle {

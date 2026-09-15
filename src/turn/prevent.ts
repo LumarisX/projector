@@ -1,6 +1,6 @@
 import type {ID, Move} from '@pkmn/data';
-import {ABILITIES, CONDITIONS, ITEMS, engagement, participation, scope, truncate} from '../mechanics';
-import type {ConditionFields, Interference, Participation, Table} from '../mechanics';
+import {consultedBy, engagement, scope, truncate} from '../mechanics';
+import type {ConditionFields, Interference, Participation, Site} from '../mechanics';
 import type {Distribution} from '../probability';
 import {branch, certain, evenly, flatMap, map} from '../probability';
 import {refuse} from '../refuse';
@@ -9,7 +9,6 @@ import {
   buildAt,
   condition,
   getCondition,
-  sideVitals,
   vitalsAt,
   vitalsKey,
   withCondition,
@@ -33,19 +32,12 @@ export function attemptKey(attempt: Attempt): string {
   return `${attempt.acts ? 'acts' : 'stopped'}|${vitalsKey(attempt.battle.vitals)}`;
 }
 
-type Site = 'status' | 'volatile' | 'ability' | 'item' | 'side condition' | 'weather' | 'terrain' | 'field condition';
-
 export type Interferer = {
   readonly id: ID;
   readonly site: Site;
   readonly entry: Participation;
   readonly priority: number;
 };
-
-function tableFor(site: Site): Table {
-  if (site === 'ability') return ABILITIES;
-  return site === 'item' ? ITEMS : CONDITIONS;
-}
 
 function priorityOf(battle: Battle, site: Site, id: ID): number {
   const gen = battle.build.gen;
@@ -55,24 +47,9 @@ function priorityOf(battle: Battle, site: Site, id: ID): number {
   return typeof declared === 'number' ? declared : 0;
 }
 
-function borne(battle: Battle, place: Participant): readonly {readonly site: Site; readonly id: ID}[] {
-  const vitals = vitalsAt(battle, place);
-  const field = battle.vitals.field;
-  const carried: {site: Site; id: ID}[] = [{site: 'ability', id: vitals.ability.id}];
-  if (vitals.item !== null) carried.push({site: 'item', id: vitals.item.id});
-  if (vitals.status !== null) carried.push({site: 'status', id: vitals.status.id});
-  for (const volatile of vitals.volatiles) carried.push({site: 'volatile', id: volatile.id});
-  for (const own of sideVitals(battle, place.side).conditions) carried.push({site: 'side condition', id: own.id});
-  if (field.weather !== null) carried.push({site: 'weather', id: field.weather.id});
-  if (field.terrain !== null) carried.push({site: 'terrain', id: field.terrain.id});
-  for (const ambient of field.pseudoWeather) carried.push({site: 'field condition', id: ambient.id});
-  return carried;
-}
-
 export function interferers(battle: Battle, place: Participant): readonly Interferer[] {
   const found: Interferer[] = [];
-  for (const {site, id} of borne(battle, place)) {
-    const entry = participation(tableFor(site), site, id, 'prevent');
+  for (const {site, id, entry} of consultedBy(scope(battle, place), 'prevent')) {
     if (entry.prevents === undefined && entry.disables === undefined) continue;
     found.push({id, site, entry, priority: priorityOf(battle, site, id)});
   }

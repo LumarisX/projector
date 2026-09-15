@@ -1,6 +1,6 @@
 import type {ID} from '@pkmn/data';
-import {CONDITIONS, borneBy, chain, modify, onField, participation, scope, truncate, type Participation, type Scope} from '../mechanics';
-import {foeConditions, ownConditions} from '../mechanics';
+import {CONDITIONS, chain, consultedBy, modify, participation, scope, truncate, type Participation, type Scope} from '../mechanics';
+import {foeConditions} from '../mechanics';
 import type {BattleState, Participant} from '../state';
 import {buildAt, vitalsAt} from '../state';
 
@@ -18,11 +18,10 @@ export function boosted(stat: number, stage: number): number {
 }
 
 export function consultedForSpeed(view: Scope): readonly Participation[] {
-  const consulted: Participation[] = [...borneBy(view, 'speed')];
-  for (const condition of ownConditions(view)) consulted.push(participation(CONDITIONS, 'side condition', condition.id, 'speed'));
   for (const condition of foeConditions(view)) participation(CONDITIONS, 'side condition', condition.id, 'speed');
-  consulted.push(...onField(view, 'speed'));
-  return consulted.sort((a, b) => (b.speedOrder ?? 0) - (a.speedOrder ?? 0));
+  return consultedBy(view, 'speed')
+    .map(({entry}) => entry)
+    .sort((a, b) => (b.speedOrder ?? 0) - (a.speedOrder ?? 0));
 }
 
 export function actionSpeed(state: BattleState, place: Participant): number {

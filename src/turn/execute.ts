@@ -1,5 +1,5 @@
 import type {Move} from '@pkmn/data';
-import {CONDITIONS, borneBy, defending, engagement, onField, ownConditions, participation} from '../mechanics';
+import {consultedIn, engagement} from '../mechanics';
 import type {Engagement, Participation} from '../mechanics';
 import type {Distribution} from '../probability';
 import {certain, flatMap, label, map} from '../probability';
@@ -102,11 +102,7 @@ function noTarget(battle: Battle): Distribution<Execution> {
 }
 
 function deductors(view: Engagement): readonly Participation[] {
-  const target = defending(view);
-  const consulted: Participation[] = [...borneBy(target, 'pp')];
-  for (const condition of ownConditions(target)) consulted.push(participation(CONDITIONS, 'side condition', condition.id, 'pp'));
-  consulted.push(...onField(target, 'pp'));
-  return consulted;
+  return consultedIn(view, 'pp').map(({entry}) => entry);
 }
 
 export function ppCost(battle: Battle, place: Participant): number {

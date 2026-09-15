@@ -1,9 +1,6 @@
-import type {Data, Dex as DexInterface} from '@pkmn/data';
+import type {Data} from '@pkmn/data';
 import {Generation, Generations} from '@pkmn/data';
-import type {ModData} from '@pkmn/dex';
-import {Dex, toID} from '@pkmn/dex';
-import type {ModData as SimModData} from '@pkmn/sim';
-import {Dex as SimDex} from '@pkmn/sim';
+import {modded} from './mods';
 
 export const CONTROL_MOD = 'projectorcontrol';
 
@@ -38,6 +35,4 @@ function admits(data: Data): boolean {
   return Generations.DEFAULT_EXISTS(data);
 }
 
-export const controlGen: Generation = new Generation(Dex.mod(toID(CONTROL_MOD), CONTROL_DATA as ModData) as unknown as DexInterface, admits);
-
-SimDex.mod(toID(CONTROL_MOD), CONTROL_DATA as unknown as SimModData);
+export const controlGen: Generation = modded(CONTROL_MOD, CONTROL_DATA, admits);

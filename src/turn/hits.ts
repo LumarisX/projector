@@ -1,5 +1,5 @@
 import type {ID, Move} from '@pkmn/data';
-import {attacking, borneBy, engagement, hitsKey} from '../mechanics';
+import {consultedIn, engagement, hitsKey} from '../mechanics';
 import type {HitDeclaration, Participation} from '../mechanics';
 import type {Distribution, Weighted} from '../probability';
 import {branch, certain, evenly} from '../probability';
@@ -43,7 +43,7 @@ export function rolledHits(gen: number, declared: HitDeclaration): Distribution<
 export function declaredHits(battle: Battle, place: Participant, move: Move): Distribution<number> {
   if (move.id === BEAT_UP) refuse(`the move "${move.name}" draws its hits from the party, which this does not model`);
   const view = engagement(battle, place, attacked(battle, place, move));
-  const consulted: readonly Participation[] = borneBy(attacking(view), 'hits');
+  const consulted: readonly Participation[] = consultedIn(view, 'hits').map(({entry}) => entry);
   let declared: HitDeclaration = {multihit: move.multihit ?? null, multiaccuracy: move.multiaccuracy === true};
   for (const entry of consulted) declared = entry.declares?.(view, move, declared) ?? declared;
   if (declared.multiaccuracy) refuse(`the move "${move.name}" checks accuracy on every hit, which this does not model`);

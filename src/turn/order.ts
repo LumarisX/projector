@@ -1,5 +1,5 @@
 import type {Move} from '@pkmn/data';
-import {CONDITIONS, borneBy, onField, ownConditions, participation, scope, type Participation, type Scope} from '../mechanics';
+import {consultedBy, scope, type Participation, type Scope} from '../mechanics';
 import type {Distribution} from '../probability';
 import {certain, evenly, flatMap} from '../probability';
 import {refuse} from '../refuse';
@@ -17,10 +17,7 @@ export function orderingKey(ordering: Ordering): string {
 }
 
 export function consultedForPriority(view: Scope): readonly Participation[] {
-  const consulted: Participation[] = [...borneBy(view, 'priority')];
-  for (const condition of ownConditions(view)) consulted.push(participation(CONDITIONS, 'side condition', condition.id, 'priority'));
-  consulted.push(...onField(view, 'priority'));
-  return consulted;
+  return consultedBy(view, 'priority').map(({entry}) => entry);
 }
 
 export function movePriority(battle: Battle, place: Participant): number {

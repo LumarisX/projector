@@ -4,7 +4,7 @@ export {chain, modify, truncate} from './arithmetic';
 
 export {CONDITIONS} from './conditions';
 
-export {borneBy, onField} from './consult';
+export {BORNE, CONSULTED, FIELD, SIDE, consultedBy, consultedIn, tableFor, type Consultation, type Consulted, type Role, type Site} from './consult';
 
 export {
   ALWAYS,

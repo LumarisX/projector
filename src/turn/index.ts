@@ -1,4 +1,4 @@
-export {accuracyStage, consultedForAccuracy, lands, moveAccuracy, type Consulted} from './accuracy';
+export {accuracyStage, consultedForAccuracy, lands, moveAccuracy} from './accuracy';
 
 export {blocksCrit, critKey, critMultiplier, critRatio, critical} from './crit';
 
@@ -38,6 +38,6 @@ export {AIMS, UNAIMED, attacked, targeting, type Aim, type Targeting} from './ta
 
 export {projectTurn} from './turn';
 
-export {MODELLED_HANDLERS, RANDOM_RESOLUTION, RETARGETING, SCRIPTED, SELF_DAMAGING, declaredMove, moveKey, resolvedMoves} from './variant';
+export {CALLING, MODELLED_HANDLERS, RANDOM_RESOLUTION, RETARGETING, SCRIPTED, SELF_DAMAGING, declaredMove, moveKey, resolvedMoves} from './variant';
 
 export {battleStateKey, secondaries, secondaryOf, takesStatus, type Secondary} from './secondary';

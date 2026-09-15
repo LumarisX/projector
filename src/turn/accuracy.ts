@@ -1,6 +1,6 @@
 import type {ID, Move} from '@pkmn/data';
-import {CONDITIONS, attacking, borneBy, chain, defending, engagement, modify, onField, ownConditions, participation, truncate} from '../mechanics';
-import type {Engagement, Participation} from '../mechanics';
+import {chain, consultedIn, engagement, modify, truncate} from '../mechanics';
+import type {Consulted, Engagement, Participation, Role} from '../mechanics';
 import type {Distribution} from '../probability';
 import {branch} from '../probability';
 import {refuse} from '../refuse';
@@ -12,36 +12,25 @@ const TOXIC = 'toxic' as ID;
 
 const MAX_STAGE = 6;
 
-export type Consulted = {
-  readonly entry: Participation;
-  readonly source: boolean;
-};
-
 function clamp(stage: number): number {
   return Math.max(-MAX_STAGE, Math.min(MAX_STAGE, stage));
 }
 
 export function consultedForAccuracy(view: Engagement): readonly Consulted[] {
-  const attacker = attacking(view);
-  const target = defending(view);
-  const collected: Consulted[] = [];
-  for (const entry of borneBy(attacker, 'accuracy')) collected.push({entry, source: true});
-  for (const condition of ownConditions(attacker)) {
-    collected.push({entry: participation(CONDITIONS, 'side condition', condition.id, 'accuracy'), source: true});
-  }
-  for (const entry of borneBy(target, 'accuracy')) collected.push({entry, source: false});
-  for (const condition of ownConditions(target)) {
-    collected.push({entry: participation(CONDITIONS, 'side condition', condition.id, 'accuracy'), source: false});
-  }
-  for (const entry of onField(target, 'accuracy')) collected.push({entry, source: false});
-  return collected.sort((a, b) => (b.entry.accuracyOrder ?? 0) - (a.entry.accuracyOrder ?? 0));
+  return [...consultedIn(view, 'accuracy')].sort((a, b) => (b.entry.accuracyOrder ?? 0) - (a.entry.accuracyOrder ?? 0));
+}
+
+function watchedBy(view: Engagement, role: Role): readonly Participation[] {
+  return consultedIn(view, 'accuracy')
+    .filter(consulted => consulted.role === role)
+    .map(({entry}) => entry);
 }
 
 function modified(view: Engagement, move: Move, accuracy: number): number {
   let modifier = 1;
   let value = accuracy;
-  for (const {entry, source} of consultedForAccuracy(view)) {
-    const effect = (source ? entry.sourceAccuracy : entry.accuracy)?.(view, move, value) ?? null;
+  for (const {entry, role} of consultedForAccuracy(view)) {
+    const effect = (role === 'attacker' ? entry.sourceAccuracy : entry.accuracy)?.(view, move, value) ?? null;
     if (effect === null) continue;
     if (effect.kind === 'chain') modifier = chain(modifier, effect.modifier);
     else value = effect.value;
@@ -55,18 +44,17 @@ function ignoresBoosts(entries: readonly Participation[], view: Engagement): boo
 
 export function accuracyStage(view: Engagement, move: Move): number {
   let stage = 0;
-  if (!move.ignoreAccuracy && !ignoresBoosts(borneBy(defending(view), 'accuracy'), view)) {
+  if (!move.ignoreAccuracy && !ignoresBoosts(watchedBy(view, 'target'), view)) {
     stage = clamp(vitalsAt(view.state, view.attacker).boosts.accuracy);
   }
-  if (!move.ignoreEvasion && !ignoresBoosts(borneBy(attacking(view), 'accuracy'), view)) {
+  if (!move.ignoreEvasion && !ignoresBoosts(watchedBy(view, 'attacker'), view)) {
     stage = clamp(stage - vitalsAt(view.state, view.target).boosts.evasion);
   }
   return stage;
 }
 
 function neverMisses(view: Engagement, move: Move): boolean {
-  const entries = [...borneBy(attacking(view), 'accuracy'), ...borneBy(defending(view), 'accuracy'), ...onField(defending(view), 'accuracy')];
-  return entries.some(entry => entry.neverMisses?.(view, move) ?? false);
+  return consultedIn(view, 'accuracy').some(({entry}) => entry.neverMisses?.(view, move) ?? false);
 }
 
 function bypassesAccuracy(view: Engagement, move: Move): boolean {

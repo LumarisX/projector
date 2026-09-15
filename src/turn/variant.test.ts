@@ -4,7 +4,7 @@ import {Dex as SimDex} from '@pkmn/sim';
 import {resolve} from '../spec';
 import type {BattleSpec} from '../spec';
 import {participant} from '../state';
-import {MODELLED_HANDLERS, RANDOM_RESOLUTION, RETARGETING, SCRIPTED, SELF_DAMAGING, resolvedMoves} from './variant';
+import {CALLING, MODELLED_HANDLERS, RANDOM_RESOLUTION, RETARGETING, SCRIPTED, SELF_DAMAGING, resolvedMoves} from './variant';
 import {NO_EFFECT} from './execute';
 
 const gen = new Generations(Dex).get(9);
@@ -14,6 +14,8 @@ const ATTACKER = participant(0, 0);
 const RANDOM = /this\.random\(|randomChance\(|this\.sample\(/;
 
 const RETARGETS = /move\.target\s*=[^=]/;
+
+const CALLS = /useMove\(/;
 
 type Handlers = {readonly [name: string]: unknown};
 
@@ -72,6 +74,18 @@ describe('the moves whose resolution is not modelled are derived, not remembered
     expect(scanned).toEqual([...RETARGETING].sort());
   });
 
+  it('names every move that uses another move drawn at runtime', () => {
+    const scanned = sim.moves
+      .all()
+      .filter(move => gen.moves.get(move.id) !== undefined)
+      .filter(move =>
+        Object.values(move as unknown as {readonly [key: string]: unknown}).some(value => typeof value === 'function' && CALLS.test(String(value)))
+      )
+      .map(move => move.id)
+      .sort();
+    expect(scanned).toEqual([...CALLING].sort());
+  });
+
   it('names every gen 9 move carrying behaviour the data layer strips', () => {
     const scanned = sim.moves
       .all()
@@ -114,6 +128,12 @@ describe('the resolution step refuses what it does not model', () => {
   it('refuses a move that works out what it aims at', () => {
     expect(() => resolvedMoves(resolve(specFor('Expanding Force')), ATTACKER)).toThrow(/works out/);
     expect(() => resolvedMoves(resolve(specFor('Curse')), ATTACKER)).toThrow(/works out what it aims at/);
+  });
+
+  it('refuses a move that uses another move, and says the refusal is permanent', () => {
+    for (const name of ['Metronome', 'Copycat', 'Sleep Talk']) {
+      expect(() => resolvedMoves(resolve(specFor(name)), ATTACKER)).toThrow(/permanently outside/);
+    }
   });
 
   it('refuses a move whose own handler the data layer strips', () => {

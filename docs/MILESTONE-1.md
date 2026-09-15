@@ -1,5 +1,8 @@
 # Milestone 1 — one two-sided turn, oracle-exact
 
+**Complete 2026-09-14.** Every phase below is done; the scenario `SCOPE.md` asks for lives in
+`src/test/golden.test.ts`.
+
 The work sequence to reach what `SCOPE.md` defines as done: a named scenario where every branch's
 probability matches a forced-branch `@pkmn/sim` run exactly.
 
@@ -582,29 +585,87 @@ silently no-opped unsupported abilities and items, which is how 68 abilities cam
 quietly. Move-calling moves — Metronome, Sleep Talk, Assist, Copycat, Mirror Move, Me First, Nature
 Power — are refused by name, permanently.
 
-Add the reachability assertion: declare which participants are consulted for each hook, then assert no
-handler is defined for a hook nothing consults. Note its known limit — it does **not** catch
-`heatproof`, which declared a consulted hook read from the wrong side. Polarity is not checkable from
-data; the differential sweep is what catches that.
+**The named refusal is done, 2026-09-14.** `CALLING` in `src/turn/variant.ts` holds the three of those
+seven that gen 9 still has — Metronome, Copycat and Sleep Talk; the other four are `Past` and are not
+in the generation at all — and it is derived from the dex by a test that scans handler source for a
+`useMove(` call rather than remembering the list. They were already refused as handler-carrying moves;
+what they get now is a message that says the refusal is permanent, because the move that resolves is
+drawn from a pool at runtime and the input model stops applying. The general refusal would have let a
+future supported-move sweep quietly pick them up.
+
+**The reachability assertion is done, 2026-09-14**, and the declaration it needed came first.
+`CONSULTED` in `src/mechanics/consult.ts` gives every hook an ordered list of `{role, sites}` — role
+being who is asked (`self`, `attacker`, `target`, or the field) and site being where the answer is
+carried (ability, item, status, volatile, side condition, weather, terrain, field condition). Every
+step now walks that declaration through `consultedBy` (one side) or `consultedIn` (an engagement)
+instead of composing `borneBy`/`ownConditions`/`onField` by hand, so the declaration is not a
+description of what the steps do — it is what they do, and cannot drift from it. Asking for a
+two-sided hook from one side, or a one-sided hook from an engagement, throws rather than quietly
+answering half of it.
+
+The declaration replaced two more hand-rolled enumerations of the same vocabulary: `prevent.ts` had
+its own `Site` union and `borne()`, and three narrow reads — `ignoresBoosts`, `neverMisses`,
+`suppressesSecondary` — had each hand-restricted themselves to borne sites. All of them derive now,
+and every oracle scenario still matches exactly.
+
+`src/mechanics/reachability.test.ts` is the assertion: for each entry in the tables, for each hook it
+declares, some step must consult a site that entry can sit at. Where an entry can sit is derived from
+the dex rather than remembered — `sitesOf` in `src/test/census.ts` reads `effectType` for statuses,
+weather and terrain, and scans what moves, abilities and items *set* for the rest, so a condition is
+classified as a side condition because Reflect sets one.
+
+*Shown to bite two ways,* because a sweep that finds nothing is otherwise indistinguishable from a
+sweep that looks at nothing: a synthetic side condition declaring `hits` is named (only the attacker's
+borne sites are consulted for it), and narrowing the real `residual` declaration to borne sites alone
+names six weather and terrain conditions the tables already hold.
+
+Its known limit stands: it does **not** catch `heatproof`, which declared a consulted hook read from
+the wrong side. Polarity is not checkable from data; the differential sweep is what catches that.
 
 ### D2 — the mod test
 
+**Done 2026-09-14.** It lives in `src/test/mod.test.ts`, on a `src/test/mods.ts` that registers one
+mod with **both** dexes at once — `@pkmn/dex` for the `Generation` the projector is handed, `@pkmn/sim`
+for the oracle — and hands back the `Generation`. `src/test/control.ts` was doing that by hand and now
+uses it.
+
+The mod raises Tackle from 40 base power to 140 and changes nothing else. The projector hits 3.4 times
+harder with no code change, every other move and the stock generation are untouched, and — the claim
+that matters — **the whole-turn comparison against the sim still holds exactly under the mod**, which
+it can only do because the sim applied the same change from the same data independently.
+
+That comparison is shown to bite by a test rather than a note: handing the projector the *stock*
+generation while the oracle runs the mod has to fail, and does.
+
 A mod that changes a move's base power changes the answer with no code change. Without a test in that
-shape, "generation-flexible" is an intention. `@pkmn/mods` is already a dev dependency.
+shape, "generation-flexible" is an intention.
 
 ### D3 — the golden scenario, and proving it bites
 
-One named two-sided scenario, projected, compared to A3's oracle distribution for **exact** equality —
-not a tolerance. One turn sits well inside the six-hit exactness horizon and nothing underflows, so
-exact equality is available here for free, and it is the tightest bar this project will ever be in a
-position to assert.
+**Done 2026-09-14.** It lives in `src/test/golden.test.ts`, and the comparison it uses stopped being
+approximate to get there: `turnDifference` compared `number`s within `1e-12`, and now compares the
+`Rational`s both sides already had. That is not only the golden scenario's bar — **every** oracle
+comparison in the repo is exact now, which is around a hundred scenarios, and all of them still pass.
+A mismatch reports `161/1280` against `161/480` rather than two decimal expansions.
 
-Then perturb a constant, confirm the comparison fails, revert. A baseline nobody has shown can detect
-a change is worth nothing — and `dmg`'s own oracle shipped with a bug that made a whole class of
-comparison silently pass.
+The scenario is one named two-sided turn where the order is load-bearing: a level 50 Garchomp puts
+Reflect up, and the Blissey that moves after it lands a Body Slam **through the screen it just set** —
+so the damage, the crit branch, the sixteen rolls, the 30% paralysis, Rough Skin answering the contact,
+and then a residual step with a burn chip, two Leftovers, the sun ticking and the screen's own clock all
+come out of one call. 22 outcomes — fewer than the branches, because the ones that reach the same state
+merge — weights that sum to exactly one, and paralysis at exactly 3/10.
 
-*Harness properties, or it silently passes:* compare probabilities not counts, sort keys, and round to
-12 significant figures — far tighter than any mechanic-level change, far looser than float noise.
+Two perturbations, both confirmed to fail: the screen's multiplier (which moved a state from 161/1280 to
+161/480) and the burn chip's fraction (which invented a state the sim never reached).
+
+*Chosen for what it costs, too:* the oracle is the expensive half — the projector answers this turn in
+under a second and the exhaustive sim walk is the other three. A first draft with a damaging move on
+**both** sides ran 2,048 leaves and took two minutes on its own, which is not a test anyone will keep
+running. `FINDINGS.md` records the measurement.
+
+*Harness properties, or it silently passes:* compare probabilities not counts, and sort keys. The
+rounding rule that used to sit here is gone: with exact rationals on both sides there is nothing to
+round, and a tolerance is only an invitation to pass.
 
 ## What is not in this milestone
 

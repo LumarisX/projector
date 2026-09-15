@@ -1,5 +1,5 @@
 import type {Move} from '@pkmn/data';
-import {CONDITIONS, attacking, borneBy, defending, engagement, onField, ownConditions, participation} from '../mechanics';
+import {consultedIn, engagement} from '../mechanics';
 import type {Engagement, Participation} from '../mechanics';
 import type {Distribution} from '../probability';
 import {branch, certain} from '../probability';
@@ -24,19 +24,15 @@ function table(gen: number): (typeof MULTIPLIERS)[number] {
 }
 
 function raisedBy(view: Engagement): readonly Participation[] {
-  const attacker = attacking(view);
-  const consulted: Participation[] = [...borneBy(attacker, 'crit')];
-  for (const condition of ownConditions(attacker)) consulted.push(participation(CONDITIONS, 'side condition', condition.id, 'crit'));
-  consulted.push(...onField(attacker, 'crit'));
-  return consulted;
+  return consultedIn(view, 'crit')
+    .filter(({role}) => role !== 'target')
+    .map(({entry}) => entry);
 }
 
 function blockedBy(view: Engagement): readonly Participation[] {
-  const target = defending(view);
-  const consulted: Participation[] = [...borneBy(target, 'crit')];
-  for (const condition of ownConditions(target)) consulted.push(participation(CONDITIONS, 'side condition', condition.id, 'crit'));
-  consulted.push(...onField(target, 'crit'));
-  return consulted;
+  return consultedIn(view, 'crit')
+    .filter(({role}) => role !== 'attacker')
+    .map(({entry}) => entry);
 }
 
 export function critRatio(battle: Battle, place: Participant, target: Participant, move: Move): number {

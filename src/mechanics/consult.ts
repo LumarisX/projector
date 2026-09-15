@@ -1,24 +1,124 @@
+import type {ID} from '@pkmn/data';
 import {ABILITIES} from './abilities';
 import {CONDITIONS} from './conditions';
-import {participation, type Hook, type Participation} from './hooks';
+import {participation, type Hook, type Participation, type Table} from './hooks';
 import {ITEMS} from './items';
-import {pseudoWeather, selfVitals, terrain, weather, type Scope} from './scope';
+import {attacking, defending, ownConditions, pseudoWeather, selfVitals, terrain, weather, type Engagement, type Scope} from './scope';
 
-export function borneBy(view: Scope, hook: Hook): readonly Participation[] {
-  const vitals = selfVitals(view);
-  const consulted: Participation[] = [participation(ABILITIES, 'ability', vitals.ability.id, hook)];
-  if (vitals.item !== null) consulted.push(participation(ITEMS, 'item', vitals.item.id, hook));
-  if (vitals.status !== null) consulted.push(participation(CONDITIONS, 'status', vitals.status.id, hook));
-  for (const volatile of vitals.volatiles) consulted.push(participation(CONDITIONS, 'volatile', volatile.id, hook));
-  return consulted;
+export type Site = 'ability' | 'item' | 'status' | 'volatile' | 'side condition' | 'weather' | 'terrain' | 'field condition';
+
+export type Role = 'self' | 'attacker' | 'target' | 'field';
+
+export const BORNE: readonly Site[] = ['ability', 'item', 'status', 'volatile'];
+
+export const SIDE: readonly Site[] = ['side condition'];
+
+export const FIELD: readonly Site[] = ['weather', 'terrain', 'field condition'];
+
+const CARRIED: readonly Site[] = [...BORNE, ...SIDE];
+
+export type Consultation = {readonly role: Role; readonly sites: readonly Site[]};
+
+const ACROSS: readonly Consultation[] = [
+  {role: 'attacker', sites: CARRIED},
+  {role: 'target', sites: CARRIED},
+  {role: 'field', sites: FIELD},
+];
+
+const AT_TARGET: readonly Consultation[] = [
+  {role: 'target', sites: CARRIED},
+  {role: 'field', sites: FIELD},
+];
+
+const AROUND: readonly Consultation[] = [
+  {role: 'self', sites: CARRIED},
+  {role: 'field', sites: FIELD},
+];
+
+export const CONSULTED: {readonly [K in Hook]: readonly Consultation[]} = {
+  speed: AROUND,
+  priority: AROUND,
+  prevent: AROUND,
+  pp: AT_TARGET,
+  accuracy: ACROSS,
+  hits: [{role: 'attacker', sites: BORNE}],
+  crit: ACROSS,
+  damage: ACROSS,
+  hit: AT_TARGET,
+  damagingHit: AT_TARGET,
+  status: [{role: 'attacker', sites: BORNE}, ...AT_TARGET],
+  self: [
+    {role: 'self', sites: BORNE},
+    {role: 'field', sites: FIELD},
+  ],
+  residual: AROUND,
+};
+
+export type Consulted = {
+  readonly role: Role;
+  readonly site: Site;
+  readonly id: ID;
+  readonly entry: Participation;
+};
+
+export function tableFor(site: Site): Table {
+  if (site === 'ability') return ABILITIES;
+  return site === 'item' ? ITEMS : CONDITIONS;
 }
 
-export function onField(view: Scope, hook: Hook): readonly Participation[] {
-  const consulted: Participation[] = [];
-  const sky = weather(view);
-  if (sky !== null) consulted.push(participation(CONDITIONS, 'weather', sky.id, hook));
-  const ground = terrain(view);
-  if (ground !== null) consulted.push(participation(CONDITIONS, 'terrain', ground.id, hook));
-  for (const condition of pseudoWeather(view)) consulted.push(participation(CONDITIONS, 'field condition', condition.id, hook));
-  return consulted;
+function present(view: Scope, site: Site): readonly ID[] {
+  const vitals = selfVitals(view);
+  switch (site) {
+    case 'ability':
+      return [vitals.ability.id];
+    case 'item':
+      return vitals.item === null ? [] : [vitals.item.id];
+    case 'status':
+      return vitals.status === null ? [] : [vitals.status.id];
+    case 'volatile':
+      return vitals.volatiles.map(volatile => volatile.id);
+    case 'side condition':
+      return ownConditions(view).map(condition => condition.id);
+    case 'weather': {
+      const sky = weather(view);
+      return sky === null ? [] : [sky.id];
+    }
+    case 'terrain': {
+      const ground = terrain(view);
+      return ground === null ? [] : [ground.id];
+    }
+    case 'field condition':
+      return pseudoWeather(view).map(condition => condition.id);
+  }
+}
+
+function gathered(view: Scope, hook: Hook, consultation: Consultation): readonly Consulted[] {
+  const found: Consulted[] = [];
+  for (const site of consultation.sites) {
+    for (const id of present(view, site)) {
+      found.push({role: consultation.role, site, id, entry: participation(tableFor(site), site, id, hook)});
+    }
+  }
+  return found;
+}
+
+export function consultedBy(view: Scope, hook: Hook): readonly Consulted[] {
+  const found: Consulted[] = [];
+  for (const consultation of CONSULTED[hook]) {
+    if (consultation.role === 'attacker' || consultation.role === 'target') {
+      throw new Error(`${hook} is consulted across an engagement, which one side cannot answer on its own`);
+    }
+    found.push(...gathered(view, hook, consultation));
+  }
+  return found;
+}
+
+export function consultedIn(view: Engagement, hook: Hook): readonly Consulted[] {
+  const found: Consulted[] = [];
+  for (const consultation of CONSULTED[hook]) {
+    if (consultation.role === 'self') throw new Error(`${hook} is consulted from one side, which an engagement does not name`);
+    const seen = consultation.role === 'target' ? defending(view) : attacking(view);
+    found.push(...gathered(seen, hook, consultation));
+  }
+  return found;
 }

@@ -1,16 +1,14 @@
 import type {Move} from '@pkmn/data';
-import {CONDITIONS, LAST_ORDER, borneBy, defending, engagement, onField, ownConditions, participation} from '../mechanics';
+import {LAST_ORDER, consultedIn, engagement} from '../mechanics';
 import type {Engagement, Participation} from '../mechanics';
 import type {Battle, Participant} from '../state';
 import {vitalsAt} from '../state';
 import {hurt} from './self';
 
 export function punishers(view: Engagement): readonly Participation[] {
-  const target = defending(view);
-  const consulted: Participation[] = [...borneBy(target, 'damagingHit')];
-  for (const condition of ownConditions(target)) consulted.push(participation(CONDITIONS, 'side condition', condition.id, 'damagingHit'));
-  consulted.push(...onField(target, 'damagingHit'));
-  return consulted.sort((a, b) => (a.damagingHitOrder ?? LAST_ORDER) - (b.damagingHitOrder ?? LAST_ORDER));
+  return consultedIn(view, 'damagingHit')
+    .map(({entry}) => entry)
+    .sort((a, b) => (a.damagingHitOrder ?? LAST_ORDER) - (b.damagingHitOrder ?? LAST_ORDER));
 }
 
 export function punished(battle: Battle, place: Participant, target: Participant, move: Move, dealt: number): Battle {

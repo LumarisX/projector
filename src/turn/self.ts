@@ -1,5 +1,5 @@
 import type {Move} from '@pkmn/data';
-import {borneBy, onField, scope} from '../mechanics';
+import {consultedBy, scope} from '../mechanics';
 import type {Backlash, Participation, Scope} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
@@ -27,7 +27,7 @@ export function selfEffects(move: Move): SelfEffects {
 }
 
 function consulted(view: Scope): readonly Participation[] {
-  return [...borneBy(view, 'self'), ...onField(view, 'self')];
+  return consultedBy(view, 'self').map(({entry}) => entry);
 }
 
 function healed(battle: Battle, place: Participant, amount: number): Battle {

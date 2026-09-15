@@ -784,6 +784,34 @@ The oracle is what makes this non-negotiable rather than tidy: `addVolatile('con
 counter itself, and `scenario.ts`'s read-back check fails on any applied state the spec did not set.
 A projector that defaulted the counter would have had no way to build the comparison it needs.
 
+### The tolerance was never needed: both sides of the comparison were already exact
+
+`turnDifference` converted each side's probability to a float and compared within `1e-12`, carried over
+from `dmg`, where float accumulation past the exactness horizon made a tolerance necessary. Nothing in
+this repo is a float: the projector's weights are `bigint` rationals and the oracle multiplies the
+intercepted branch weights as rationals too. Comparing them exactly is a one-line change, and **all
+~100 existing scenarios still pass** — so the tolerance had never been hiding anything, and is now gone
+rather than left as an invitation.
+
+The failure message improved with it: a wrong screen multiplier reports `a state the sim weighs
+161/1280 was projected at 161/480`, which names the factor of 8/3 rather than two decimal expansions
+that have to be divided by hand.
+
+### The oracle, not the projector, is what makes a scenario expensive
+
+Measured 2026-09-14 while choosing the golden scenario. A turn with a damaging move on **both** sides —
+two crit branches, thirty-two rolls, a secondary — is 2,048 leaves, and the exhaustive sim walk took
+**120 seconds**, against **0.9 seconds** for the projector to answer the same turn exhaustively. The
+walk replays a prefix per node, so it pays for the whole battle construction again at every step, and
+that is ~60 ms per leaf rather than the 0.41 ms a single construction-plus-turn costs.
+
+That ratio is the reason the exhaustive comparison cannot simply be pointed at richer and richer
+scenarios, and it is a useful thing to know about the thing being tested: **the projector is two orders
+of magnitude cheaper than enumerating the same turn with the simulator**, which is the whole premise of
+the library, measured rather than asserted. The golden scenario is one damaging move against one
+setting move — 64 leaves, under four seconds — and that is a scenario choice made on measurement, not
+a compromise nobody wrote down.
+
 ## The bug class that dominates: handlers that never fire
 
 A handler that is written, registered, and never invoked returns a plausible number. No test can tell
@@ -808,6 +836,22 @@ Two defences, and they catch different things:
   the tables says an ability is defender-side. Polarity is not checkable from data.
 - **Differential sweep against the sim** — catches everything else, including polarity and wrong
   constants. This is the load-bearing one.
+
+**Built 2026-09-14, and the declaration is the work.** The assertion is four lines; what it needed was
+`CONSULTED` — every hook's consult sites written down once, with every step walking it instead of
+composing its own chain. A declaration the steps merely *agree with* would have rotted in a week; one
+they are driven by cannot. Doing it the other way round — scanning the steps for what they consult —
+would have proved nothing the census does not already prove.
+
+Nothing is stranded today, which is worth reporting only because the same sweep against a `residual`
+declaration narrowed to borne sites names six weather and terrain conditions the tables already hold.
+A sweep that finds nothing and a sweep that looks at nothing read identically in a passing run.
+
+Writing the declaration turned up its own small finding: three reads — `ignoresBoosts`, `neverMisses`,
+`suppressesSecondary` — had hand-restricted themselves to *borne* sites, so a side condition or a
+weather that answered them would have been ignored. No condition defines any of the three, so the
+restriction had never cost anything; it was a silent bet that no condition ever would. They derive
+from the declaration now, and the bet is off the table.
 
 ## Silently wrong, and still unfixed in `dmg`
 

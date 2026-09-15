@@ -23,6 +23,8 @@ export const RANDOM_RESOLUTION: readonly string[] = ['ficklebeam', 'gmaxsnooze',
 
 export const RETARGETING: readonly string[] = ['curse', 'expandingforce', 'terastarstorm'];
 
+export const CALLING: readonly string[] = ['copycat', 'metronome', 'sleeptalk'];
+
 export const MODELLED_HANDLERS: readonly string[] = ['celebrate', 'highjumpkick', 'holdhands', 'jumpkick', 'splash', 'supercellslam'];
 
 export const SCRIPTED: readonly string[] = [
@@ -243,6 +245,7 @@ export function declaredMove(battle: Battle, place: Participant): Move {
 
 export function resolvedMoves(battle: Battle, place: Participant): Distribution<Move> {
   const move = declaredMove(battle, place);
+  if (CALLING.includes(move.id)) refuse(`the move "${move.name}" uses another move drawn at runtime, which is permanently outside what this models`);
   if (SELF_DAMAGING.includes(move.id)) refuse(`the move "${move.name}" works out the damage it deals, which this does not model`);
   if (RANDOM_RESOLUTION.includes(move.id)) refuse(`the move "${move.name}" decides at random what it does, which this does not model`);
   if (RETARGETING.includes(move.id)) refuse(`the move "${move.name}" works out what it aims at, which this does not model`);
