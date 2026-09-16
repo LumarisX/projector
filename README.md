@@ -25,7 +25,7 @@ against rational. What you can call today:
 | | |
 | --- | --- |
 | ✅ `resolve(spec)` | build a complete battle from a partial description |
-| ✅ `executeMove(battle, place)` | the full distribution of states one move reaches — everything asked before it is used (full paralysis, the sleep counter, a thaw, a flinch, confusion's hit on its own user), then its pp, then multi-hit, accuracy, crits, damage rolls, endurance effects and item consumption |
+| ✅ `executeMove(battle, place)` | the full distribution of states one move reaches — everything asked before it is used (full paralysis, the sleep counter, a thaw, a flinch, confusion's hit on its own user), then its pp, then multi-hit, accuracy, crits, damage rolls, endurance effects, stat boosts and item consumption |
 | ✅ `actionOrder(battle)` | the distribution of orders the declared actions resolve in, including speed ties |
 | ✅ `projectTurn(battle)` | a whole two-sided turn — ordering, both moves, then the residual step, ending where the sim's turn ends |
 | ✅ `residuals(battle)` | the end-of-turn step on its own: weather damage, the status chip, Leftovers and every duration ticking down |

@@ -1,9 +1,10 @@
 import type {Move} from '@pkmn/data';
 import {consultedBy, scope} from '../mechanics';
-import type {Backlash, Participation, Scope} from '../mechanics';
+import type {Backlash, BoostTable, Participation, Scope} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
 import {buildAt, maxhp, vitalsAt, withHp, withVitalsAt} from '../state';
+import {shifted} from './boosts';
 
 const CHLOROBLAST = 'chloroblast';
 
@@ -12,7 +13,36 @@ export type SelfEffects = {
   readonly drain: readonly [number, number] | null;
   readonly recoil: readonly [number, number] | null;
   readonly crashes: boolean;
+  readonly perHit: BoostTable | null;
+  readonly afterwards: BoostTable | null;
 };
+
+type Declared = {readonly [key: string]: unknown};
+
+const SELF_MODELLED: readonly string[] = ['boosts'];
+
+function boostOnly(move: Move, declared: unknown): BoostTable | null {
+  const fields = declared as Declared;
+  for (const name of Object.keys(fields)) {
+    if (SELF_MODELLED.includes(name)) continue;
+    refuse(`the move "${move.name}" applies "${name}" to its user, which this does not model`);
+  }
+  return (fields['boosts'] as BoostTable | undefined) ?? null;
+}
+
+function selfBoosting(move: Move): BoostTable | null {
+  if (move.self === undefined || move.self === null) return null;
+  const boosts = boostOnly(move, move.self);
+  if (boosts === null) refuse(`the move "${move.name}" applies an effect to its user, which this does not model`);
+  return boosts;
+}
+
+function selfBoosted(move: Move): BoostTable | null {
+  if (move.selfBoost === undefined || move.selfBoost === null) return null;
+  const boosts = boostOnly(move, move.selfBoost);
+  if (boosts === null) refuse(`the move "${move.name}" boosts its user, which this does not model`);
+  return boosts;
+}
 
 export function selfEffects(move: Move): SelfEffects {
   if (move.struggleRecoil) refuse(`the move "${move.name}" recoils off its user's own maximum hp, which this does not model`);
@@ -20,10 +50,25 @@ export function selfEffects(move: Move): SelfEffects {
   if (move.id === CHLOROBLAST) refuse(`the move "${move.name}" recoils off its user's own maximum hp, which this does not model`);
   if (move.selfdestruct !== undefined) refuse(`the move "${move.name}" faints its user, which this does not model`);
   if (move.selfSwitch !== undefined) refuse(`the move "${move.name}" switches its user out, which this does not model`);
-  if (move.self !== undefined) refuse(`the move "${move.name}" applies an effect to its user, which this does not model`);
-  if (move.selfBoost !== undefined) refuse(`the move "${move.name}" boosts its user, which this does not model`);
   if (move.heal !== undefined) refuse(`the move "${move.name}" heals its user by a share of its maximum hp, which this does not model`);
-  return {move, drain: move.drain ?? null, recoil: move.recoil ?? null, crashes: move.hasCrashDamage === true};
+  return {
+    move,
+    drain: move.drain ?? null,
+    recoil: move.recoil ?? null,
+    crashes: move.hasCrashDamage === true,
+    perHit: selfBoosting(move),
+    afterwards: selfBoosted(move),
+  };
+}
+
+export function selfDropped(battle: Battle, place: Participant, effects: SelfEffects): Battle {
+  const declared = effects.perHit;
+  return declared === null ? battle : shifted(battle, place, place, effects.move, declared).battle;
+}
+
+export function selfRaised(battle: Battle, place: Participant, effects: SelfEffects): Battle {
+  const declared = effects.afterwards;
+  return declared === null ? battle : shifted(battle, place, place, effects.move, declared).battle;
 }
 
 function consulted(view: Scope): readonly Participation[] {
@@ -34,14 +79,14 @@ function healed(battle: Battle, place: Participant, amount: number): Battle {
   const vitals = vitalsAt(battle, place);
   const full = maxhp(buildAt(battle, place));
   if (vitals.hp === 0 || vitals.hp >= full) return battle;
-  return {...battle, ...withVitalsAt(battle, place, withHp(vitals, Math.min(full, vitals.hp + amount)))};
+  return withVitalsAt(battle, place, withHp(vitals, Math.min(full, vitals.hp + amount)));
 }
 
 export function hurt(battle: Battle, place: Participant, move: Move, cause: Backlash, raw: number): Battle {
   const view = scope(battle, place);
   if (consulted(view).some(entry => entry.blocksBacklash?.(view, move, cause) ?? false)) return battle;
   const vitals = vitalsAt(battle, place);
-  return {...battle, ...withVitalsAt(battle, place, withHp(vitals, Math.max(0, vitals.hp - Math.max(1, Math.floor(raw)))))};
+  return withVitalsAt(battle, place, withHp(vitals, Math.max(0, vitals.hp - Math.max(1, Math.floor(raw)))));
 }
 
 export function drained(battle: Battle, place: Participant, effects: SelfEffects, dealt: number): Battle {

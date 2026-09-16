@@ -1,7 +1,6 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
+import {generations} from './test/dex';
 
-const gens = new Generations(Dex);
+const gens = generations();
 
 describe('@pkmn data access', () => {
   it('reads a species from the generation', () => {

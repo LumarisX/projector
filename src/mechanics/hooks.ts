@@ -1,4 +1,4 @@
-import type {ID, Move} from '@pkmn/data';
+import type {BoostID, BoostsTable, ID, Move} from '@pkmn/data';
 import type {Distribution} from '../probability';
 import {refuse} from '../refuse';
 import type {ConditionScalar} from '../state';
@@ -42,6 +42,7 @@ export const HOOKS = [
   'hit',
   'damagingHit',
   'status',
+  'boost',
   'self',
   'residual',
 ] as const;
@@ -108,6 +109,12 @@ export type DamagingHitHook = (view: Engagement, move: Move, damage: number) => 
 export type BlocksStatusHook = (view: Engagement, move: Move, status: ID) => boolean;
 
 export type SuppressesSecondaryHook = (view: Engagement, move: Move) => boolean;
+
+export type BoostTable = Partial<BoostsTable>;
+
+export type BlocksBoostHook = (view: Engagement, move: Move, stat: BoostID, stages: number) => boolean;
+
+export type AnswersBoostHook = (view: Engagement, move: Move, stat: BoostID, stages: number) => BoostTable | null;
 
 export const LAST_ORDER = Number.MAX_SAFE_INTEGER;
 
@@ -187,6 +194,8 @@ export type Participation = {
   readonly damagingHitOrder?: number;
   readonly blocksStatus?: BlocksStatusHook;
   readonly suppressesSecondary?: SuppressesSecondaryHook;
+  readonly blocksBoost?: BlocksBoostHook;
+  readonly answersBoost?: AnswersBoostHook;
   readonly backlash?: BacklashHook;
   readonly blocksBacklash?: BlocksBacklashHook;
   readonly suppressesBacklash?: SuppressesBacklashHook;
@@ -232,6 +241,7 @@ export function declaredHooks(entry: Participation): readonly Hook[] {
   if (entry.damageTaken !== undefined) declared.push('hit');
   if (entry.damagingHit !== undefined) declared.push('damagingHit');
   if (entry.blocksStatus !== undefined || entry.suppressesSecondary !== undefined) declared.push('status');
+  if (entry.blocksBoost !== undefined || entry.answersBoost !== undefined) declared.push('boost');
   if (entry.backlash !== undefined || entry.blocksBacklash !== undefined || entry.suppressesBacklash !== undefined) declared.push('self');
   if (entry.residual !== undefined || entry.upkeep !== undefined || entry.blocksResidual !== undefined) declared.push('residual');
   return declared;

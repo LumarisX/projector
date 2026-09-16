@@ -1,13 +1,10 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
 import {Dex as SimDex} from '@pkmn/sim';
+import {gen} from '../test/dex';
 import {resolve} from '../spec';
 import type {BattleSpec} from '../spec';
 import {participant} from '../state';
 import {CALLING, MODELLED_HANDLERS, RANDOM_RESOLUTION, RETARGETING, SCRIPTED, SELF_DAMAGING, resolvedMoves} from './variant';
 import {NO_EFFECT} from './execute';
-
-const gen = new Generations(Dex).get(9);
 
 const ATTACKER = participant(0, 0);
 

@@ -1,14 +1,11 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
 import {Dex as SimDex} from '@pkmn/sim';
+import {gen} from '../test/dex';
 import {support, toNumber} from '../probability';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
 import {oracleScenario, runTurn} from '../test/oracle';
 import type {Ordering} from './order';
 import {PRIORITY_SHIFTING, actionOrder, movePriority, ranks} from './order';
-
-const gen = new Generations(Dex).get(9);
 
 const sim = SimDex.forGen(9);
 

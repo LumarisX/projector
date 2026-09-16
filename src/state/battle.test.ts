@@ -1,10 +1,7 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
 import {resolve} from '../spec';
+import {gen} from '../test/dex';
 import {moveSlotAt, moveSlotOf, slotAt} from './battle';
 import {participant} from './ids';
-
-const gen = new Generations(Dex).get(9);
 
 const battle = resolve({
   gen,

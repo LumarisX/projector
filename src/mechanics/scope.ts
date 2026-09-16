@@ -1,6 +1,6 @@
 import type {ID} from '@pkmn/data';
 import type {BattleState, ConditionSet, ConditionState, Participant, PokemonBuild, PokemonVitals} from '../state';
-import {buildAt, opposing, sideVitals, vitalsAt} from '../state';
+import {buildAt, opposing, samePlace, sideVitals, vitalsAt} from '../state';
 
 export type Scope = {
   readonly state: BattleState;
@@ -77,4 +77,12 @@ export function attacking(view: Engagement): Scope {
 
 export function defending(view: Engagement): Scope {
   return scope(view.state, view.target);
+}
+
+export function selfDirected(view: Engagement): boolean {
+  return samePlace(view.attacker, view.target);
+}
+
+export function acrossSides(view: Engagement): boolean {
+  return view.attacker.side !== view.target.side;
 }

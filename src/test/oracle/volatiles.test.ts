@@ -1,12 +1,10 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
 import {Dex as SimDex} from '@pkmn/sim';
 import {resolve} from '../../spec';
+import {gen} from '../dex';
 import {oracleScenario} from './adapt';
 import {SOURCE_DEPENDENT, buildBattle} from './scenario';
 import {snapshotBattle} from './snapshot';
 
-const gen = new Generations(Dex).get(9);
 const sim = SimDex.forGen(9);
 
 const READS_A_SOURCE = /effectState\.source\b|effectState\.target\b/;

@@ -1,21 +1,10 @@
 import type {ID, Move} from '@pkmn/data';
+import type {BoostTable} from '../mechanics';
 import {toID} from '@pkmn/data';
 import {CONDITIONS, participation} from '../mechanics';
 import {refuse} from '../refuse';
-import type {Battle, Target} from '../state';
-import {
-  fresh,
-  hasCondition,
-  sideVitals,
-  withCondition,
-  withConditions,
-  withField,
-  withPseudoWeather,
-  withSideVitals,
-  withTerrain,
-  withWeather,
-  withoutCondition,
-} from '../state';
+import type {Battle, Target, Where} from '../state';
+import {clearAt, fresh, holdsAt, writeAt} from '../state';
 
 export type Setting = {
   readonly kind: 'sideCondition' | 'pseudoWeather' | 'terrain' | 'weather';
@@ -51,6 +40,25 @@ export const EFFECT_FIELDS: readonly string[] = [
   'thawsTarget',
 ];
 
+export const CARRIED_TO_TARGET: readonly string[] = [
+  'boosts',
+  'status',
+  'forceStatus',
+  'volatileStatus',
+  'slotCondition',
+  'forceSwitch',
+  'stealsBoosts',
+];
+
+export function carriedToTarget(move: Move): string | null {
+  const declared = move as unknown as Declared;
+  return CARRIED_TO_TARGET.find(field => declared[field] !== undefined) ?? null;
+}
+
+export function declares(move: Move, field: string): boolean {
+  return (move as unknown as Declared)[field] !== undefined;
+}
+
 export const LAYERED: readonly string[] = ['spikes', 'toxicspikes'];
 
 export const TOGGLED: readonly string[] = ['magicroom', 'trickroom', 'wonderroom'];
@@ -71,35 +79,38 @@ export function settingOf(move: Move): Setting | null {
   return {kind, id: toID(String(declared[kind]))};
 }
 
+export function boostingOf(move: Move): BoostTable | null {
+  const declared = move as unknown as Declared;
+  if (declared['boosts'] === undefined) return null;
+  for (const field of EFFECT_FIELDS) {
+    if (field === 'boosts' || declared[field] === undefined) continue;
+    refuse(`the move "${move.name}" also sets "${field}", which this does not model`);
+  }
+  return declared['boosts'] as BoostTable;
+}
+
 function onto(move: Move, at: Target, setting: Setting): Target {
   const wanted = setting.kind === 'sideCondition' ? 'side' : 'field';
   if (at.kind !== wanted) refuse(`the move "${move.name}" sets a ${setting.kind} but aims at "${move.target}", which this does not reconcile`);
   return at;
 }
 
+function addressFor(setting: Setting, at: Target): Where {
+  if (setting.kind !== 'sideCondition') return {site: setting.kind};
+  if (at.kind !== 'side') throw new Error(`a side condition needs a side to sit on, not "${at.kind}"`);
+  return {site: 'side', side: at.side};
+}
+
 export function sets(battle: Battle, at: Target, move: Move, setting: Setting): Battle | null {
-  const gen = battle.build.gen;
-  const opened = fresh(gen, setting.id);
-  const where = onto(move, at, setting);
+  const opened = fresh(battle.build.gen, setting.id);
+  const where = addressFor(setting, onto(move, at, setting));
   participation(CONDITIONS, setting.kind, setting.id, 'residual');
-  if (where.kind === 'side') {
-    if (LAYERED.includes(setting.id)) refuse(`the move "${move.name}" stacks in layers, which this does not model`);
-    const vitals = sideVitals(battle, where.side);
-    if (hasCondition(vitals.conditions, setting.id)) return null;
-    return {...battle, ...withSideVitals(battle, where.side, withConditions(vitals, withCondition(vitals.conditions, opened)))};
+  if (where.site === 'side' && LAYERED.includes(setting.id)) {
+    refuse(`the move "${move.name}" stacks in layers, which this does not model`);
   }
-  const field = battle.vitals.field;
-  if (setting.kind === 'weather') {
-    if (field.weather?.id === setting.id) return null;
-    return {...battle, ...withField(battle, withWeather(field, opened))};
+  if (holdsAt(battle, where, setting.id)) {
+    if (where.site !== 'pseudoWeather' || !TOGGLED.includes(setting.id)) return null;
+    return clearAt(battle, where, setting.id, `the move "${move.name}"`);
   }
-  if (setting.kind === 'terrain') {
-    if (field.terrain?.id === setting.id) return null;
-    return {...battle, ...withField(battle, withTerrain(field, opened))};
-  }
-  if (hasCondition(field.pseudoWeather, setting.id)) {
-    if (!TOGGLED.includes(setting.id)) return null;
-    return {...battle, ...withField(battle, withPseudoWeather(field, withoutCondition(field.pseudoWeather, setting.id)))};
-  }
-  return {...battle, ...withField(battle, withPseudoWeather(field, withCondition(field.pseudoWeather, opened)))};
+  return writeAt(battle, where, opened, `the move "${move.name}"`);
 }

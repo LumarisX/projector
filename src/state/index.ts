@@ -83,3 +83,5 @@ export {
   type PokemonVitals,
   type SideVitals,
 } from './vitals';
+
+export {borneAt, clearAt, holdsAt, readAt, writeAt, type Where} from './where';

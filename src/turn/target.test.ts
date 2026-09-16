@@ -1,6 +1,5 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
 import {Dex as SimDex} from '@pkmn/sim';
+import {gen} from '../test/dex';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
 import {participant, targetKey} from '../state';
@@ -8,8 +7,6 @@ import {turnDifference} from '../test/comparison';
 import {AIMS, UNAIMED, targeting} from './target';
 import {ppCost} from './execute';
 import {declaredMove} from './variant';
-
-const gen = new Generations(Dex).get(9);
 
 const sim = SimDex.forGen(9);
 

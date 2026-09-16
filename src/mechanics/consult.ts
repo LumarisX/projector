@@ -47,6 +47,7 @@ export const CONSULTED: {readonly [K in Hook]: readonly Consultation[]} = {
   hit: AT_TARGET,
   damagingHit: AT_TARGET,
   status: [{role: 'attacker', sites: BORNE}, ...AT_TARGET],
+  boost: AT_TARGET,
   self: [
     {role: 'self', sites: BORNE},
     {role: 'field', sites: FIELD},

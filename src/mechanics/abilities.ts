@@ -1,6 +1,7 @@
 import type {ID, Move} from '@pkmn/data';
 import {modify} from './arithmetic';
 import {
+  HOOKS,
   INERT,
   chained,
   fixed,
@@ -13,7 +14,7 @@ import {
   type Table,
 } from './hooks';
 import {hasCondition} from '../state';
-import {attacking, defending, selfBuild, selfVitals, terrain, weather, type Engagement} from './scope';
+import {acrossSides, attacking, defending, selfBuild, selfDirected, selfVitals, terrain, weather, type Engagement} from './scope';
 import {BURN, HAIL, PARALYSIS, POISON, SANDSTORM, SLEEP, TOXIC} from './status';
 
 const SUN: readonly ID[] = ['sunnyday', 'desolateland'] as ID[];
@@ -64,33 +65,18 @@ function pinch(type: string) {
   };
 }
 
-const NEUTRAL = [
-  'noability',
-  'clearbody',
-  'naturalcure',
-  'infiltrator',
-  'serenegrace',
-  'levitate',
-  'moxie',
-  'competitive',
-  'defiant',
-  'regenerator',
-  'synchronize',
-  'waterabsorb',
-  'voltabsorb',
-  'flashfire',
-  'protean',
-  'libero',
-  'scrappy',
-  'oblivious',
-  'owntempo',
-  'innerfocus',
-  'sandstream',
-  'magnetpull',
-  'intimidate',
-  'unseenfist',
-  'earlybird',
-];
+const NEUTRAL = ['noability', 'naturalcure', 'levitate', 'moxie', 'regenerator', 'sandstream', 'magnetpull', 'intimidate', 'unseenfist', 'earlybird'];
+
+const INTIMIDATED = ['scrappy', 'oblivious', 'owntempo', 'innerfocus'];
+
+const intimidated: {[id: string]: Participation} = {};
+for (const id of INTIMIDATED) intimidated[id] = {unreviewed: ['boost']};
+
+const UNSHAKEABLE: Participation = {blocksBoost: (view, _move, _stat, stages) => stages < 0 && !selfDirected(view)};
+
+function RETALIATES(stat: 'atk' | 'spa'): Participation {
+  return {answersBoost: (view, _move, _boosted, stages) => (stages < 0 && acrossSides(view) ? {[stat]: 2} : null)};
+}
 
 const neutral: {[id: string]: typeof INERT} = {};
 for (const id of NEUTRAL) neutral[id] = INERT;
@@ -99,6 +85,18 @@ const BLOCKS_WEATHER = (source: ID): Participation => ({blocksResidual: (_view, 
 
 export const ABILITIES: Table = {
   ...neutral,
+  ...intimidated,
+  clearbody: UNSHAKEABLE,
+  defiant: RETALIATES('atk'),
+  competitive: RETALIATES('spa'),
+  protean: {unreviewed: [...HOOKS]},
+  libero: {unreviewed: [...HOOKS]},
+  waterabsorb: {unreviewed: [...HOOKS]},
+  voltabsorb: {unreviewed: [...HOOKS]},
+  flashfire: {unreviewed: [...HOOKS]},
+  infiltrator: {unreviewed: ['damage', 'status']},
+  serenegrace: {unreviewed: ['status']},
+  synchronize: {unreviewed: ['status']},
   healer: {unreviewed: ['residual']},
   chlorophyll: {speed: inWeather(SUN)},
   swiftswim: {speed: inWeather(RAIN)},

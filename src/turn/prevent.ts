@@ -4,19 +4,8 @@ import type {ConditionFields, Interference, Participation, Site} from '../mechan
 import type {Distribution} from '../probability';
 import {branch, certain, evenly, flatMap, map} from '../probability';
 import {refuse} from '../refuse';
-import type {Battle, ConditionState, Participant} from '../state';
-import {
-  buildAt,
-  condition,
-  getCondition,
-  vitalsAt,
-  vitalsKey,
-  withCondition,
-  withStatus,
-  withVitalsAt,
-  withVolatiles,
-  withoutCondition,
-} from '../state';
+import type {Battle, Participant, Where} from '../state';
+import {borneAt, buildAt, clearAt, condition, readAt, vitalsAt, vitalsKey, writeAt} from '../state';
 import {damageKey} from './damage';
 import {endured, struck} from './endure';
 import {boosted} from './speed';
@@ -64,27 +53,25 @@ export function interferers(battle: Battle, place: Participant): readonly Interf
   return ordered;
 }
 
-function carried(battle: Battle, place: Participant, interferer: Interferer): ConditionState | null {
-  const vitals = vitalsAt(battle, place);
-  if (interferer.site === 'status') return vitals.status !== null && vitals.status.id === interferer.id ? vitals.status : null;
-  if (interferer.site === 'volatile') return getCondition(vitals.volatiles, interferer.id) ?? null;
-  throw new Error(`the ${interferer.site} "${interferer.id}" carries no state the before-move step can write`);
+const BEFORE_MOVE = 'the before-move step';
+
+function addressOf(interferer: Interferer, place: Participant): Where {
+  const site = interferer.site;
+  if (site === 'status' || site === 'volatile' || site === 'ability' || site === 'item') return borneAt(site, place);
+  throw new Error(`the ${site} "${interferer.id}" carries no state ${BEFORE_MOVE} can write`);
 }
 
 function rewritten(battle: Battle, place: Participant, interferer: Interferer, fields: ConditionFields): Battle {
-  const current = carried(battle, place, interferer);
+  const where = addressOf(interferer, place);
+  const current = readAt(battle, where, interferer.id);
   if (current === null) return battle;
-  const written = condition(interferer.id, {...current.state, ...fields});
-  const vitals = vitalsAt(battle, place);
-  const next = interferer.site === 'status' ? withStatus(vitals, written) : withVolatiles(vitals, withCondition(vitals.volatiles, written));
-  return {...battle, ...withVitalsAt(battle, place, next)};
+  return writeAt(battle, where, condition(interferer.id, {...current.state, ...fields}), BEFORE_MOVE);
 }
 
 function cleared(battle: Battle, place: Participant, interferer: Interferer): Battle {
-  if (carried(battle, place, interferer) === null) return battle;
-  const vitals = vitalsAt(battle, place);
-  const next = interferer.site === 'status' ? withStatus(vitals, null) : withVolatiles(vitals, withoutCondition(vitals.volatiles, interferer.id));
-  return {...battle, ...withVitalsAt(battle, place, next)};
+  const where = addressOf(interferer, place);
+  if (readAt(battle, where, interferer.id) === null) return battle;
+  return clearAt(battle, where, interferer.id, BEFORE_MOVE);
 }
 
 export function confusionDamages(battle: Battle, place: Participant, power: number): Distribution<number> {

@@ -12,5 +12,6 @@
       "moduleResolution": "node"
     }
   },
+  "exclude": ["build"],
   "include": ["src", "scripts", "jest.config.ts"]
 }

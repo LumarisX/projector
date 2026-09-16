@@ -22,7 +22,6 @@ const ZERO: Rational = {numerator: 0n, denominator: 1n};
 const BAR_WIDTH = 50;
 
 const cap = maxhp(buildAt(battle, defender));
-// const width = Math.max(1, Math.ceil(cap / BINS));
 const width = 1;
 const digits = String(cap).length;
 

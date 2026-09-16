@@ -24,6 +24,9 @@ export {
   type AccuracyEffect,
   type AccuracyHook,
   type Adjustment,
+  type AnswersBoostHook,
+  type BlocksBoostHook,
+  type BoostTable,
   type Backlash,
   type BacklashHook,
   type BasePowerHook,
@@ -87,6 +90,7 @@ export {
 } from './status';
 
 export {
+  acrossSides,
   attacking,
   defending,
   engagement,
@@ -98,6 +102,7 @@ export {
   pseudoWeather,
   scope,
   selfBuild,
+  selfDirected,
   selfVitals,
   terrain,
   weather,

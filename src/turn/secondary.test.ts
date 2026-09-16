@@ -1,6 +1,5 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
 import {Dex as SimDex} from '@pkmn/sim';
+import {gen} from '../test/dex';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
 import {SAMPLED_STATUS} from '../mechanics';
@@ -10,8 +9,6 @@ import {ATTACKER, DEFENDER, turnDifference} from '../test/comparison';
 import {executeMove} from './execute';
 import {secondaryOf} from './secondary';
 import {declaredMove} from './variant';
-
-const gen = new Generations(Dex).get(9);
 
 function spec(attacker: PokemonSpec, move: string, defender: PokemonSpec): BattleSpec {
   return {
@@ -92,8 +89,14 @@ describe('the secondary step refuses the shapes it does not model', () => {
     expect(used({species: 'Registeel', ability: 'Clear Body'}, 'Iron Head')).toThrow(/sets "volatileStatus"/);
   });
 
-  it('refuses one that changes stats', () => {
-    expect(used(BLISSEY, 'Shadow Ball')).toThrow(/sets "boosts"/);
+  it('reads one that changes stats rather than refusing it', () => {
+    const battle = resolve(spec(BLISSEY, 'Shadow Ball', CHARIZARD));
+    expect(secondaryOf(declaredMove(battle, ATTACKER))).toEqual({chance: 20, statuses: [], boosts: {spd: -1}, selfBoosts: null});
+  });
+
+  it('reads one that raises the user rather than refusing it', () => {
+    const battle = resolve(spec({species: 'Metagross', ability: 'Clear Body'}, 'Meteor Mash', CHARIZARD));
+    expect(secondaryOf(declaredMove(battle, ATTACKER))).toEqual({chance: 20, statuses: [], boosts: null, selfBoosts: {atk: 1}});
   });
 
   it('refuses one that works out its own effect', () => {

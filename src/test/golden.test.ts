@@ -1,13 +1,11 @@
-import {Generations, toID} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
+import {toID} from '@pkmn/data';
 import {resolve} from '../spec';
 import type {BattleSpec} from '../spec';
 import {ONE, add, equals, support, type Rational} from '../probability';
 import {getCondition, participant, sideVitals, vitalsAt} from '../state';
 import {projectTurn} from '../turn';
 import {turnDifference} from './comparison';
-
-const gen = new Generations(Dex).get(9);
+import {gen} from './dex';
 
 const ATTACKER = participant(0, 0);
 

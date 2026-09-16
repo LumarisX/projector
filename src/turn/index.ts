@@ -1,10 +1,12 @@
 export {accuracyStage, consultedForAccuracy, lands, moveAccuracy} from './accuracy';
 
+export {shifted, type Shift, type Shifting} from './boosts';
+
 export {blocksCrit, critKey, critMultiplier, critRatio, critical} from './crit';
 
 export {VARIABLE_POWER, basePowerOf, damageAt, damageKey, damageRoll, damagesAt, effectiveness, typeModOf, type Hit} from './damage';
 
-export {EFFECT_FIELDS, LAYERED, SETTINGS, TOGGLED, sets, settingOf, type Setting} from './conditions';
+export {EFFECT_FIELDS, LAYERED, SETTINGS, TOGGLED, boostingOf, sets, settingOf, type Setting} from './conditions';
 
 export {NO_EFFECT, executeMove, executionKey, ppCost, type Execution} from './execute';
 
@@ -16,7 +18,7 @@ export {punished, punishers} from './punish';
 
 export {awaitingReplacement, gathered, residualOrder, residuals, type Residual} from './residual';
 
-export {backlashed, drained, hurt, selfEffects, type SelfEffects} from './self';
+export {backlashed, drained, hurt, selfDropped, selfEffects, selfRaised, type SelfEffects} from './self';
 
 export {declaredHits, rolledHits} from './hits';
 

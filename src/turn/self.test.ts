@@ -1,13 +1,10 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
+import {gen} from '../test/dex';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
 import {vitalsAt} from '../state';
 import {ATTACKER, attackerHps, projected, simulated} from '../test/comparison';
 import {executeMove} from './execute';
 import {selfEffects} from './self';
-
-const gen = new Generations(Dex).get(9);
 
 const BLISSEY: PokemonSpec = {species: 'Blissey', ability: 'Natural Cure'};
 
@@ -118,8 +115,8 @@ describe('the user of a move is refused whatever this cannot answer for', () => 
     expect(executing({species: 'Scizor', ability: 'Technician'}, 'U-turn')).toThrow(/switches its user out/);
   });
 
-  it('refuses a move that drops its own stats', () => {
-    expect(executing({species: 'Hitmonlee', ability: 'Limber'}, 'Close Combat')).toThrow(/applies an effect to its user/);
+  it('refuses a move that leaves a volatile on its own user', () => {
+    expect(executing({species: 'Blissey', ability: 'Natural Cure'}, 'Hyper Beam')).toThrow(/applies "volatileStatus" to its user/);
   });
 
   it('refuses Struggle, whose recoil comes off its own maximum hp', () => {

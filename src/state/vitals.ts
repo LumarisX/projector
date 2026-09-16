@@ -50,40 +50,48 @@ export function pp(vitals: PokemonVitals, slot: number): number {
 }
 
 export function withBoosts(vitals: PokemonVitals, boosts: Partial<BoostsTable>): PokemonVitals {
-  return {...vitals, boosts: {...vitals.boosts, ...boosts}};
+  let moved = false;
+  for (const [stat, stage] of Object.entries(boosts)) {
+    if (vitals.boosts[stat as keyof BoostsTable] !== stage) moved = true;
+  }
+  return moved ? {...vitals, boosts: {...vitals.boosts, ...boosts}} : vitals;
 }
 
 export function withHp(vitals: PokemonVitals, hp: number): PokemonVitals {
-  return hp === vitals.hp ? vitals : {...vitals, hp};
+  if (hp === vitals.hp) return vitals;
+  if (hp > 0) return {...vitals, hp};
+  return {...vitals, hp, volatiles: NO_CONDITIONS, boosts: NO_BOOSTS};
 }
 
 export function withStatus(vitals: PokemonVitals, status: ConditionState | null): PokemonVitals {
-  return {...vitals, status};
+  return status === vitals.status ? vitals : {...vitals, status};
 }
 
 export function withVolatiles(vitals: PokemonVitals, volatiles: ConditionSet): PokemonVitals {
-  return {...vitals, volatiles};
+  return volatiles === vitals.volatiles ? vitals : {...vitals, volatiles};
 }
 
 export function withConditions(side: SideVitals, conditions: ConditionSet): SideVitals {
-  return {...side, conditions};
+  return conditions === side.conditions ? side : {...side, conditions};
 }
 
 export function withWeather(field: FieldVitals, weather: ConditionState | null): FieldVitals {
-  return {...field, weather};
+  return weather === field.weather ? field : {...field, weather};
 }
 
 export function withTerrain(field: FieldVitals, terrain: ConditionState | null): FieldVitals {
-  return {...field, terrain};
+  return terrain === field.terrain ? field : {...field, terrain};
 }
 
 export function withPseudoWeather(field: FieldVitals, pseudoWeather: ConditionSet): FieldVitals {
-  return {...field, pseudoWeather};
+  return pseudoWeather === field.pseudoWeather ? field : {...field, pseudoWeather};
 }
 
 export function withPp(vitals: PokemonVitals, slot: number, remaining: number): PokemonVitals {
+  const current = vitals.pp[slot];
+  if (current === undefined) throw new Error(`no pp tracked for move slot ${slot}`);
+  if (current === remaining) return vitals;
   const next = [...vitals.pp];
-  if (next[slot] === undefined) throw new Error(`no pp tracked for move slot ${slot}`);
   next[slot] = remaining;
   return {...vitals, pp: next};
 }

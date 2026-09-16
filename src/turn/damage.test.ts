@@ -1,14 +1,11 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
 import {Dex as SimDex} from '@pkmn/sim';
+import {gen} from '../test/dex';
 import {resolve} from '../spec';
 import type {BattleSpec, FieldSpec, PokemonSpec, SideSpec} from '../spec';
 import {participant, vitalsAt} from '../state';
 import {oracleScenario, runTurn} from '../test/oracle';
 import {VARIABLE_POWER, damageAt, typeModOf} from './damage';
 import {declaredMove} from './variant';
-
-const gen = new Generations(Dex).get(9);
 
 const ATTACKER = participant(0, 0);
 

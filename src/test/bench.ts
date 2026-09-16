@@ -1,12 +1,9 @@
-import {Generations, type Dex as DexInterface} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
+import {gen} from './dex';
 import type {BattleSpec, PokemonSpec} from '../spec';
 import {resolve} from '../spec';
 import type {Battle} from '../state';
 import {participant, vitalsAt, vitalsKey, withHp, withVitalsAt} from '../state';
 import {executeMove} from '../turn';
-
-const gen = new Generations(Dex as unknown as DexInterface).get(9);
 
 const ATTACKER = participant(0, 0);
 
@@ -97,7 +94,7 @@ function keys(): void {
     const derived: Battle[] = [];
     for (let i = 0; i < 64; i++) {
       const vitals = withHp(vitalsAt(battle, DEFENDER), cap - (i % cap));
-      derived.push({...battle, ...withVitalsAt(battle, DEFENDER, vitals)});
+      derived.push(withVitalsAt(battle, DEFENDER, vitals));
     }
     const run = (): void => {
       for (let i = 0; i < KEY_RUNS; i++) vitalsKey(derived[i % derived.length]!.vitals);

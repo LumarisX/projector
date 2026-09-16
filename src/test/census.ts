@@ -78,8 +78,12 @@ export const SIGNATURES: {readonly [K in Hook]: readonly Signature[]} = {
         'onAnyModifyBoost',
       ],
     },
+    {names: ['onPrepareHit', 'onModifyMove', 'onSourceModifyMove'], reads: /setType|addType|infiltrates|move\.type\s*=/},
   ],
-  hit: [{names: ['onDamage', 'onAnyDamage', 'onSourceDamage']}],
+  hit: [
+    {names: ['onDamage', 'onAnyDamage', 'onSourceDamage']},
+    {names: ['onTryHit', 'onSourceTryHit', 'onAnyTryHit', 'onTryPrimaryHit', 'onSourceTryPrimaryHit', 'onHit', 'onSourceHit']},
+  ],
   status: [
     {
       names: [
@@ -94,8 +98,28 @@ export const SIGNATURES: {readonly [K in Hook]: readonly Signature[]} = {
       ],
       reads: /status|'brn'|'par'|'psn'|'tox'|'slp'|'frz'/,
     },
+    {names: ['onAfterSetStatus', 'onAnyAfterSetStatus', 'onSourceAfterSetStatus']},
+    {names: ['onModifyMove', 'onAnyModifyMove', 'onSourceModifyMove'], reads: /secondar/},
   ],
   damagingHit: [{names: ['onDamagingHit', 'onSourceDamagingHit', 'onAnyDamagingHit']}],
+  boost: [
+    {
+      names: [
+        'onTryBoost',
+        'onAllyTryBoost',
+        'onFoeTryBoost',
+        'onSourceTryBoost',
+        'onAnyTryBoost',
+        'onChangeBoost',
+        'onAnyChangeBoost',
+        'onAfterBoost',
+        'onAnyAfterBoost',
+        'onFoeAfterBoost',
+        'onAfterEachBoost',
+        'onAnyAfterEachBoost',
+      ],
+    },
+  ],
   residual: [
     {names: ['onResidual', 'onFieldResidual', 'onSideResidual', 'onAnyResidual']},
     {names: ['onDamage', 'onAnyDamage', 'onSourceDamage', 'onTryHeal', 'onSourceTryHeal', 'onAnyTryHeal']},
@@ -215,4 +239,21 @@ export function unsupportedAbilities(): readonly Gap[] {
     gaps.push({id: ability.id, name: ability.name, hooks: hooksClaimedBy(ability as unknown as object)});
   }
   return gaps.sort((a, b) => b.hooks.length - a.hooks.length || a.id.localeCompare(b.id));
+}
+
+export type Reservation = {
+  readonly kind: string;
+  readonly id: string;
+  readonly hooks: readonly Hook[];
+};
+
+export function unreviewedEntries(): readonly Reservation[] {
+  const held: Reservation[] = [];
+  for (const {kind, table} of TABLES) {
+    for (const id of Object.keys(table)) {
+      const hooks = table[id]?.unreviewed ?? [];
+      if (hooks.length > 0) held.push({kind, id, hooks});
+    }
+  }
+  return held.sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
 }

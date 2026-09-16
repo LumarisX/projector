@@ -1,6 +1,7 @@
 import {ABILITIES} from '../src/mechanics/abilities';
 import {HOOKS} from '../src/mechanics/hooks';
-import {unsupportedAbilities} from '../src/test/census';
+import {unreviewedEntries, unsupportedAbilities} from '../src/test/census';
+import {coverageGaps} from '../src/test/scenarios';
 
 const gaps = unsupportedAbilities();
 const participating = gaps.filter(gap => gap.hooks.length > 0);
@@ -35,4 +36,19 @@ if (process.argv.includes('--all')) {
 } else {
   console.log(`run with --all to list the ${quiet.length} with no modeled handler`);
 }
+console.log('');
+
+const held = unreviewedEntries();
+
+const label = (entry: (typeof held)[number]): string => `${entry.kind} ${entry.id}`;
+const widest = held.reduce((width, entry) => Math.max(width, label(entry).length), 0) + 2;
+
+console.log(`supported, but refusing the hooks it has not been reviewed for (${held.length})`);
+for (const entry of held) console.log(`  ${label(entry).padEnd(widest)}${entry.hooks.join(', ')}`);
+console.log('');
+
+const unsettled = coverageGaps();
+
+console.log(`supported, but with no differential scenario that settles it (${unsettled.length})`);
+for (const gap of unsettled) console.log(`  ${`${gap.kind} ${gap.id}`.padEnd(widest)}${gap.standing} — ${gap.why}`);
 console.log('');

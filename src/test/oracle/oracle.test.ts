@@ -1,12 +1,9 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
 import {oracleScenario} from './adapt';
 import {buildBattle, type OracleScenario} from './scenario';
 import {ONE, enumerateTurn, equals, runTurn, totalProbability, type TurnRun} from './run';
 import {snapshotKey} from './snapshot';
+import {gen} from '../dex';
 import {resolve} from '../../spec';
-
-const gen = new Generations(Dex).get(9);
 
 const oneAttack: OracleScenario = oracleScenario(
   resolve({

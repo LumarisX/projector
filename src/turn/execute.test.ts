@@ -1,13 +1,10 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
+import {gen} from '../test/dex';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
 import {marginal, support, toNumber} from '../probability';
 import {vitalsAt} from '../state';
 import {ATTACKER, DEFENDER, projected, simulated} from '../test/comparison';
 import {executeMove} from './execute';
-
-const gen = new Generations(Dex).get(9);
 
 function spec(attacker: PokemonSpec, move: string, defender: PokemonSpec): BattleSpec {
   return {

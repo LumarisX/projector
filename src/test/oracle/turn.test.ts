@@ -1,13 +1,10 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
 import {oracleScenario} from './adapt';
 import type {ShuffleSubject} from './rng';
 import type {OracleScenario} from './scenario';
 import {enumerateTurn, runTurn, type TurnRun} from './run';
+import {gen} from '../dex';
 import {resolve} from '../../spec';
 import type {PokemonSpec} from '../../spec';
-
-const gen = new Generations(Dex).get(9);
 
 function scenario(p1: PokemonSpec, p1move: string, p2: PokemonSpec, p2move: string): OracleScenario {
   return oracleScenario(resolve({gen, p1: {team: p1, action: p1move}, p2: {team: p2, action: p2move}}));

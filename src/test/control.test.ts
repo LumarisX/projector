@@ -1,14 +1,11 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
 import {CONTROL_MOD, CONTROL_SPECIES, controlGen} from './control';
 import {attackerHps, snapshotOf, turnDifference} from './comparison';
+import {gen as stock} from './dex';
 import {buildBattle, oracleScenario, runTurn, snapshotBattle} from './oracle';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
 
 const gen = controlGen;
-
-const stock = new Generations(Dex).get(9);
 
 function dummy(spec: Partial<PokemonSpec> = {}): PokemonSpec {
   return {species: CONTROL_SPECIES, ...spec};

@@ -1,5 +1,4 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
+import {gen} from '../test/dex';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
 import {support} from '../probability';
@@ -7,8 +6,6 @@ import {participant, vitalsAt} from '../state';
 import {turnDifference} from '../test/comparison';
 import {NO_EFFECT, executeMove} from './execute';
 import {projectTurn} from './turn';
-
-const gen = new Generations(Dex).get(9);
 
 const P1 = participant(0, 0);
 
@@ -157,7 +154,7 @@ describe('the order the turn resolves in is itself a branch', () => {
 
   it('leaves a fainted side no turn to take', () => {
     const outsped = spec(
-      {species: 'Dragapult', ability: 'Infiltrator'},
+      {species: 'Dragapult', ability: 'Clear Body'},
       'Dragon Darts',
       {species: 'Magikarp', ability: 'Swift Swim', level: 5, evs: {}},
       'Tackle'

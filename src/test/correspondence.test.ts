@@ -1,12 +1,9 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
 import type {BattleSnapshot} from './oracle';
 import {buildBattle, oracleScenario, snapshotBattle} from './oracle';
 import {snapshotOf} from './comparison';
+import {gen} from './dex';
 import {resolve} from '../spec';
 import type {BattleSpec} from '../spec';
-
-const gen = new Generations(Dex).get(9);
 
 function setUpBoth(spec: BattleSpec): {projected: BattleSnapshot; sim: BattleSnapshot} {
   const battle = resolve(spec);

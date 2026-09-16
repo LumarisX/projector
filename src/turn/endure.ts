@@ -30,5 +30,5 @@ export function struck(battle: Battle, target: Participant, endurance: Endurance
   const before = vitalsAt(battle, target);
   const after = withHp(before, Math.max(0, before.hp - endurance.damage));
   const consumed = endurance.consumesItem && after.item !== null ? {...after, item: null, lastItem: after.item} : after;
-  return {...battle, ...withVitalsAt(battle, target, consumed)};
+  return withVitalsAt(battle, target, consumed);
 }

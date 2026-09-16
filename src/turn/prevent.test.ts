@@ -1,18 +1,15 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
 import {Dex as SimDex} from '@pkmn/sim';
+import {gen} from '../test/dex';
 import {ABILITIES, CONDITIONS, ITEMS, declaredHooks} from '../mechanics';
 import type {Table} from '../mechanics';
 import {add, support, toNumber, type Rational} from '../probability';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
 import {participant, vitalsAt} from '../state';
-import type {Battle, Participant} from '../state';
+import type {BattleState, Participant} from '../state';
 import {turnDifference} from '../test/comparison';
 import {executeMove} from './execute';
 import {projectTurn} from './turn';
-
-const gen = new Generations(Dex).get(9);
 
 const sim = SimDex.forGen(9);
 
@@ -31,7 +28,7 @@ function spec(user: PokemonSpec, move = 'Ice Beam', field?: BattleSpec['field'])
   return field === undefined ? built : {...built, field};
 }
 
-function shareOf(battle: BattleSpec, holds: (state: Battle, place: Participant) => boolean): number {
+function shareOf(battle: BattleSpec, holds: (state: BattleState, place: Participant) => boolean): number {
   let total: Rational = {numerator: 0n, denominator: 1n};
   for (const entry of support(projectTurn(resolve(battle)))) {
     if (holds(entry.value, P1)) total = add(total, entry.probability);
@@ -39,7 +36,7 @@ function shareOf(battle: BattleSpec, holds: (state: Battle, place: Participant) 
   return toNumber(total);
 }
 
-function unspentPP(state: Battle, place: Participant): boolean {
+function unspentPP(state: BattleState, place: Participant): boolean {
   return vitalsAt(state, place).pp[0] === 16;
 }
 
@@ -170,7 +167,7 @@ describe('the list of things that can stop a move is derived from the dex, not r
   });
 
   it('finds the handlers it is scanning for, so a silent miss is not mistaken for a clean sweep', () => {
-    expect((sim.conditions.getByID('par') as unknown as {onBeforeMove?: unknown}).onBeforeMove).toBeDefined();
-    expect((sim.conditions.getByID('reflect') as unknown as {onBeforeMove?: unknown}).onBeforeMove).toBeUndefined();
+    expect((sim.conditions.getByID(sim.toID('par')) as unknown as {onBeforeMove?: unknown}).onBeforeMove).toBeDefined();
+    expect((sim.conditions.getByID(sim.toID('reflect')) as unknown as {onBeforeMove?: unknown}).onBeforeMove).toBeUndefined();
   });
 });

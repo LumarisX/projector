@@ -1,5 +1,4 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
+import {gen} from './dex';
 import {resolve} from '../spec';
 import type {BattleSnapshot, FieldSnapshot, MoveSlotSnapshot, OracleScenario, PokemonSnapshot, SideSnapshot} from './oracle';
 import {oracleScenario, runTurn} from './oracle';
@@ -91,8 +90,6 @@ function unreached(modelled: object, ...origins: {readonly [key: string]: string
   const named = targets(...origins);
   return Object.keys(modelled).filter(name => !named.has(name));
 }
-
-const gen = new Generations(Dex).get(9);
 
 const scenario: OracleScenario = oracleScenario(
   resolve({

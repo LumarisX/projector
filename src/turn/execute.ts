@@ -1,10 +1,10 @@
-import type {Move} from '@pkmn/data';
-import {consultedIn, engagement} from '../mechanics';
-import type {Engagement, Participation} from '../mechanics';
+import type {ID, Move} from '@pkmn/data';
+import {ABILITIES, FREEZE, consultedIn, declaredHooks, engagement} from '../mechanics';
+import type {BoostTable, Engagement, Participation} from '../mechanics';
 import type {Distribution} from '../probability';
 import {certain, flatMap, label, map} from '../probability';
 import type {Battle, Participant} from '../state';
-import {actionAt, fainted, pp, vitalsAt, vitalsKey, withPp, withVitalsAt} from '../state';
+import {actionAt, fainted, hasCondition, pp, vitalsAt, vitalsKey, withPp, withVitalsAt} from '../state';
 import {enduring, interceptors, struck} from './endure';
 import {critical} from './crit';
 import {damagesAt, typeModOf} from './damage';
@@ -12,12 +12,13 @@ import {declaredHits} from './hits';
 import {lands} from './accuracy';
 import {refuse} from '../refuse';
 import {punished} from './punish';
-import {backlashed, drained, selfEffects, type SelfEffects} from './self';
+import {backlashed, drained, selfDropped, selfEffects, selfRaised, type SelfEffects} from './self';
 import {declaredMove, resolvedMoves} from './variant';
 import {attacked, targeting} from './target';
-import {sets, settingOf} from './conditions';
+import {boostingOf, carriedToTarget, declares, sets, settingOf} from './conditions';
 import {attempted} from './prevent';
 import {secondaries} from './secondary';
+import {shifted} from './boosts';
 
 export type Execution = {
   readonly battle: Battle;
@@ -69,7 +70,8 @@ function deliver(
             const dealt = dealtTo(execution.battle, struck.battle, target);
             const healed = drained(struck.battle, place, effects, dealt);
             const answered = punished(healed, place, target, effects.move, dealt);
-            return map(secondaries(answered, place, target, move), executionKey, after => ({...struck, battle: after}));
+            const dropped = selfDropped(answered, place, effects);
+            return map(secondaries(dropped, place, target, move), executionKey, after => ({...struck, battle: after}));
           })
     );
   }
@@ -78,19 +80,51 @@ function deliver(
 
 export const NO_EFFECT: readonly string[] = ['celebrate', 'holdhands', 'splash'];
 
+const PROTECT = 'protect' as ID;
+
+function disablesItself(move: Move): boolean {
+  return (move.flags as unknown as {readonly [flag: string]: number | undefined})['cantusetwice'] === 1;
+}
+
+function suppressesAbility(battle: Battle, target: Participant, move: Move): boolean {
+  if ((move as unknown as {readonly ignoreAbility?: boolean}).ignoreAbility !== true) return false;
+  const entry = ABILITIES[vitalsAt(battle, target).ability.id];
+  return entry === undefined || declaredHooks(entry).length > 0 || (entry.unreviewed?.length ?? 0) > 0;
+}
+
+function unmodelledEffect(battle: Battle, target: Participant, move: Move): string | null {
+  const carried = carriedToTarget(move);
+  if (carried !== null) return carried;
+  const vitals = vitalsAt(battle, target);
+  if (declares(move, 'thawsTarget') && vitals.status?.id === FREEZE) return 'thawsTarget';
+  return declares(move, 'breaksProtect') && hasCondition(vitals.volatiles, PROTECT) ? 'breaksProtect' : null;
+}
+
 function settled(battle: Battle, landed: boolean): Distribution<Execution> {
   return label(label(certain({battle, landed}, executionKey), 'hits', 0), 'crits', 0);
+}
+
+function boostMove(battle: Battle, place: Participant, move: Move, wanted: BoostTable): Distribution<Execution> {
+  const target = attacked(battle, place, move);
+  if (fainted(vitalsAt(battle, target))) return noTarget(battle);
+  return flatMap(lands(battle, place, move), executionKey, landed => {
+    if (!landed) return settled(battle, false);
+    const shift = shifted(battle, place, target, move, wanted);
+    return settled(shift.battle, shift.moved);
+  });
 }
 
 function statusMove(battle: Battle, place: Participant, move: Move): Distribution<Execution> {
   const at = targeting(battle, place, move).at;
   const setting = settingOf(move);
-  if (setting === null) {
-    if (!NO_EFFECT.includes(move.id)) refuse(`the move "${move.name}" changes the battle in ways this does not model`);
-    return settled(battle, true);
+  if (setting !== null) {
+    const after = sets(battle, at, move, setting);
+    return after === null ? settled(battle, false) : settled(after, true);
   }
-  const after = sets(battle, at, move, setting);
-  return after === null ? settled(battle, false) : settled(after, true);
+  const wanted = boostingOf(move);
+  if (wanted !== null) return boostMove(battle, place, move, wanted);
+  if (!NO_EFFECT.includes(move.id)) refuse(`the move "${move.name}" changes the battle in ways this does not model`);
+  return settled(battle, true);
 }
 
 function failed(battle: Battle, place: Participant, effects: SelfEffects): Distribution<Execution> {
@@ -124,23 +158,29 @@ function spend(battle: Battle, place: Participant): Battle {
     refuse(`the move "${move.name}" has no pp left, and a Pokemon out of pp Struggles, which this does not model`);
   }
   const left = Math.max(0, remaining - ppCost(battle, place));
-  return {...battle, ...withVitalsAt(battle, place, withPp(vitals, action.slot, left))};
+  return withVitalsAt(battle, place, withPp(vitals, action.slot, left));
 }
 
 function used(battle: Battle, place: Participant): Distribution<Execution> {
   return flatMap(resolvedMoves(battle, place), executionKey, move => {
+    if (disablesItself(move)) refuse(`the move "${move.name}" cannot be used twice in a row, and this models no disabled move slot`);
     if (move.category === 'Status') return statusMove(battle, place, move);
     if (settingOf(move) !== null)
       refuse(`the move "${move.name}" sets something on a side or the field as well as dealing damage, which this does not model`);
     const target = attacked(battle, place, move);
     if (fainted(vitalsAt(battle, target))) return noTarget(battle);
+    const carried = unmodelledEffect(battle, target, move);
+    if (carried !== null) refuse(`the move "${move.name}" also applies "${carried}" to its target, which this does not model`);
+    if (suppressesAbility(battle, target, move)) {
+      refuse(`the move "${move.name}" ignores the target's ability, which this does not model`);
+    }
     const effects = selfEffects(move);
     return flatMap(lands(battle, place, move), executionKey, landed =>
       landed
         ? flatMap(declaredHits(battle, place, move), executionKey, declared =>
             map(deliver(battle, place, target, move, declared, effects), executionKey, execution => ({
               ...execution,
-              battle: backlashed(execution.battle, place, effects, true, dealtTo(battle, execution.battle, target)),
+              battle: selfRaised(backlashed(execution.battle, place, effects, true, dealtTo(battle, execution.battle, target)), place, effects),
             }))
           )
         : failed(battle, place, effects)

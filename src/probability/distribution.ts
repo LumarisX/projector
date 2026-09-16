@@ -158,7 +158,12 @@ export function flatMap<A, B>(distribution: Distribution<A>, key: Key<B>, step: 
 }
 
 export function map<A, B>(distribution: Distribution<A>, key: Key<B>, step: (value: A) => B): Distribution<B> {
-  return flatMap(distribution, key, value => certain(step(value), key));
+  const drafts = new Map<string, Draft<B>>();
+  for (const outcome of distribution.outcomes.values()) {
+    const value = step(outcome.value);
+    accumulate(drafts, key(value), value, outcome.weight, outcome.labels);
+  }
+  return finish(drafts, distribution.total);
 }
 
 export function label<T>(distribution: Distribution<T>, axis: string, value: LabelValue): Distribution<T> {

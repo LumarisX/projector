@@ -58,32 +58,35 @@ export function vitalsAt(state: BattleState, place: Participant): PokemonVitals 
   return vitalsOf(state, slotAt(state, place));
 }
 
-export function withVitalsOf(state: BattleState, member: TeamSlot, vitals: PokemonVitals): BattleState {
+export function withVitalsOf<T extends BattleState>(state: T, member: TeamSlot, vitals: PokemonVitals): T {
   const side = sideVitals(state, member.side);
+  const current = side.pokemon[member.index];
+  if (current === undefined) throw new Error(`side ${member.side} has no vitals for team index ${member.index}`);
+  if (current === vitals) return state;
   const team = [...side.pokemon];
-  if (team[member.index] === undefined) throw new Error(`side ${member.side} has no vitals for team index ${member.index}`);
   team[member.index] = vitals;
   const sides: [SideVitals, SideVitals] = [state.vitals.sides[0], state.vitals.sides[1]];
   sides[member.side] = {...side, pokemon: team};
-  return {build: state.build, vitals: {...state.vitals, sides}};
+  return {...state, vitals: {...state.vitals, sides}};
 }
 
-export function withVitalsAt(state: BattleState, place: Participant, vitals: PokemonVitals): BattleState {
+export function withVitalsAt<T extends BattleState>(state: T, place: Participant, vitals: PokemonVitals): T {
   return withVitalsOf(state, slotAt(state, place), vitals);
 }
 
-export function withSideVitals(state: BattleState, side: SideIndex, vitals: SideVitals): BattleState {
+export function withSideVitals<T extends BattleState>(state: T, side: SideIndex, vitals: SideVitals): T {
+  if (state.vitals.sides[side] === vitals) return state;
   const sides: [SideVitals, SideVitals] = [state.vitals.sides[0], state.vitals.sides[1]];
   sides[side] = vitals;
-  return {build: state.build, vitals: {...state.vitals, sides}};
+  return {...state, vitals: {...state.vitals, sides}};
 }
 
-export function withField(state: BattleState, field: FieldVitals): BattleState {
-  return {build: state.build, vitals: {...state.vitals, field}};
+export function withField<T extends BattleState>(state: T, field: FieldVitals): T {
+  return field === state.vitals.field ? state : {...state, vitals: {...state.vitals, field}};
 }
 
-export function withTurn(state: BattleState, turn: number): BattleState {
-  return {build: state.build, vitals: {...state.vitals, turn}};
+export function withTurn<T extends BattleState>(state: T, turn: number): T {
+  return turn === state.vitals.turn ? state : {...state, vitals: {...state.vitals, turn}};
 }
 
 export type MoveSlot = {

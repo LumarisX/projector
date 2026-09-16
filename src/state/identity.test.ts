@@ -1,6 +1,5 @@
-import {Dex} from '@pkmn/dex';
-import {Generations} from '@pkmn/data';
-import type {Ability, Generation, ID, Item, TypeName} from '@pkmn/data';
+import type {Ability, ID, Item, TypeName} from '@pkmn/data';
+import {gen} from '../test/dex';
 import {moveAction} from './action';
 import type {Battle} from './battle';
 import type {BattleBuild, PokemonBuild} from './build';
@@ -10,8 +9,6 @@ import {battleKey, pokemonKey} from './identity';
 import {participant} from './ids';
 import type {BattleVitals, PokemonVitals} from './vitals';
 import {CLEAR_FIELD, NO_BOOSTS, withHp} from './vitals';
-
-const gen: Generation = new Generations(Dex).get(9);
 
 function need<T>(value: T | undefined, what: string): T {
   if (value === undefined) throw new Error(`gen 9 has no ${what}`);

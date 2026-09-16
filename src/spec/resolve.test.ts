@@ -1,11 +1,8 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
 import {resolve} from './resolve';
 import type {BattleSpec} from './types';
 import type {PokemonBuild, PokemonVitals} from '../state';
 import {NO_BOOSTS, NO_CONDITIONS} from '../state';
-
-const gen = new Generations(Dex).get(9);
+import {gen} from '../test/dex';
 
 const sparse: BattleSpec = {
   gen,

@@ -1,13 +1,10 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
+import {gen} from '../test/dex';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
 import {actionAt, buildAt, moveBuild, participant} from '../state';
 import {oracleScenario, runTurn} from '../test/oracle';
 import {lands, moveAccuracy} from './accuracy';
 import {declaredMove} from './variant';
-
-const gen = new Generations(Dex).get(9);
 
 const ATTACKER = participant(0, 0);
 const DEFENDER = participant(1, 0);

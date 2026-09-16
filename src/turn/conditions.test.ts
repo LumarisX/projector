@@ -1,7 +1,6 @@
-import {Generations} from '@pkmn/data';
 import type {ID} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
 import {Dex as SimDex} from '@pkmn/sim';
+import {gen} from '../test/dex';
 import {resolve} from '../spec';
 import type {BattleSpec, FieldSpec, PokemonSpec} from '../spec';
 import {ABILITIES, ITEMS} from '../mechanics';
@@ -12,8 +11,6 @@ import {LAYERED, SETTINGS, TOGGLED, sets, settingOf} from './conditions';
 import {executeMove} from './execute';
 import {projectTurn} from './turn';
 import {declaredMove} from './variant';
-
-const gen = new Generations(Dex).get(9);
 
 const sim = SimDex.forGen(9);
 
@@ -153,7 +150,9 @@ describe('the lists the setting step keeps are derived from the dex, not remembe
   ].map(name => sim.toID(String(name)));
 
   it('names every settable condition that counts its own layers', () => {
-    const scanned = settable.filter(id => /effectState\.layers\s*=/.test(String(sim.conditions.getByID(id).onSideStart ?? ''))).sort();
+    const scanned = settable
+      .filter(id => /effectState\.layers\s*=/.test(String((sim.conditions.getByID(id) as unknown as {onSideStart?: unknown}).onSideStart ?? '')))
+      .sort();
     expect(scanned).toEqual([...LAYERED].sort());
   });
 

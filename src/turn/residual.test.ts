@@ -1,13 +1,10 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
+import {gen} from '../test/dex';
 import {resolve} from '../spec';
 import type {BattleSpec, FieldSpec, PokemonSpec} from '../spec';
 import {support, toNumber} from '../probability';
 import {participant, vitalsAt} from '../state';
 import {turnDifference} from '../test/comparison';
 import {gathered, residualOrder, residuals} from './residual';
-
-const gen = new Generations(Dex).get(9);
 
 const P1 = participant(0, 0);
 

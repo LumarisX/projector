@@ -17,7 +17,7 @@ import {
   type Residue,
   type Table,
 } from './hooks';
-import {attacking, defending, grounded, hasAbility, ownConditions, selfBuild, selfVitals, type Scope} from './scope';
+import {attacking, defending, grounded, hasAbility, ownConditions, selfBuild, selfDirected, selfVitals, type Scope} from './scope';
 import {CONFUSION, FREEZE, HAIL, SANDSTORM, SLEEP, typeBlocks} from './status';
 
 const WEAKENED_BY_GRASS: readonly string[] = ['earthquake', 'bulldoze', 'magnitude'];
@@ -25,6 +25,8 @@ const WEAKENED_BY_GRASS: readonly string[] = ['earthquake', 'bulldoze', 'magnitu
 const REFLECT = 'reflect' as ID;
 
 const LIGHT_SCREEN = 'lightscreen' as ID;
+
+const HYDRO_STEAM = 'hydrosteam' as ID;
 
 function SCREEN(category: 'Physical' | 'Special'): Participation {
   return {foeModifyDamage: (_view, move, landing) => (move.category === category && !landing.crit && !move.infiltrates ? chained(0x800) : null)};
@@ -95,13 +97,14 @@ function stung(view: Scope): Residue {
   return damages(Math.max(1, Math.floor(maxhp(selfBuild(view)) / 16)) * stage, {stage});
 }
 
-const NEUTRAL = ['substitute', 'protect', 'trickroom', 'mist', 'stealthrock', 'spikes', 'toxicspikes', 'stickyweb'];
+const NEUTRAL = ['trickroom', 'stealthrock', 'spikes', 'toxicspikes', 'stickyweb'];
 
 const neutral: {[id: string]: Participation} = {};
 for (const id of NEUTRAL) neutral[id] = INERT;
 
 export const CONDITIONS: Table = {
   ...neutral,
+  mist: {blocksBoost: (view, move, _stat, stages) => stages < 0 && !selfDirected(view) && !move.infiltrates},
   brn: chip(16),
   psn: chip(8),
   tox: {residual: stung},
@@ -114,7 +117,8 @@ export const CONDITIONS: Table = {
   tailwind: {speed: () => chained(0x2000)},
   gravity: {accuracy: () => chained(0x1ab8), disables: (_view, move) => move.flags['gravity'] === 1},
   sunnyday: {
-    weatherModifyDamage: (_view, move) => (move.type === 'Fire' ? chained(0x1800) : move.type === 'Water' ? chained(0x800) : null),
+    weatherModifyDamage: (_view, move) =>
+      move.id === HYDRO_STEAM ? chained(0x1800) : move.type === 'Fire' ? chained(0x1800) : move.type === 'Water' ? chained(0x800) : null,
     blocksStatus: (_view, _move, status) => status === FREEZE,
     upkeep: () => null,
   },
@@ -143,7 +147,13 @@ export const CONDITIONS: Table = {
     basePower: (view, move) => (move.type === 'Electric' && grounded(attacking(view)) ? chained(0x14cd) : null),
     blocksStatus: (view, _move, status) => status === SLEEP && grounded(defending(view)),
   },
-  psychicterrain: {damageOrder: 6, basePower: (view, move) => (move.type === 'Psychic' && grounded(attacking(view)) ? chained(0x14cd) : null)},
+  substitute: {unreviewed: ['hit', 'boost']},
+  protect: {unreviewed: ['hit', 'boost']},
+  psychicterrain: {
+    unreviewed: ['hit'],
+    damageOrder: 6,
+    basePower: (view, move) => (move.type === 'Psychic' && grounded(attacking(view)) ? chained(0x14cd) : null),
+  },
   mistyterrain: {
     damageOrder: 6,
     basePower: (view, move) => (move.type === 'Dragon' && grounded(defending(view)) ? chained(0x800) : null),

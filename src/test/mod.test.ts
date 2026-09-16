@@ -1,19 +1,16 @@
-import {Generations} from '@pkmn/data';
 import type {Generation} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
 import {support} from '../probability';
 import {resolve} from '../spec';
 import type {BattleSpec} from '../spec';
 import {vitalsAt} from '../state';
 import {executeMove} from '../turn';
 import {ATTACKER, DEFENDER, turnDifference} from './comparison';
+import {gen as stock} from './dex';
 import {modded} from './mods';
 
 const POWER_MOD = 'projectorpower';
 
 const TACKLE_POWER = 140;
-
-const stock = new Generations(Dex).get(9);
 
 const powered = modded(POWER_MOD, {
   Moves: {tackle: {inherit: true, basePower: TACKLE_POWER}},

@@ -1,7 +1,7 @@
 import {resolve} from '../spec';
 import type {BattleSpec} from '../spec';
 import {add, equals, map, reduce, support, toNumber, type Rational} from '../probability';
-import {BOOST_IDS, participant, resolvedKey, vitalsAt} from '../state';
+import {BOOST_IDS, participant, vitalsAt} from '../state';
 import type {BattleState, ConditionSet, ConditionState, PokemonBuild, PokemonVitals} from '../state';
 import {executeMove, projectTurn} from '../turn';
 import {enumerateTurn, oracleScenario, stableStringify} from './oracle';

@@ -3,6 +3,23 @@
 Expensive knowledge, mostly from `dmg`, the frozen predecessor. Everything here was measured or
 reproduced, not reasoned about.
 
+## Still open
+
+Everything below this section is written the same way whether it was closed years ago or is live
+today, so this is the index of the ones that are still live. Nothing here is a wrong answer — each is
+either a refusal that is wider than it needs to be, or a property the suite cannot currently prove.
+
+| | |
+| --- | --- |
+| **23 entries refuse a hook they have not been reviewed for.** `npm run todo` prints the live list with the hooks each one holds back; it is the only place that list exists. | — |
+| **Choice Band, Specs and Scarf leave no `choicelock`.** The turn's answer is right and the resulting state is one the sim would never produce, so turn two would allow a move the sim forbids. Pinned by a characterization scenario rather than hidden. | [§](#three-choice-items-answer-with-a-state-the-sim-does-not-agree-with) |
+| **Thirteen supported entries have no scenario that settles them** — five items gen 9 does not have, two entry abilities the oracle cannot isolate, two multi-hit items past the leaf budget, one sleep immunity nothing can trigger, and the three above. `npm run todo` prints them. | — |
+| **Protect refuses more than it should.** It declines a Pokémon's own self-boost while it carries a standing Protect. Nothing in a normal turn produces that state, but a hand-built one can. | `COVERAGE.md` |
+| **Psychic Terrain refuses more than it should.** It is only wrong for priority moves, and refuses for any damaging move until the check is made conditional on priority. | `COVERAGE.md` |
+| **Nothing can tell `onDamagingHitOrder` apart.** Every punisher is a fixed fraction of max HP today, so the sum is order-independent and a passing suite proves nothing about the order. | [§](#ondamaginghitorder-is-an-order-not-a-priority-and-nothing-can-currently-tell) |
+| **The pre-merge key inside a hit stays sound only by construction.** Anything added to the hit whose effect is not derivable from the key has to extend the key, or outcomes disappear silently. | [§](#the-pre-merge-key-inside-a-hit-has-to-be-a-full-key) |
+| **The census cannot see a mechanic with no handler.** Air Balloon, Magic Room and Wonder Room reach the battle through something other than a hook, and no signature scan will ever find that class. | [§](#a-silent-wrong-answer-the-census-structurally-cannot-see-air-balloon) |
+
 ## Measured in this repo
 
 ### One seam covers every random decision the sim makes
@@ -799,18 +816,225 @@ that have to be divided by hand.
 
 ### The oracle, not the projector, is what makes a scenario expensive
 
-Measured 2026-09-14 while choosing the golden scenario. A turn with a damaging move on **both** sides —
-two crit branches, thirty-two rolls, a secondary — is 2,048 leaves, and the exhaustive sim walk took
-**120 seconds**, against **0.9 seconds** for the projector to answer the same turn exhaustively. The
-walk replays a prefix per node, so it pays for the whole battle construction again at every step, and
-that is ~60 ms per leaf rather than the 0.41 ms a single construction-plus-turn costs.
+Measured 2026-09-14 while choosing the golden scenario, and **re-measured the same day** after the first
+numbers here did not survive checking. Both scenarios below are the golden pair, differing only in what
+p1 does:
 
-That ratio is the reason the exhaustive comparison cannot simply be pointed at richer and richer
-scenarios, and it is a useful thing to know about the thing being tested: **the projector is two orders
-of magnitude cheaper than enumerating the same turn with the simulator**, which is the whole premise of
-the library, measured rather than asserted. The golden scenario is one damaging move against one
-setting move — 64 leaves, under four seconds — and that is a scenario choice made on measurement, not
-a compromise nobody wrote down.
+| | leaves | oracle | projector | |
+| --- | --- | --- | --- | --- |
+| Reflect against Body Slam | 3,200 | 1.6 s | 7 ms | the golden scenario |
+| Earthquake against Body Slam | 102,400 | 48 s | 46 ms | rejected as golden |
+
+**The oracle is linear in leaves and nothing else.** Cost per run is flat — 0.48 ms and 0.46 ms across a
+32x difference in size — and the walk spends 1.01 runs per leaf, so it is already doing the minimum
+number of turns the enumeration needs. One extra damaging move multiplied the leaves by 32, and that,
+not any inefficiency in the walk, is what a richer scenario costs.
+
+*The corrected claim, and why it matters:* this section first recorded the rejected scenario as 2,048
+leaves at ~60 ms per leaf, and blamed a prefix replayed per node. Both halves were wrong — the leaf count
+was off by fifty times and runs-per-leaf is 1.01, so there is no replay inflation to blame. The wrong
+version pointed at an optimisation that does not exist, and someone acting on it would have spent a
+morning removing a cost that was never there. There is in fact **nothing to optimise in the walk**:
+branch points live inside `makeChoices`, where nothing outside can snapshot and restore, so the only
+lever on oracle time is choosing scenarios with fewer leaves.
+
+The ratio that does hold is the one about the thing being tested: **the projector answers the same turn
+two to three orders of magnitude cheaper than enumerating it with the simulator** — 222x on the golden
+scenario, 1,045x on the two-attack one — which is the premise of the library, measured rather than
+asserted.
+
+### Eighteen moves were answered with their effect on the target silently dropped
+
+Found 2026-09-14 while inventorying coverage, by running every gen 9 move through `executeMove` and
+grouping the refusals — the moves that *did not* refuse are what needed checking, and nine of them were
+applying no volatile at all. Bind, Fire Spin, Infestation, Magma Storm, Sand Tomb, Thunder Cage,
+Whirlpool and Wrap dealt correct damage and left no `partiallytrapped` behind; Smack Down grounded
+nothing; Dragon Tail and Circle Throw forced no switch; Scald and its four relatives ignored `thawsTarget`
+and Feint ignored `breaksProtect`.
+
+**The hole was in the shape of the check, not in any one move.** `settingOf` refuses a *status* move that
+declares any effect field beyond the one it sets, and `selfEffects` refuses the self-directed fields, and
+`damage.ts` refuses fixed damage and OHKO — so every field was covered except the ones a **damaging** move
+aims at its **target**. `volatileStatus`, `forceSwitch`, `boosts`, `status` and `slotCondition` fell
+straight through the middle into the class `FINDINGS.md` already calls the worst: right damage, silently
+no effect.
+
+The fix is `carriedToTarget` in `turn/conditions.ts`, refusing unconditionally for what is always applied
+and conditionally for the two that only matter against a frozen or protected target — Scald stays
+answerable, which it would not be under a blanket refusal. `carried.test.ts` then does the part that
+keeps it fixed: it partitions every name in `EFFECT_FIELDS` into consumed, refused-here and
+refused-elsewhere and fails if the three do not cover the list, so a field added later is a decision
+rather than another silent drop, and it re-derives the eleven affected moves from the dex rather than
+listing them.
+
+*The lesson is about the inventory, not the moves.* Counting what a system refuses is easy and reassuring.
+The moves worth auditing were the ones that answered.
+
+### "Inert" is an assertion about the engine, not about the mechanic, and eleven of them had expired
+
+Found 2026-09-14, immediately after the dropped-effects sweep above, by asking a different question of
+the same corpus: not *what refuses*, but *what is declared to do nothing*. `ABILITIES` and `CONDITIONS`
+each carry a `NEUTRAL` list — entries that are supported and deliberately do nothing — and every entry on
+it is really the claim "this cannot matter given what the engine does". That claim is true when it is
+written and silently expires as the engine grows.
+
+Eleven had expired, all confirmed against the oracle before being touched:
+
+| | |
+| --- | --- |
+| Protean, Libero | change the user's type before the move, so every hit was missing STAB |
+| Water Absorb, Volt Absorb, Flash Fire | immune to a whole type, and were taking full damage from it |
+| Synchronize | reflects a status back to the attacker; reflected nothing |
+| Serene Grace | doubles a secondary's chance; a modelled mechanic, unmodified |
+| Infiltrator | ignores screens; a screen was applied against it |
+| Substitute, Protect | a standing one absorbs or blocks the move; both were ignored |
+| Psychic Terrain | blocks priority moves; it was supported for damage only |
+
+**The census could not see any of them, and that was the fixable part.** Its signature list named the
+handlers each hook is recognised by, and the gaps were exactly these shapes: no signature named
+`onTryHit`, `onTryPrimaryHit` or `onHit` at all, `onAfterSetStatus` was absent, and `onModifyMove` was
+only ever matched with a `multihit` reads-filter, so a handler editing `secondaries` or setting a type
+looked like nothing. Widening the list found the eight abilities **and three conditions the hand probe
+had not thought to check** — the detector beat the investigator, which is the whole argument for having
+one.
+
+Two entries survived as genuinely unreachable: Oblivious, whose handler fires only for Attract, Captivate
+and Taunt, and Own Tempo, whose handler fires only for confusion. Both exemptions are **derived rather
+than asserted** — the test scans the dex for every gen 9 move that could confuse, and fails the exemption
+the moment any of those moves stops refusing.
+
+*The lesson generalises past this repo.* An inert entry is a dated claim about the surrounding system.
+Either record what closes the gate and test that it is still closed, or expect the claim to go stale
+without a single test turning red.
+
+### A scenario only proves polarity if the two sides differ in what the hook reads
+
+Found 2026-09-15, while proving that the per-mechanic differential sweep bites. The test the sweep has to
+pass is the `heatproof` one: flip a supported entry to read the wrong side and the sweep must fail.
+Multiscale was the obvious subject — it reads the *defender's* HP — so its scenario was a full-HP Dragapult
+hitting a full-HP Blissey.
+
+**That scenario cannot fail.** Both sides are at full HP, so `defending(view)` and `attacking(view)` return
+the same answer to the only question the hook asks, and the flipped entry projects exactly what the correct
+one does. The scenario ran green against the sim, covered the entry by every bookkeeping measure, and
+proved nothing.
+
+The fix is one field — the attacker starts at 100 HP — and then the flip fails immediately. `sturdy` and
+`focussash` had the same shape and got the same field. *The general rule:* a differential scenario must be
+**asymmetric in whatever the hook reads**, not merely contain the entry. Sharing a value across the two
+sides is the same mistake as probing a type chart with a pairing that is already immune — the case that
+could not have shown otherwise.
+
+This is also the answer to why the sweep is worth its 23 seconds. With `victorystar` flipped from
+`sourceAccuracy` to `accuracy` — an ability with no prior test anywhere in the repo — the census and the
+reachability assertion both still pass, and the sweep fails.
+
+### Levitate was a silent wrong answer, and it is the Air Balloon class one row down
+
+Found 2026-09-15 by the first run of the per-mechanic sweep. Earthquake against a Levitate holder projected
+full damage; the sim dealt none. Levitate sat in `ABILITIES` as supported and inert.
+
+**`grounded()` already read Levitate — nothing asked it about a Ground move.** The function is consulted for
+terrain, where being off the ground matters for Grassy Terrain's heal and Electric Terrain's boost, and the
+ability is named in it. Type immunity, though, is decided in `effectiveness`, which reads only the defender's
+*types* — so a Normal-type Blissey with Levitate was Ground-neutral by every check the engine made.
+
+The fix is one clause beside the one that was already there: `effectiveness` refuses a Ground move against an
+ungrounded target, exactly as it refuses a type-chart zero. Immunity is out of scope by decision, and this is
+the same decision applied to the same question asked a different way.
+
+*Air Balloon is the same mechanic and was already found* — `FINDINGS.md` has a section on it — but it was
+closed by marking the item `unreviewed` for three hooks, which fixes the item without fixing the class.
+Levitate was one row down in the same table and stayed wrong for as long as Air Balloon had been right.
+**Closing a finding at the entry rather than at the mechanism leaves its neighbours open.**
+
+### Three choice items answer with a state the sim does not agree with
+
+Found 2026-09-15 by the same sweep, and **left in place deliberately**. The sim's Choice Band, Specs and Scarf
+leave a `choicelock` volatile naming the move that was used; the projector leaves nothing. Within the turn
+the answer is right — the damage and speed modifiers are correct — but the *resulting state* is one the sim
+would never produce, and `README.md` promises that a result selected out of a projection is projectable
+again. On turn two it would allow a move the sim forbids.
+
+Three ways out were weighed and two were rejected:
+
+| | |
+| --- | --- |
+| mark the items `unreviewed` | violates the table invariant that an entry may not declare a handler for a hook it has marked unreviewed — the modifiers are declared and would become dead code |
+| model `choicelock` | the volatile is set from an item handler rather than a move, so `sitesOf` places it nowhere, and the oracle cannot apply it standalone (`addVolatile` needs `battle.activeMove`); three invariant tests would need rework for a subsystem `COVERAGE.md` already schedules as L3 |
+| **pin it** | the scenario asserts that the difference is *still there and is still exactly `choicelock`* |
+
+The third is what landed. A characterization test turns red the moment the defect is fixed, which is the
+correct signal — *remove the marker* — and it cannot drift into a different, unnoticed difference in the
+meantime. `npm run todo` lists it under the scenarios that do not settle their entry.
+
+*Worth noting what missed it:* the census scans handler signatures, and `onModifyMove` is the handler that
+sets the lock. `FINDINGS.md` already records that `onModifyMove` was matched only with a `multihit`
+reads-filter; widening that list caught eight abilities and three conditions and still did not catch this,
+because a handler that *writes* state matches no signature describing what a hook *reads*.
+
+### The generated corpus found seven defects in a day, and two of them were the `heatproof` class
+
+Found 2026-09-15, in the first runs of `generated.test.ts`. R1 draws a whole battle — species, abilities,
+items, conditions, field, moves — from the ingredients C1 proved settled, enumerates it exhaustively and
+compares it against the sim exactly. **The first eight seeds it drew contained three separate defects**, and
+the first four hundred contained seven.
+
+| | |
+| --- | --- |
+| `overrideDefensiveStat` and `overrideOffensivePokemon` were ignored | Psyshock, Psystrike and Secret Sword hit special defence instead of defence; Foul Play used its own Attack instead of the target's. Fixed, with the raw stat and boost stage taken from the named side and the modifier hooks left keyed to the half — which is what the sim does, and what eight oracle cases had to settle. |
+| a fainted Pokémon kept its volatiles and boosts | `faintMessages` clears both. This document already said so, in the section about a fainted Pokémon's *status* — the status half was normalised in the comparison and the other half was left. Now cleared in `withHp`, the one choke point every faint goes through. |
+| residuals kept running after a side was wiped out | Showdown stops between residual handlers when the battle ends, so the last Pokémon fainting to chip damage leaves the weather un-ticked. The projector ticked on. Visible only in a 1v1, which is exactly what a generator draws. |
+| Gigaton Hammer and Blood Moon left no disabled slot | Both carry `cantusetwice`, and this models no disabled move slot. They refuse. |
+| Sunsteel Strike, Moongeist Beam and Photon Geyser ignored nothing | `move.ignoreAbility` was read nowhere. They refuse now — but only when the target's ability actually declares a hook, so the pairing that cannot differ is still answered. |
+| Hydro Steam was halved in sun instead of boosted | The exception is in the **weather condition**, not the move, so the strip detector could never see it: `@pkmn/data` leaves Hydro Steam with no handlers at all. |
+| **`modifySTAB` and `basePower` were read from both sides** | see below |
+
+*Closed at the mechanism, not the entry.* `weatherModifyDamage` had the same shape — consulted from both
+sides — and could not be wrong today because only weather declares it. It takes the same role check, because
+the alternative is waiting for the first ability that declares it to be silently wrong.
+
+**The last row is the one that matters.** `stabFor` and `basePowerOf` both iterated every entry the
+engagement consulted and called the hook on all of them, with no check on whose entry it was. So a
+*defender* holding Adaptability raised the **attacker's** STAB, and a defender holding Technician raised the
+attacker's weak move. Two abilities, both in the supported set, both compared against the sim by name in
+C1, both wrong.
+
+*C1 could not have found either, and that is not a flaw in C1.* Its Adaptability scenario puts Adaptability
+on the attacker and a neutral ability on the defender — which is the right scenario for proving Adaptability
+works, and it passes with the bug present. The bug needs Adaptability on the **other** side, which is a
+combination, and nobody writes that scenario down because nobody expects it to matter. This is the exact
+division `CONSOLIDATION.md` predicted: *named scenarios first so a failure points at a mechanic, generated
+ones second so a failure points at a combination.*
+
+**Proven, not asserted:** re-plant the STAB polarity bug and the 263-test per-mechanic sweep passes while the
+generated sweep fails on seed 90 — Torterra's Leaf Blade against a Skeledirge that happens to hold
+Adaptability.
+
+### A random generator is worth nothing without stratified draws
+
+Found 2026-09-15, immediately after, and it nearly shipped as a generator that tested less than it looked
+like it did. The planted STAB bug needs two things at once: Adaptability on the defender, and an attacker
+using a move of its own type. Sampling both uniformly out of 45 abilities and 37 moves gives roughly one
+seed in eight hundred. **Two hundred random seeds caught it zero times.**
+
+Two changes fixed it, and neither is about running more seeds:
+
+- **Stratify rather than sample.** Each side's ability and item are now indexed by the seed — `seed` for one
+  side, `seed * 7` for the other — so 45 consecutive seeds cover all 45 abilities on *each* side instead of
+  colliding randomly. The corpus is a covering array, not a lottery.
+- **Make the interesting case common.** Half the draws pick the attacker's move from its own types, so STAB
+  is present by construction rather than by luck.
+
+With both, 96 seeds cost 18 seconds and catch the defect. *The general lesson:* a generator's value is set
+by its coverage per second, and uniform sampling over a product of large pools has almost none. Bias
+deliberately toward the combinations a bug would need, and cover the pools rather than sampling them.
+
+*A second thing that bought coverage per second:* three draws in four give one side `Splash`, which drops a
+turn from ~1,024 leaves to ~32 and made each seed seven times cheaper. A cross-side bug needs only one
+attacking move to show, so nothing was lost. When a side is quiet, its ability, item and conditions are
+drawn from the entries that declare no `disables`, so the quiet move is always legal — otherwise the
+generator spends its budget producing refusals, which test nothing.
 
 ## The bug class that dominates: handlers that never fire
 

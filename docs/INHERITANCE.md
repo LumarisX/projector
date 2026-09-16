@@ -18,6 +18,15 @@ built on. Bring the ideas; the code is small enough to rewrite cleanly.
 **The characterization harness pattern** — snapshot a corpus and prove every change against it. See
 `FINDINGS.md` for the two properties it must have or it silently passes.
 
+**`random.ts` — the state generator. Still not retrieved, and it is the largest thing outstanding from
+this list (noted 2026-09-14).** `generate(gens, prng)` builds a random battle — generation, game type,
+field, both sides, the move — and `verify()` runs it against the sim. Every differential scenario in
+this repo is hand-written, so the corpus only covers what someone thought to name, which is precisely
+the blind spot the `heatproof` class lives in. Retrieve the *shape*, not the code: this repo's
+comparison is exhaustive and exact, so random scenarios should be enumerated rather than sampled a
+thousand times, and generated only from what is currently supported. `CONSOLIDATION.md` carries it
+as R1.
+
 Everything not listed above is left behind. The engine, the data model and the text layer were all
 shaped around a one-sided damage calculator; what was worth learning from them is in `FINDINGS.md`,
 and the code itself is not a starting point.

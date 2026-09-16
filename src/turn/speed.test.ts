@@ -1,14 +1,11 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
 import {Dex as SimDex} from '@pkmn/sim';
+import {gen} from '../test/dex';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec, SideSpec} from '../spec';
 import {participant} from '../state';
 import {buildBattle, oracleScenario} from '../test/oracle';
 import {modify, truncate} from '../mechanics';
 import {actionSpeed} from './speed';
-
-const gen = new Generations(Dex).get(9);
 
 function side(team: PokemonSpec, conditions?: readonly string[]): SideSpec {
   return conditions === undefined ? {team, action: 'Tackle'} : {team, action: 'Tackle', conditions};

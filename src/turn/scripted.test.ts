@@ -1,14 +1,11 @@
-import {Generations} from '@pkmn/data';
-import {Dex} from '@pkmn/dex';
 import {Dex as SimDex} from '@pkmn/sim';
+import {gen} from '../test/dex';
 import {resolve} from '../spec';
 import {support} from '../probability';
 import {participant} from '../state';
 import {Refused} from '../refuse';
 import {executeMove} from './execute';
 import {MODELLED_HANDLERS} from './variant';
-
-const gen = new Generations(Dex).get(9);
 
 const sim = SimDex.forGen(9);
 
