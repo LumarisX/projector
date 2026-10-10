@@ -1,9 +1,9 @@
 import type {ID, Move} from '@pkmn/data';
 import type {BoostTable} from '../mechanics';
 import {toID} from '@pkmn/data';
-import {CONDITIONS, participation} from '../mechanics';
+import {CONDITIONS, consultedBy, participation, scope} from '../mechanics';
 import {refuse} from '../refuse';
-import type {Battle, Target, Where} from '../state';
+import type {Battle, Participant, Target, Where} from '../state';
 import {clearAt, fresh, holdsAt, writeAt} from '../state';
 
 export type Setting = {
@@ -87,6 +87,41 @@ export function boostingOf(move: Move): BoostTable | null {
     refuse(`the move "${move.name}" also sets "${field}", which this does not model`);
   }
   return declared['boosts'] as BoostTable;
+}
+
+export function inflictingOf(move: Move): ID | null {
+  const declared = move as unknown as Declared;
+  const status = declared['status'];
+  if (status === undefined) return null;
+  for (const field of EFFECT_FIELDS) {
+    if (field === 'status' || declared[field] === undefined) continue;
+    refuse(`the move "${move.name}" also sets "${field}", which this does not model`);
+  }
+  if (typeof status !== 'string') refuse(`the move "${move.name}" inflicts a status this cannot read`);
+  return toID(status);
+}
+
+export const PRIMARY_VOLATILES: readonly string[] = ['confusion', 'focusenergy', 'gastroacid'];
+
+const ENDS_ABILITY: readonly string[] = ['gastroacid'];
+
+export function volatilingOf(move: Move): ID | null {
+  const declared = move as unknown as Declared;
+  const volatile = declared['volatileStatus'];
+  if (volatile === undefined) return null;
+  for (const field of EFFECT_FIELDS) {
+    if (field === 'volatileStatus' || declared[field] === undefined) continue;
+    refuse(`the move "${move.name}" also sets "${field}", which this does not model`);
+  }
+  if (typeof volatile !== 'string' || !PRIMARY_VOLATILES.includes(toID(volatile))) {
+    refuse(`the move "${move.name}" sets the volatile "${String(volatile)}", which this does not model`);
+  }
+  return toID(volatile);
+}
+
+export function opened(battle: Battle, target: Participant, volatile: ID): Battle {
+  if (ENDS_ABILITY.includes(volatile)) consultedBy(scope(battle, target), 'end');
+  return battle;
 }
 
 function onto(move: Move, at: Target, setting: Setting): Target {

@@ -5,6 +5,7 @@ import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
 import {buildAt, maxhp, vitalsAt, withHp, withVitalsAt} from '../state';
 import {shifted} from './boosts';
+import {mended} from './residual';
 
 const CHLOROBLAST = 'chloroblast';
 
@@ -110,6 +111,11 @@ export function backlashed(battle: Battle, place: Participant, effects: SelfEffe
     if (vitalsAt(next, place).hp === 0) break;
     const toll = entry.backlash?.(scope(next, place), move) ?? null;
     if (toll !== null) next = hurt(next, place, move, 'item', toll);
+  }
+  for (const entry of borne) {
+    if (vitalsAt(next, place).hp === 0) break;
+    const restored = entry.restores?.(scope(next, place), move, dealt) ?? null;
+    if (restored !== null) next = mended(next, place, restored);
   }
   return next;
 }

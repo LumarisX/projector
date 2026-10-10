@@ -65,6 +65,20 @@ describe('the accuracy the projector computes is the accuracy the sim asks about
       what: 'Unaware on the attacker, ignoring evasion',
       spec: spec({species: 'Clefable', ability: 'Unaware'}, 'Hydro Pump', {...BLISSEY, boosts: {evasion: 6}}),
     },
+    {
+      what: 'Keen Eye on the attacker, ignoring evasion',
+      spec: spec({species: 'Corviknight', ability: 'Keen Eye'}, 'Hurricane', {...BLISSEY, boosts: {evasion: 3}}),
+    },
+    {
+      what: 'Keen Eye on the attacker, still paying for its own accuracy drop',
+      spec: spec({species: 'Corviknight', ability: 'Keen Eye', boosts: {accuracy: -2}}, 'Hurricane', {...BLISSEY, boosts: {evasion: 3}}),
+    },
+    {
+      what: 'Keen Eye on the target, leaving its own evasion in play',
+      spec: spec(GRENINJA, 'Hydro Pump', {species: 'Corviknight', ability: 'Keen Eye', boosts: {evasion: 2}}),
+    },
+    {what: 'Illuminate on the attacker', spec: spec({species: 'Greninja', ability: 'Illuminate'}, 'Hydro Pump', {...BLISSEY, boosts: {evasion: 2}})},
+    {what: "Mind's Eye on the attacker", spec: spec({species: 'Ursaluna-Bloodmoon', ability: "Mind's Eye"}, 'Hydro Pump', {...BLISSEY, boosts: {evasion: 2}})},
     {what: 'No Guard on the attacker', spec: spec({species: 'Golurk', ability: 'No Guard'}, 'Dynamic Punch', BLISSEY)},
     {what: 'No Guard on the target', spec: spec(GRENINJA, 'Hydro Pump', {species: 'Golurk', ability: 'No Guard'})},
   ];

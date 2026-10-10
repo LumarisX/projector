@@ -1,11 +1,13 @@
-import {toID} from '@pkmn/data';
+import {toID, type ID, type Move} from '@pkmn/data';
 import {maxhp} from '../state';
-import {INERT, chained, damages, heals, hitsKey, type Participation, type Table} from './hooks';
-import {attacking, defending, selfBuild, selfVitals, type Engagement} from './scope';
-import {barbed, endures} from './abilities';
+import {ALWAYS, INERT, chained, damages, heals, hitsKey, inflicts, type Participation, type Retort, type Table} from './hooks';
+import {attacking, defending, hasAbility, selfBuild, selfVitals, type Engagement} from './scope';
+import {UNSHAKEABLE, barbed, endures, matchup} from './abilities';
 import {certain, evenly, flatMap} from '../probability';
 
 const LOADED: readonly number[] = [4, 5, 6, 7, 8, 9, 10];
+
+const MYCELIUM_MIGHT = 'myceliummight' as ID;
 
 const KEENER: Participation = {critRatio: (_view, _move, ratio) => ratio + 1};
 
@@ -18,13 +20,130 @@ const HALVED: Participation = {speed: () => chained(0x800)};
 
 const EVASIVE: Participation = {accuracyOrder: -2, accuracy: () => chained(0xe66)};
 
-const NEUTRAL = ['sitrusberry', 'heavydutyboots', 'mentalherb'];
+const TYPE_BOOSTERS: {readonly [id: string]: string} = {
+  blackbelt: 'Fighting',
+  blackglasses: 'Dark',
+  charcoal: 'Fire',
+  dragonfang: 'Dragon',
+  fairyfeather: 'Fairy',
+  hardstone: 'Rock',
+  magnet: 'Electric',
+  metalcoat: 'Steel',
+  miracleseed: 'Grass',
+  mysticwater: 'Water',
+  nevermeltice: 'Ice',
+  poisonbarb: 'Poison',
+  sharpbeak: 'Flying',
+  silkscarf: 'Normal',
+  silverpowder: 'Bug',
+  softsand: 'Ground',
+  spelltag: 'Ghost',
+  twistedspoon: 'Psychic',
+};
+
+const PLATES = [
+  'dracoplate',
+  'dreadplate',
+  'earthplate',
+  'fistplate',
+  'flameplate',
+  'icicleplate',
+  'insectplate',
+  'ironplate',
+  'meadowplate',
+  'mindplate',
+  'pixieplate',
+  'skyplate',
+  'splashplate',
+  'spookyplate',
+  'stoneplate',
+  'toxicplate',
+  'zapplate',
+];
+
+const BOOSTED = 0x1333;
+
+function boostsType(type: string): Participation {
+  return {damageOrder: 15, basePower: (_view, move) => (move.type === type ? chained(BOOSTED) : null)};
+}
+
+const PLATED: Participation = {
+  damageOrder: 15,
+  basePower: (view, move) => {
+    const held = selfVitals(attacking(view)).item;
+    const plate = held === null ? undefined : view.state.build.gen.items.get(held.id)?.onPlate;
+    return plate === move.type ? chained(BOOSTED) : null;
+  },
+};
+
+function signature(species: readonly number[], types: readonly string[]): Participation {
+  return {
+    damageOrder: 15,
+    basePower: (view, move) =>
+      species.includes(selfBuild(attacking(view)).species.num) && types.includes(move.type) ? chained(BOOSTED) : null,
+  };
+}
+
+const LATIS: readonly number[] = [380, 381];
+
+const DEW_SIGNATURE = signature(LATIS, ['Psychic', 'Dragon']);
+
+const SOUL_DEW: Participation = {
+  damageOrder: 15,
+  basePower: (view, move, power) => (view.state.build.gen.num >= 7 ? (DEW_SIGNATURE.basePower?.(view, move, power) ?? null) : null),
+  modifyStat: (view, _move, stat) => {
+    if (view.state.build.gen.num >= 7 || (stat !== 'spa' && stat !== 'spd')) return null;
+    const holder = stat === 'spa' ? attacking(view) : defending(view);
+    return LATIS.includes(selfBuild(holder).species.num) ? chained(0x1800) : null;
+  },
+};
+
+function categorised(category: Move['category']): Participation {
+  return {damageOrder: 16, basePower: (_view, move) => (move.category === category ? chained(0x1199) : null)};
+}
+
+const boosters: {[id: string]: Participation} = {};
+for (const [id, type] of Object.entries(TYPE_BOOSTERS)) boosters[id] = boostsType(type);
+for (const id of PLATES) boosters[id] = PLATED;
+
+const USE_ITEM: Retort = {kind: 'useItem'};
+
+function usedWhenHitBy(type: string): Participation {
+  return {damagingHit: (_view, move) => (move.type === type ? USE_ITEM : null)};
+}
+
+const FLINCHES: Participation = {
+  addsSecondary: (_view, move) => (move.category === 'Status' ? null : {chance: 10, volatileStatus: 'flinch' as ID}),
+};
+
+function selfInflicts(status: string): Participation {
+  return {residual: () => inflicts(status as ID)};
+}
+
+const NEUTRAL = ['heavydutyboots', 'abilityshield'];
 
 const neutral: {[id: string]: Participation} = {};
 for (const id of NEUTRAL) neutral[id] = INERT;
 
+const MENTAL: readonly ID[] = ['attract', 'taunt', 'encore', 'torment', 'disable', 'healblock'] as ID[];
+
 export const ITEMS: Table = {
   ...neutral,
+  ...boosters,
+  sitrusberry: {unreviewed: ['update']},
+  mentalherb: {cures: (_view, held) => MENTAL.includes(held)},
+  souldew: SOUL_DEW,
+  adamantorb: signature([483], ['Steel', 'Dragon']),
+  lustrousorb: signature([484], ['Water', 'Dragon']),
+  griseousorb: signature([487], ['Ghost', 'Dragon']),
+  muscleband: categorised('Physical'),
+  wiseglasses: categorised('Special'),
+  lightball: {
+    damageOrder: 1,
+    modifyStat: (view, _move, stat) =>
+      (stat === 'atk' || stat === 'spa') && selfBuild(attacking(view)).species.baseSpecies === 'Pikachu' ? chained(0x2000) : null,
+  },
+  laggingtail: {fractionalPriority: () => ({value: -0.1, chance: ALWAYS})},
   leftovers: {residual: view => heals(maxhp(selfBuild(view)) / 16)},
   blacksludge: {
     residual: view => (selfVitals(view).types.includes('Poison') ? heals(maxhp(selfBuild(view)) / 16) : damages(maxhp(selfBuild(view)) / 8)),
@@ -55,7 +174,22 @@ export const ITEMS: Table = {
   expertbelt: {modifyDamage: (_view, _move, landing) => (landing.typeMod > 0 ? chained(0x1333) : null)},
   focussash: {hitOrder: -40, damageTaken: endures(true), blocksBacklash: () => false, blocksResidual: () => false},
   rockyhelmet: {damagingHitOrder: 2, damagingHit: barbed(6)},
-  weaknesspolicy: {unreviewed: ['damagingHit']},
+  clearamulet: UNSHAKEABLE,
+  quickclaw: {
+    fractionalOrder: -2,
+    fractionalPriority: (view, move, fraction) =>
+      fraction > 0 || (move.category === 'Status' && hasAbility(view, MYCELIUM_MIGHT)) ? null : {value: 0.1, chance: [1, 5]},
+  },
+  weaknesspolicy: {damagingHit: (view, move) => (move.damage === undefined && matchup(view, move).steps > 0 ? USE_ITEM : null)},
+  absorbbulb: usedWhenHitBy('Water'),
+  cellbattery: usedWhenHitBy('Electric'),
+  luminousmoss: usedWhenHitBy('Water'),
+  snowball: usedWhenHitBy('Ice'),
+  shellbell: {restores: (_view, _move, dealt) => (dealt > 0 ? dealt / 8 : null)},
+  kingsrock: FLINCHES,
+  razorfang: FLINCHES,
+  flameorb: selfInflicts('brn'),
+  toxicorb: selfInflicts('tox'),
   airballoon: {unreviewed: ['damage', 'hit', 'damagingHit']},
   scopelens: KEENER,
   razorclaw: KEENER,

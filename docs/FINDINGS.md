@@ -15,7 +15,7 @@ either a refusal that is wider than it needs to be, or a property the suite cann
 | **Choice Band, Specs and Scarf leave no `choicelock`.** The turn's answer is right and the resulting state is one the sim would never produce, so turn two would allow a move the sim forbids. Pinned by a characterization scenario rather than hidden. | [§](#three-choice-items-answer-with-a-state-the-sim-does-not-agree-with) |
 | **Thirteen supported entries have no scenario that settles them** — five items gen 9 does not have, two entry abilities the oracle cannot isolate, two multi-hit items past the leaf budget, one sleep immunity nothing can trigger, and the three above. `npm run todo` prints them. | — |
 | **Protect refuses more than it should.** It declines a Pokémon's own self-boost while it carries a standing Protect. Nothing in a normal turn produces that state, but a hand-built one can. | `COVERAGE.md` |
-| **Psychic Terrain refuses more than it should.** It is only wrong for priority moves, and refuses for any damaging move until the check is made conditional on priority. | `COVERAGE.md` |
+| **Tera STAB is answered but never checked.** The oracle cannot set up a terastallised Pokemon, so no scenario has compared a Tera turn. The base-power floor and Stellar refuse; plain Tera STAB still answers unverified. | [§](#terastallisation-is-answered-but-cannot-be-checked) |
 | **Nothing can tell `onDamagingHitOrder` apart.** Every punisher is a fixed fraction of max HP today, so the sum is order-independent and a passing suite proves nothing about the order. | [§](#ondamaginghitorder-is-an-order-not-a-priority-and-nothing-can-currently-tell) |
 | **The pre-merge key inside a hit stays sound only by construction.** Anything added to the hit whose effect is not derivable from the key has to extend the key, or outcomes disappear silently. | [§](#the-pre-merge-key-inside-a-hit-has-to-be-a-full-key) |
 | **The census cannot see a mechanic with no handler.** Air Balloon, Magic Room and Wonder Room reach the battle through something other than a hook, and no signature scan will ever find that class. | [§](#a-silent-wrong-answer-the-census-structurally-cannot-see-air-balloon) |
@@ -1035,6 +1035,126 @@ turn from ~1,024 leaves to ~32 and made each seed seven times cheaper. A cross-s
 attacking move to show, so nothing was lost. When a side is quiet, its ability, item and conditions are
 drawn from the entries that declare no `disables`, so the quiet move is always legal — otherwise the
 generator spends its budget producing refusals, which test nothing.
+
+### A new source of priority reopened a closed refusal
+
+Found 2026-09-27, one day after Prankster landed. Psychic Terrain stops a move of positive priority aimed at
+a grounded target, and it was held `unreviewed: ['hit']` — which refused every damaging move under it and
+was recorded as over-refusing. That refusal was only ever reached on the damaging path. **Prankster gave
+status moves priority, and the status path never consulted `hit`**, so a Prankster Growl under Psychic
+Terrain dropped the target's Attack where the sim stops the move. Nothing flagged it: the census saw
+Psychic Terrain's `onTryHit` as covered by the `hit` reservation, and no scenario put a priority status
+move on the terrain.
+
+Found by asking what else reads priority before trusting the new status path, and confirmed against the
+oracle before any fix. Closed at the mechanism: `blocksMove` is the `TryHit` step, consulted from the
+target and the field at the top of `lands` for any move aimed across sides, with the move's computed
+priority — so Prankster, Gale Wings and Triage all reach it. Psychic Terrain declares it and lost its
+reservation, which also retired the over-refusal on damaging moves.
+
+*The lesson is about reservations, not Psychic Terrain.* An `unreviewed` hook is only a refusal on the paths
+that consult that hook. A new path that reaches the same mechanic without consulting it turns the
+reservation into a silent pass. Before opening a path, list the reservations the mechanics it reaches are
+held under.
+
+### Terastallisation is answered but cannot be checked
+
+Found 2026-09-27, while reading the sim's base power code. When a terastallised Pokemon uses a move of its
+Tera type with base power below 60 (not priority, not multi-hit, and not one of the variable-power moves
+based at 0 or 150), the sim raises it to 60, and the projector did not. It could not have been caught: the
+oracle refuses to set up a terastallised Pokemon, so no scenario has ever compared a Tera turn. Tera STAB
+has been answered without a check the whole time. The floor case now refuses, and so does any damaging move
+from a Stellar attacker. **Still open:** Tera STAB itself is unverified until the oracle can build a
+terastallised battle.
+
+### The other side kept moving after the battle had ended
+
+Found 2026-09-27, while comparing Justified against the sim. If a mover's own backlash (Life Orb, Rough Skin,
+a Rocky Helmet) knocked out the last Pokemon on its side, the sim ended the battle on the spot and the other
+side never acted. The projector skipped only a *fainted* mover, so the survivor still used its move: its PP
+fell, and a boosting or damaging move would have changed more. The residual step already stopped for a
+wiped-out side, and the action loop did not. Found because a scenario compared the whole turn rather than
+hp alone; the existing Rocky Helmet knockout case compares hp, which the extra move never touched. Closed in
+`following`: once a side is wiped out, the remaining actions are skipped.
+
+### `DamagingHit` ran ahead of the move's own effects
+
+Found 2026-09-27, while widening `damagingHit` to raise stats and inflict statuses. The sim's per-hit order
+is damage and drain, then self-drops, then secondaries, then `DamagingHit`. The projector ran `DamagingHit`
+right after drain. While every answer only damaged the attacker, the two orders reached the same states.
+Once an answer can move the holder's stats they diverge: a Stamina holder at −6 Defense hit by Crunch ends at
+−5 in the sim (the drop fails first, then Stamina raises it), and at −6 in 20% of branches in the old order.
+That case is in `punish.test.ts`, and it fails if the order is reverted. It needed a level 20 attacker: at −6
+Defense, a full-strength Crunch knocks Blissey out and neither order can show.
+
+### The census had no signature for `onUpdate`
+
+Found 2026-09-27, while opening the status-immunity abilities. Every one of them pairs its block with an
+`onUpdate` that cures the status if the holder already has it, and no census signature named `onUpdate`, so
+nothing that reacts at that step was ever flagged. The oracle confirmed two silent wrong answers in entries
+marked inert. **A Sitrus Berry holder at or below half health eats the berry before anyone moves**, and it
+would eat one between any two actions after falling there, while the projector kept the berry. **A Mental
+Herb holder under Taunt uses the herb and drops the Taunt**, and the projector kept both. Limber, Insomnia,
+Immunity, Water Bubble and Own Tempo accepted a spec holding the very status they cure, and played the turn
+out with it. The oracle cannot even build that state; its setup has the status stripped straight away.
+
+Closed with an `update` hook, consulted from each active Pokemon at the start of the turn and after every
+action, with the census signature `onUpdate`. The signature flagged exactly those eight entries. `cures`
+declares what an entry clears, and a Pokemon holding something its own entries cure is refused, since there
+is no oracle for the cure itself. Sitrus Berry is held `unreviewed: ['update']` until berries are modelled.
+The check at the start of the turn is not redundant with the ones after each action: a holder knocked out
+before it acts is skipped afterwards, but the sim had already cured it.
+
+*Same lesson as `onTryAddVolatile`, one step further.* A signature list is only as complete as the events
+it names. Before trusting a green census, list which of the sim's events *no* signature covers. `onUpdate`
+was the one that had turned live answers wrong.
+
+### `TryHit` sat behind the checks it runs ahead of
+
+Found 2026-09-27, while opening the absorbing abilities. `blocksMove` had been put at the top of `lands`, but
+the status path checks the type chart and powder *before* it calls `lands`, and Prankster's Dark check sat
+beside it in the same step. The sim's order is `TryHit`, then type immunity, then the move-specific
+immunities (powder, Prankster), then accuracy. While the only `TryHit` handler was Psychic Terrain, the
+wrong order could not show: whichever check stopped the move first, nothing changed. An absorber changes state
+at that step, so Thunder Wave into a Ground-type Volt Absorb would have failed without healing.
+
+It is closed by making `TryHit` a step of its own, `tryHit`, called first on every path aimed at another
+Pokemon, with the absorbers' state change applied there. Moving the absorb call back behind the type check
+fails the Ground-foe comparison in `tryhit.test.ts`. *A step that only ever says no can sit anywhere among
+other steps that only say no. Once one of them can say yes-and-change-something, its position is load-bearing
+and needs a scenario that pins it.*
+
+### The census had no signature for blocking a volatile
+
+Found 2026-09-27, before flinch secondaries opened. `onTryAddVolatile` appeared in no census signature, so an
+entry that stops a volatile was invisible to the inert check. Inner Focus was supported and would have let
+every flinch through, silently, the moment volatile secondaries answered. Adding the signature flagged
+exactly Inner Focus and Own Tempo; both now declare `blocksVolatile`. *Before opening a path, check that the
+census can see every handler the path's mechanic runs through* — the reachability assertion only proves a
+declared hook is consulted, never that a handler was declared at all.
+
+### A knockout is not a faint until the hits end
+
+Found 2026-10-08, while building the ability-ignored rule. The projector treated 0 HP as fainted the moment
+it was dealt. The sim does not: a Pokemon knocked out by a hit stays in `getAllActive()` until
+`faintMessages`, which `hitStepMoveHitLoop` runs once the hit loop finishes. That is after drain, self-drops,
+secondaries, `DamagingHit` and the per-hit `Update`, and before recoil, `selfBoost` and
+`AfterMoveSecondarySelf`. No earlier rule could show the gap, because none read whether *another* Pokemon was
+still standing. Neutralizing Gas does. A holder knocked out by Close Combat still gasses while the
+attacker's self-drops land, so Contrary does not reverse them. By the time the recoil of the same Double-Edge
+lands, the gas has ended, and Rock Head spares it. Magic Guard spares Life Orb on the knockout the same way.
+
+`ActiveMove.standing` records who was up when the hits began, and a gas holder in it still counts at 0 HP
+until the hits end. It is a list rather than a flag because a Pokemon that fainted *before* the move began is
+already processed. In singles that cannot reach a hit loop, since `deliver` needs both sides standing, but in
+doubles it would.
+
+**Sheer Force is settled before the gas ends.** The sim skips Life Orb for `move.hasSheerForce`, which
+`onModifyMove` writes as the move begins, while the gas is still out. A Sheer Force holder woken partway
+through the move therefore still takes Life Orb recoil. The projector asks Sheer Force at backlash time, so
+that case refuses rather than spare the recoil. *A decision the sim makes in `onModifyMove` and reads later is
+frozen at move start. A hook that re-asks it later is right only while nothing in between can change the
+answer.*
 
 ## The bug class that dominates: handlers that never fire
 

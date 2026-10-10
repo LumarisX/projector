@@ -1,5 +1,5 @@
 import type {BoostsTable, TypeName} from '@pkmn/data';
-import type {Battle, ResolvedBattle} from './battle';
+import type {ActiveMove, Battle, ResolvedBattle} from './battle';
 import type {ConditionSet, ConditionState} from './conditions';
 import type {Classification} from './role';
 import {INVARIANT, TELEMETRY, keyEncoder, keyed} from './role';
@@ -81,10 +81,17 @@ const VITALS: Classification<BattleVitals> = {
 
 export const vitalsKey = memoized(keyEncoder(VITALS));
 
+function encodeActive(active: ActiveMove | undefined): string {
+  if (active === undefined) return ABSENT;
+  const standing = active.standing.map(place => `${place.side}.${place.position}`).join(',');
+  return `${active.user.side}.${active.user.position}${active.ignoresAbility ? '!' : ''}[${standing}]`;
+}
+
 const BATTLE: Classification<Battle> = {
   build: INVARIANT,
   vitals: keyed(vitalsKey),
   commitment: TELEMETRY,
+  active: keyed(encodeActive),
 };
 
 export const battleKey = keyEncoder(BATTLE);
@@ -93,6 +100,7 @@ const RESOLVED: Classification<ResolvedBattle> = {
   build: INVARIANT,
   vitals: keyed(vitalsKey),
   producedBy: TELEMETRY,
+  active: keyed(encodeActive),
 };
 
 export const resolvedKey = keyEncoder(RESOLVED);

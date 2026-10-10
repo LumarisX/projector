@@ -3,7 +3,19 @@ import {ABILITIES} from './abilities';
 import {CONDITIONS} from './conditions';
 import {participation, type Hook, type Participation, type Table} from './hooks';
 import {ITEMS} from './items';
-import {attacking, defending, ownConditions, pseudoWeather, selfVitals, terrain, weather, type Engagement, type Scope} from './scope';
+import {
+  attacking,
+  defending,
+  ignoringAbility,
+  ownConditions,
+  pseudoWeather,
+  selfVitals,
+  suppressed,
+  terrain,
+  weather,
+  type Engagement,
+  type Scope,
+} from './scope';
 
 export type Site = 'ability' | 'item' | 'status' | 'volatile' | 'side condition' | 'weather' | 'terrain' | 'field condition';
 
@@ -53,7 +65,13 @@ export const CONSULTED: {readonly [K in Hook]: readonly Consultation[]} = {
     {role: 'field', sites: FIELD},
   ],
   residual: AROUND,
+  update: [{role: 'self', sites: BORNE}],
+  breaks: [{role: 'self', sites: BORNE}],
+  start: [{role: 'self', sites: ['ability']}],
+  end: [{role: 'self', sites: ['ability']}],
 };
+
+const DELIVERED_TO_AN_IGNORED_ABILITY: readonly Hook[] = ['end'];
 
 export type Consulted = {
   readonly role: Role;
@@ -96,6 +114,7 @@ function present(view: Scope, site: Site): readonly ID[] {
 function gathered(view: Scope, hook: Hook, consultation: Consultation): readonly Consulted[] {
   const found: Consulted[] = [];
   for (const site of consultation.sites) {
+    if (site === 'ability' && !DELIVERED_TO_AN_IGNORED_ABILITY.includes(hook) && (suppressed(view) || ignoringAbility(view))) continue;
     for (const id of present(view, site)) {
       found.push({role: consultation.role, site, id, entry: participation(tableFor(site), site, id, hook)});
     }

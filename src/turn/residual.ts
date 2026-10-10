@@ -1,5 +1,5 @@
 import type {ID} from '@pkmn/data';
-import {ABILITIES, CONDITIONS, ITEMS, consultedBy, participation, scope} from '../mechanics';
+import {ABILITIES, CONDITIONS, ITEMS, consultedBy, engagement, ignoringAbility, participation, scope, statusStates} from '../mechanics';
 import type {ConditionFields, Participation, Residue, Scope, Table} from '../mechanics';
 import type {Distribution} from '../probability';
 import {certain, evenly, flatMap, map} from '../probability';
@@ -25,6 +25,8 @@ import {
 } from '../state';
 import {refuse} from '../refuse';
 import {permutations} from './order';
+import {restarted} from './restart';
+import {afflicted, takesStatus} from './secondary';
 import {actionSpeed} from './speed';
 
 const UNORDERED = 4294967296;
@@ -120,7 +122,7 @@ export function gathered(battle: Battle): readonly Residual[] {
     const vitals = vitalsAt(battle, place);
     if (vitals.status !== null) add(borneAt('status', place), vitals.status.id, 'held', vitals.status, place);
     for (const volatile of vitals.volatiles) add(borneAt('volatile', place), volatile.id, 'held', volatile, place);
-    add(borneAt('ability', place), vitals.ability.id, 'held', null, place);
+    if (!ignoringAbility(scope(battle, place))) add(borneAt('ability', place), vitals.ability.id, 'held', null, place);
     if (vitals.item !== null) add(borneAt('item', place), vitals.item.id, 'held', null, place);
     for (const {where, state} of ambient) {
       if (where.site === 'side' && where.side !== place.side) continue;
@@ -137,12 +139,16 @@ function blockers(view: Scope): readonly Participation[] {
 
 function worn(battle: Battle, place: Participant, source: ID, amount: number): Battle {
   const view = scope(battle, place);
+  for (const entry of blockers(view)) {
+    const healing = entry.convertsResidual?.(view, source) ?? null;
+    if (healing !== null) return mended(battle, place, healing);
+  }
   if (blockers(view).some(entry => entry.blocksResidual?.(view, source) ?? false)) return battle;
   const vitals = vitalsAt(battle, place);
   return withVitalsAt(battle, place, withHp(vitals, Math.max(0, vitals.hp - Math.max(1, Math.floor(amount)))));
 }
 
-function mended(battle: Battle, place: Participant, amount: number): Battle {
+export function mended(battle: Battle, place: Participant, amount: number): Battle {
   const raw = Math.trunc(amount > 0 && amount <= 1 ? 1 : amount);
   if (raw <= 0) return battle;
   const vitals = vitalsAt(battle, place);
@@ -157,13 +163,54 @@ function recorded(battle: Battle, residual: Residual, fields: ConditionFields): 
   return writeAt(battle, residual.where, condition(residual.id, {...current.state, ...fields}), 'a residual');
 }
 
+function cured(battle: Battle, place: Participant): Battle {
+  const status = vitalsAt(battle, place).status;
+  return status === null ? battle : clearAt(battle, borneAt('status', place), status.id, 'a residual');
+}
+
+function settledResidue(battle: Battle, place: Participant, source: ID, residue: Residue): Battle {
+  switch (residue.kind) {
+    case 'cure':
+      return cured(battle, place);
+    case 'heal':
+      return mended(battle, place, residue.amount);
+    case 'damage':
+      return worn(battle, place, source, residue.amount);
+    case 'status':
+      return inflictedOn(battle, place, residue.status);
+  }
+}
+
+function inflictedOn(battle: Battle, place: Participant, status: ID): Battle {
+  if (!takesStatus(engagement(battle, place, place), null, status)) return battle;
+  const states = statusStates(status);
+  const only = states[0];
+  if (states.length !== 1 || only === undefined) refuse(`a residual that inflicts "${status}" would branch over its length, which this does not model`);
+  return afflicted(battle, place, status, only, null, 'a residual');
+}
+
+function weatheredAt(battle: Battle, weather: ID, place: Participant): Battle {
+  let next = battle;
+  for (const {id, entry} of consultedBy(scope(battle, place), 'residual')) {
+    if (fainted(vitalsAt(next, place))) break;
+    const residue = entry.weathered?.(scope(next, place), weather) ?? null;
+    if (residue !== null) next = settledResidue(next, place, id, residue);
+  }
+  return next;
+}
+
 function ran(battle: Battle, residual: Residual, place: Participant): Battle {
   const hook = residual.role === 'upkeep' ? residual.entry.upkeep : residual.entry.residual;
-  if (hook === undefined) return battle;
-  const residue: Residue | null = hook(scope(battle, place));
-  if (residue === null) return battle;
-  const next = residue.state === null ? battle : recorded(battle, residual, residue.state);
-  return residue.kind === 'heal' ? mended(next, place, residue.amount) : worn(next, place, residual.id, residue.amount);
+  let next = battle;
+  const residue: Residue | null = hook === undefined ? null : hook(scope(battle, place));
+  if (residue !== null) {
+    const recordedState = residue.state === null ? next : recorded(next, residual, residue.state);
+    next = settledResidue(recordedState, place, residual.id, residue);
+  }
+  if (residual.role === 'upkeep' && residual.where.site === 'weather' && !fainted(vitalsAt(next, place))) {
+    next = weatheredAt(next, residual.id, place);
+  }
+  return next;
 }
 
 function reached(battle: Battle, residual: Residual): readonly Participant[] {
@@ -173,7 +220,7 @@ function reached(battle: Battle, residual: Residual): readonly Participant[] {
   return [...wanted].sort((a, b) => actionSpeed(battle, b) - actionSpeed(battle, a));
 }
 
-function wipedOut(battle: Battle): boolean {
+export function wipedOut(battle: Battle): boolean {
   return ([0, 1] as const).some(side => sideVitals(battle, side).pokemon.every(vitals => fainted(vitals)));
 }
 
@@ -193,7 +240,7 @@ function applied(battle: Battle, residual: Residual): Battle {
   }
   for (const place of reached(next, residual)) {
     if (fainted(vitalsAt(next, place))) continue;
-    next = ran(next, residual, place);
+    next = restarted(ran(next, residual, place), 'residual');
   }
   return next;
 }

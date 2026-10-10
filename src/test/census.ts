@@ -99,6 +99,7 @@ export const SIGNATURES: {readonly [K in Hook]: readonly Signature[]} = {
       reads: /status|'brn'|'par'|'psn'|'tox'|'slp'|'frz'/,
     },
     {names: ['onAfterSetStatus', 'onAnyAfterSetStatus', 'onSourceAfterSetStatus']},
+    {names: ['onTryAddVolatile', 'onAnyTryAddVolatile', 'onFoeTryAddVolatile', 'onSourceTryAddVolatile']},
     {names: ['onModifyMove', 'onAnyModifyMove', 'onSourceModifyMove'], reads: /secondar/},
   ],
   damagingHit: [{names: ['onDamagingHit', 'onSourceDamagingHit', 'onAnyDamagingHit']}],
@@ -120,8 +121,12 @@ export const SIGNATURES: {readonly [K in Hook]: readonly Signature[]} = {
       ],
     },
   ],
+  update: [{names: ['onUpdate', 'onAnyUpdate']}],
+  breaks: [{names: ['onModifyMove', 'onAnyModifyMove', 'onSourceModifyMove'], reads: /ignoreAbility/}],
+  start: [{names: ['onStart']}],
+  end: [{names: ['onEnd']}],
   residual: [
-    {names: ['onResidual', 'onFieldResidual', 'onSideResidual', 'onAnyResidual']},
+    {names: ['onResidual', 'onFieldResidual', 'onSideResidual', 'onAnyResidual', 'onWeather']},
     {names: ['onDamage', 'onAnyDamage', 'onSourceDamage', 'onTryHeal', 'onSourceTryHeal', 'onAnyTryHeal']},
     {names: ['onImmunity'], reads: /'sandstorm'|'hail'|'snowscape'/},
   ],
@@ -152,11 +157,23 @@ export function entryFor(kind: string, id: string): object | undefined {
   return found.exists ? (found as unknown as object) : undefined;
 }
 
+export function onlyLogs(handler: unknown): boolean {
+  if (typeof handler !== 'function') return false;
+  const body = String(handler)
+    .replace(/^[^{]*\{/, '')
+    .replace(/\}\s*$/, '');
+  const left = body
+    .replace(/this\.add\([^;]*\);/g, '')
+    .replace(/if\s*\([^{]*\)\s*\{/g, '')
+    .replace(/[\s{}]/g, '');
+  return left === '';
+}
+
 function matches(entry: object, signature: Signature): boolean {
   const holder = entry as {readonly [key: string]: unknown};
   for (const name of signature.names) {
     const handler = holder[name];
-    if (handler === undefined) continue;
+    if (handler === undefined || onlyLogs(handler)) continue;
     if (signature.reads === undefined) return true;
     if (typeof handler !== 'function') return true;
     if (signature.reads.test(String(handler))) return true;
@@ -204,13 +221,29 @@ function place(found: Map<string, Set<Site>>, holder: unknown): void {
   if (Array.isArray(secondaries)) for (const secondary of secondaries) place(found, secondary);
 }
 
+const ADDS_VOLATILE = /addVolatile\(['"](\w+)['"]/g;
+
+function placeAdded(found: Map<string, Set<Site>>, holder: object): void {
+  for (const handler of Object.values(holder)) {
+    if (typeof handler !== 'function') continue;
+    for (const [, id] of String(handler).matchAll(ADDS_VOLATILE)) {
+      const sites = found.get(toID(id)) ?? new Set<Site>();
+      sites.add('volatile');
+      found.set(toID(id), sites);
+    }
+  }
+}
+
 let placed: Map<string, Set<Site>> | null = null;
 
 function placements(): Map<string, Set<Site>> {
   if (placed !== null) return placed;
   const found = new Map<string, Set<Site>>();
   for (const move of sim.moves.all()) place(found, move);
-  for (const ability of sim.abilities.all()) place(found, ability);
+  for (const ability of sim.abilities.all()) {
+    place(found, ability);
+    placeAdded(found, ability);
+  }
   for (const item of sim.items.all()) place(found, item);
   placed = found;
   return found;

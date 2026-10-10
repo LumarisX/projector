@@ -5,10 +5,33 @@ import type {Participant, SideIndex, TeamSlot} from './ids';
 import type {BattleVitals, FieldVitals, PokemonVitals, SideVitals} from './vitals';
 import {pp} from './vitals';
 
+export type ActiveMove = {
+  readonly user: Participant;
+  readonly ignoresAbility: boolean;
+  readonly standing: readonly Participant[];
+};
+
 export type BattleState = {
   readonly build: BattleBuild;
   readonly vitals: BattleVitals;
+  readonly active?: ActiveMove;
 };
+
+export function withActive<T extends BattleState>(state: T, active: ActiveMove): T {
+  return {...state, active};
+}
+
+export function withStanding<T extends BattleState>(state: T, standing: readonly Participant[]): T {
+  const active = state.active;
+  if (active === undefined) throw new Error('only a move in progress can hold a faint until its hits end');
+  return {...state, active: {...active, standing}};
+}
+
+export function withoutActive<T extends BattleState>(state: T): T {
+  if (state.active === undefined) return state;
+  const {active: _cleared, ...rest} = state;
+  return rest as T;
+}
 
 export type Battle = BattleState & {
   readonly commitment: Commitment;

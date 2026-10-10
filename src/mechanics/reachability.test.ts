@@ -40,6 +40,7 @@ describe('nothing declares a hook no step consults', () => {
     expect(sitesOf('condition', 'brn')).toEqual(['status']);
     expect(sitesOf('condition', 'reflect')).toEqual(['side condition']);
     expect(sitesOf('condition', 'confusion')).toEqual(['volatile']);
+    expect(sitesOf('condition', 'flashfire')).toEqual(['volatile']);
     expect(sitesOf('condition', 'sunnyday')).toEqual(['weather']);
     expect(sitesOf('condition', 'grassyterrain')).toEqual(['terrain']);
     expect(sitesOf('condition', 'trickroom')).toEqual(['field condition']);

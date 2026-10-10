@@ -17,7 +17,7 @@ import {
   type Residue,
   type Table,
 } from './hooks';
-import {attacking, defending, grounded, hasAbility, ownConditions, selfBuild, selfDirected, selfVitals, type Scope} from './scope';
+import {acrossSides, attacking, defending, grounded, hasAbility, ownConditions, selfBuild, selfDirected, selfVitals, type Scope} from './scope';
 import {CONFUSION, FREEZE, HAIL, SANDSTORM, SLEEP, typeBlocks} from './status';
 
 const WEAKENED_BY_GRASS: readonly string[] = ['earthquake', 'bulldoze', 'magnitude'];
@@ -33,6 +33,8 @@ function SCREEN(category: 'Physical' | 'Special'): Participation {
 }
 
 const QUICK_FEET = 'quickfeet' as ID;
+
+const FLASH_FIRE = 'flashfire' as ID;
 
 const EARLY_BIRD = 'earlybird' as ID;
 
@@ -64,9 +66,11 @@ const ASLEEP: Participation = {
   },
 };
 
+const POLAR_FLARE = 'polarflare' as ID;
+
 const FROZEN: Participation = {
-  unreviewed: ['damagingHit'],
   prevents: (_view, move) => ({stops: move.flags['defrost'] === 1 ? NEVER : THAW, ends: true}),
+  damagingHit: (_view, move) => (move.type === 'Fire' && move.category !== 'Status' && move.id !== POLAR_FLARE ? {kind: 'cure'} : null),
 };
 
 const CONFUSED: Participation = {
@@ -97,7 +101,7 @@ function stung(view: Scope): Residue {
   return damages(Math.max(1, Math.floor(maxhp(selfBuild(view)) / 16)) * stage, {stage});
 }
 
-const NEUTRAL = ['trickroom', 'stealthrock', 'spikes', 'toxicspikes', 'stickyweb'];
+const NEUTRAL = ['trickroom', 'stealthrock', 'spikes', 'toxicspikes', 'stickyweb', 'gastroacid'];
 
 const neutral: {[id: string]: Participation} = {};
 for (const id of NEUTRAL) neutral[id] = INERT;
@@ -122,7 +126,10 @@ export const CONDITIONS: Table = {
     blocksStatus: (_view, _move, status) => status === FREEZE,
     upkeep: () => null,
   },
-  safeguard: {blocksStatus: (_view, move) => !move.infiltrates},
+  safeguard: {
+    blocksStatus: (view, move) => !(move?.infiltrates ?? false) && !selfDirected(view),
+    blocksVolatile: (view, move, volatile) => volatile === CONFUSION && !move.infiltrates && !selfDirected(view),
+  },
   raindance: {
     weatherModifyDamage: (_view, move) => (move.type === 'Water' ? chained(0x1800) : move.type === 'Fire' ? chained(0x800) : null),
     upkeep: () => null,
@@ -150,7 +157,7 @@ export const CONDITIONS: Table = {
   substitute: {unreviewed: ['hit', 'boost']},
   protect: {unreviewed: ['hit', 'boost']},
   psychicterrain: {
-    unreviewed: ['hit'],
+    blocksMove: (view, move, priority) => acrossSides(view) && priority > 0 && move.target !== 'self' && grounded(defending(view)),
     damageOrder: 6,
     basePower: (view, move) => (move.type === 'Psychic' && grounded(attacking(view)) ? chained(0x14cd) : null),
   },
@@ -158,6 +165,7 @@ export const CONDITIONS: Table = {
     damageOrder: 6,
     basePower: (view, move) => (move.type === 'Dragon' && grounded(defending(view)) ? chained(0x800) : null),
     blocksStatus: view => grounded(defending(view)),
+    blocksVolatile: (view, _move, volatile) => volatile === CONFUSION && grounded(defending(view)),
   },
   grassyterrain: {
     damageOrder: 6,
@@ -176,6 +184,11 @@ export const CONDITIONS: Table = {
       if (covering.some(condition => condition.id === (move.category === 'Physical' ? REFLECT : LIGHT_SCREEN))) return null;
       return chained(0x800);
     },
+  },
+  flashfire: {
+    damageOrder: 5,
+    modifyStat: (view, move, stat) =>
+      (stat === 'atk' || stat === 'spa') && move.type === 'Fire' && hasAbility(attacking(view), FLASH_FIRE) ? chained(0x1800) : null,
   },
   focusenergy: {critRatio: (_view, _move, ratio) => ratio + 2},
   laserfocus: {critRatio: () => 5},

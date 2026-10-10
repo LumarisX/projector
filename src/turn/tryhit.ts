@@ -1,0 +1,49 @@
+import type {Move} from '@pkmn/data';
+import {abilityKept, consultedIn, defending, engagement, selfDirected} from '../mechanics';
+import type {Absorption, Engagement, Participation} from '../mechanics';
+import type {Battle, Participant} from '../state';
+import {borneAt, fresh, hasCondition, vitalsAt, writeAt} from '../state';
+import {shifted} from './boosts';
+import {priorityOf} from './order';
+import {mended} from './residual';
+import {attacked} from './target';
+
+export type Tried = {
+  readonly battle: Battle;
+  readonly stopped: boolean;
+};
+
+function consulted(view: Engagement): readonly Participation[] {
+  return consultedIn(view, 'hit').map(({entry}) => entry);
+}
+
+function absorbed(battle: Battle, place: Participant, target: Participant, move: Move, absorption: Absorption): Battle {
+  switch (absorption.kind) {
+    case 'heal':
+      return mended(battle, target, absorption.amount);
+    case 'boost':
+      return shifted(battle, place, target, move, absorption.boosts).battle;
+    case 'volatile':
+      if (hasCondition(vitalsAt(battle, target).volatiles, absorption.id)) return battle;
+      return writeAt(battle, borneAt('volatile', target), fresh(battle.build.gen, absorption.id), `the move "${move.name}"`);
+  }
+}
+
+export const OWN_TRY_HIT: {readonly [move: string]: (view: Engagement) => boolean} = {
+  gastroacid: view => abilityKept(defending(view)),
+};
+
+export function tryHit(battle: Battle, place: Participant, move: Move): Tried {
+  const target = attacked(battle, place, move);
+  const view = engagement(battle, place, target);
+  if (selfDirected(view)) return {battle, stopped: false};
+  if (OWN_TRY_HIT[move.id]?.(view) ?? false) return {battle, stopped: true};
+  const entries = consulted(view);
+  const priority = priorityOf(battle, place, move);
+  if (entries.some(entry => entry.blocksMove?.(view, move, priority) ?? false)) return {battle, stopped: true};
+  for (const entry of entries) {
+    const absorption = entry.absorbs?.(view, move) ?? null;
+    if (absorption !== null) return {battle: absorbed(battle, place, target, move, absorption), stopped: true};
+  }
+  return {battle, stopped: false};
+}

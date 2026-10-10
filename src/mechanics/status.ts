@@ -19,6 +19,10 @@ export const SANDSTORM = 'sandstorm' as ID;
 
 export const HAIL = 'hail' as ID;
 
+export const PRANKSTER = 'prankster' as ID;
+
+export const POWDER = 'powder' as ID;
+
 type Immunity = {readonly types: readonly TypeName[]; readonly since: number};
 
 const IMMUNE: {readonly [id: string]: Immunity} = {
@@ -29,6 +33,8 @@ const IMMUNE: {readonly [id: string]: Immunity} = {
   [FREEZE]: {types: ['Ice'], since: 1},
   [SANDSTORM]: {types: ['Ground', 'Rock', 'Steel'], since: 2},
   [HAIL]: {types: ['Ice'], since: 3},
+  [PRANKSTER]: {types: ['Dark'], since: 7},
+  [POWDER]: {types: ['Grass'], since: 6},
 };
 
 export function typeBlocks(gen: number, id: ID, types: readonly TypeName[]): boolean {

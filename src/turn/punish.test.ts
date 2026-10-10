@@ -3,7 +3,7 @@ import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
 import {marginal, toNumber} from '../probability';
 import {vitalsAt} from '../state';
-import {ATTACKER, attackerHps, projected, simulated} from '../test/comparison';
+import {ATTACKER, attackerHps, projected, simulated, turnDifference} from '../test/comparison';
 import {executeMove} from './execute';
 
 function spec(attacker: PokemonSpec, move: string, defender: PokemonSpec): BattleSpec {
@@ -77,26 +77,50 @@ describe('what a target does back to its attacker matches the sim', () => {
   });
 });
 
+describe('what a hit sets off in its target matches the sim, whole turn', () => {
+  const BLISSEY: PokemonSpec = {species: 'Blissey', ability: 'Natural Cure'};
+
+  function hit(attacker: PokemonSpec, move: string, holder: PokemonSpec, conditions?: BattleSpec['p1']['conditions']): BattleSpec {
+    const scenario = spec(attacker, move, holder);
+    return conditions === undefined ? scenario : {...scenario, p1: {...scenario.p1, conditions}};
+  }
+
+  const cases: readonly {readonly what: string; readonly spec: BattleSpec}[] = [
+    {what: 'Static ignoring a move that makes no contact', spec: hit(GARCHOMP, 'Earthquake', {...BLISSEY, ability: 'Static'})},
+    {what: 'Static unable to paralyse an Electric attacker', spec: hit({species: 'Jolteon', ability: 'Volt Absorb'}, 'Double Kick', {...BLISSEY, ability: 'Static'})},
+    {what: 'Static on an attacker that already has a status', spec: hit({...GARCHOMP, status: 'brn'}, 'Dragon Claw', {...BLISSEY, ability: 'Static'})},
+    {what: 'Static still firing when the hit knocks its holder out', spec: hit(GARCHOMP, 'Dragon Claw', {...BLISSEY, ability: 'Static', hp: 1})},
+    {what: 'Static against an attacker behind Safeguard', spec: hit(GARCHOMP, 'Dragon Claw', {...BLISSEY, ability: 'Static'}, ['safeguard'])},
+    {what: 'Flame Body unable to burn a Fire attacker', spec: hit({species: 'Arcanine', ability: 'Flash Fire'}, 'Wild Charge', {...BLISSEY, ability: 'Flame Body'})},
+    {what: 'Effect Spore, with each sleep length', spec: hit(GARCHOMP, 'Dragon Claw', {...BLISSEY, ability: 'Effect Spore'})},
+    {what: 'Effect Spore unable to reach a Grass attacker', spec: hit({species: 'Meowscarada', ability: 'Overgrow'}, 'Leaf Blade', {...BLISSEY, ability: 'Effect Spore'})},
+    {what: 'Stamina on every hit of a multi-hit move', spec: hit(URSHIFU, 'Surging Strikes', {...BLISSEY, ability: 'Stamina'})},
+    {what: 'Justified after a Rocky Helmet has knocked the attacker out', spec: hit({...GARCHOMP, hp: 1}, 'Crunch', {...BLISSEY, ability: 'Justified', item: 'Rocky Helmet'})},
+    {what: 'Weak Armor already at its Defense floor, next to a secondary drop', spec: hit(GARCHOMP, 'Crunch', {...BLISSEY, ability: 'Weak Armor', boosts: {def: -5}})},
+    {
+      what: 'Stamina at its Defense floor, which a secondary drop reaches first',
+      spec: hit({...GARCHOMP, level: 20, evs: {}}, 'Crunch', {...BLISSEY, ability: 'Stamina', boosts: {def: -6}}),
+    },
+    {what: 'Weak Armor ignoring a special hit', spec: hit(GARCHOMP, 'Dragon Pulse', {...BLISSEY, ability: 'Weak Armor'})},
+    {what: 'Gooey against a Clear Body attacker', spec: hit({...GARCHOMP, ability: 'Clear Body'}, 'Dragon Claw', {...BLISSEY, ability: 'Gooey'})},
+    {what: 'Gooey provoking a Defiant attacker', spec: hit({...GARCHOMP, ability: 'Defiant'}, 'Dragon Claw', {...BLISSEY, ability: 'Gooey'})},
+    {what: 'Gooey against an attacker behind Mist', spec: hit(GARCHOMP, 'Dragon Claw', {...BLISSEY, ability: 'Gooey'}, ['mist'])},
+    {what: 'a frozen target thawed by a Fire hit', spec: hit(GARCHOMP, 'Flamethrower', {...BLISSEY, status: 'frz'})},
+    {what: 'the other side never moving once a Life Orb has knocked out the last attacker', spec: hit({...GARCHOMP, hp: 1, item: 'Life Orb'}, 'Dragon Claw', BLISSEY)},
+    {what: 'a frozen target a non-Fire hit leaves frozen', spec: hit(GARCHOMP, 'Dragon Claw', {...BLISSEY, status: 'frz'})},
+  ];
+
+  for (const {what, spec: scenario} of cases) {
+    it(`agrees on ${what}`, () => {
+      expect(turnDifference(scenario)).toBeNull();
+    }, 300_000);
+  }
+});
+
 describe('a target is refused whatever answer this cannot make for it', () => {
   function executing(defender: PokemonSpec, move = 'Dragon Claw'): () => unknown {
     return () => executeMove(resolve(spec(GARCHOMP, move, defender)), ATTACKER);
   }
-
-  it('refuses Static, whose answer is a branch this does not model', () => {
-    expect(executing({species: 'Blissey', ability: 'Static'})).toThrow(/has not been reviewed for damagingHit/);
-  });
-
-  it('refuses Flame Body for the same reason', () => {
-    expect(executing({species: 'Blissey', ability: 'Flame Body'})).toThrow(/has not been reviewed for damagingHit/);
-  });
-
-  it('refuses a Weakness Policy, whose answer is a boost this does not model', () => {
-    expect(executing({species: 'Blissey', ability: 'Natural Cure', item: 'Weakness Policy'})).toThrow(/has not been reviewed for damagingHit/);
-  });
-
-  it('refuses a frozen target, which thaws to a Fire hit', () => {
-    expect(executing({species: 'Blissey', ability: 'Natural Cure', status: 'frz'})).toThrow(/has not been reviewed for damagingHit/);
-  });
 
   it('refuses an Air Balloon, which is immune to Ground before any of this', () => {
     expect(executing({species: 'Blissey', ability: 'Natural Cure', item: 'Air Balloon'})).toThrow(/"airballoon" has not been reviewed/);

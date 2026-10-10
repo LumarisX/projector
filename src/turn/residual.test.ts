@@ -144,6 +144,6 @@ describe('the residual step refuses what it cannot answer', () => {
   });
 
   it('refuses an effect it has never been shown', () => {
-    expect(() => residuals(resolve(idling({...BLISSEY, item: 'Flame Orb'}, SLOWBRO)))).toThrow(/is not supported/);
+    expect(() => residuals(resolve(idling({...BLISSEY, item: 'Sticky Barb'}, SLOWBRO)))).toThrow(/is not supported/);
   });
 });

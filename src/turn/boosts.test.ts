@@ -17,12 +17,30 @@ const BISHARP: PokemonSpec = {species: 'Bisharp', ability: 'Defiant'};
 
 const MILOTIC: PokemonSpec = {species: 'Milotic', ability: 'Competitive'};
 
+const SERPERIOR: PokemonSpec = {species: 'Serperior', ability: 'Contrary'};
+
+const SIMPLE: PokemonSpec = {species: 'Clefable', ability: 'Simple'};
+
+const HYPER_CUTTER: PokemonSpec = {species: 'Registeel', ability: 'Hyper Cutter'};
+
+const BIG_PECKS: PokemonSpec = {species: 'Milotic', ability: 'Big Pecks'};
+
+const AMULET: PokemonSpec = {species: 'Hitmonlee', ability: 'Limber', item: 'Clear Amulet'};
+
+const PRANKSTER: PokemonSpec = {species: 'Whimsicott', ability: 'Prankster'};
+
+const SABLEYE: PokemonSpec = {species: 'Sableye', ability: 'Keen Eye'};
+
 function spec(attacker: PokemonSpec, move: string, defender: PokemonSpec = BLISSEY, answer = 'Splash'): BattleSpec {
   return {
     gen,
     p1: {team: {level: 100, evs: {atk: 252, spa: 252}, ...attacker}, action: move},
     p2: {team: {level: 100, evs: {hp: 252}, ...defender}, action: answer},
   };
+}
+
+function onTerrain(scenario: BattleSpec): BattleSpec {
+  return {...scenario, field: {terrain: 'psychicterrain'}};
 }
 
 function behindMist(scenario: BattleSpec): BattleSpec {
@@ -75,6 +93,32 @@ describe('a move that moves a stat matches the sim', () => {
     {what: 'a secondary drop that wakes Defiant', spec: spec(BLISSEY, 'Shadow Ball', BISHARP)},
     {what: 'a spread move dropping its own stats in singles', spec: spec({species: 'Gholdengo', ability: 'Levitate'}, 'Make It Rain')},
     {what: 'a move that boosts its user once it is done', spec: spec({species: 'Kommo-o', ability: 'Levitate'}, 'Clanging Scales')},
+    {what: 'Hyper Cutter keeping attack but not defense', spec: spec(GARCHOMP, 'Tickle', HYPER_CUTTER)},
+    {what: 'Big Pecks keeping defense but not attack', spec: spec(GARCHOMP, 'Tickle', BIG_PECKS)},
+    {what: 'Keen Eye declining an accuracy drop', spec: spec(GARCHOMP, 'Sand Attack', {species: 'Corviknight', ability: 'Keen Eye'})},
+    {what: 'Clear Amulet declining a drop from the foe', spec: spec(GARCHOMP, 'Growl', AMULET)},
+    {what: 'Clear Amulet leaving the holder its own drop', spec: spec({...AMULET, item: 'Clear Amulet'}, 'Close Combat')},
+    {what: 'Clear Amulet declining a secondary drop', spec: spec(BLISSEY, 'Shadow Ball', AMULET)},
+    {what: 'Contrary turning a drop from the foe into a raise', spec: spec(GARCHOMP, 'Growl', SERPERIOR)},
+    {what: 'Contrary turning its own raise into a drop', spec: spec(SERPERIOR, 'Swords Dance')},
+    {what: 'Contrary turning its own recoil drop into a raise', spec: spec(SERPERIOR, 'Leaf Storm')},
+    {what: 'Contrary against a drop capped at the ceiling', spec: spec(GARCHOMP, 'Growl', {...SERPERIOR, boosts: {atk: 6}})},
+    {what: 'Contrary behind Mist, which lets the raise through', spec: behindMist(spec(GARCHOMP, 'Growl', SERPERIOR))},
+    {what: 'Simple doubling its own raise', spec: spec(SIMPLE, 'Swords Dance')},
+    {what: 'Simple doubling a raise past the ceiling', spec: spec({...SIMPLE, boosts: {atk: 3}}, 'Swords Dance')},
+    {what: 'Simple doubling a drop from the foe', spec: spec(GARCHOMP, 'Growl', SIMPLE)},
+    {what: 'Simple doubling a secondary drop', spec: spec(BLISSEY, 'Shadow Ball', SIMPLE)},
+    {what: 'Prankster dropping a foe that is not Dark', spec: spec(PRANKSTER, 'Growl')},
+    {what: 'Prankster turned away by a Dark foe', spec: spec(PRANKSTER, 'Growl', SABLEYE)},
+    {what: 'Prankster turned away before a move that can miss', spec: spec(PRANKSTER, 'Screech', SABLEYE)},
+    {what: 'Prankster raising a Dark user, which is not turned away', spec: spec({...SABLEYE, ability: 'Prankster'}, 'Swords Dance')},
+    {what: 'a Dark foe without Prankster behind it', spec: spec(GARCHOMP, 'Growl', SABLEYE)},
+    {what: 'Psychic Terrain stopping a Prankster drop at a grounded foe', spec: onTerrain(spec(PRANKSTER, 'Growl'))},
+    {what: 'Psychic Terrain letting a Prankster drop reach an airborne foe', spec: onTerrain(spec(PRANKSTER, 'Growl', {species: 'Corviknight', ability: 'Pressure'}))},
+    {what: 'Psychic Terrain leaving a Prankster raise on its user alone', spec: onTerrain(spec(PRANKSTER, 'Swords Dance'))},
+    {what: 'Psychic Terrain leaving an ordinary drop alone', spec: onTerrain(spec(GARCHOMP, 'Growl'))},
+    {what: 'Psychic Terrain stopping a priority hit', spec: onTerrain(spec(GARCHOMP, 'Quick Attack'))},
+    {what: 'Psychic Terrain letting a priority hit reach an airborne foe', spec: onTerrain(spec(GARCHOMP, 'Quick Attack', {species: 'Corviknight', ability: 'Pressure'}))},
   ];
 
   for (const {what, spec: scenario} of cases) {
@@ -112,6 +156,25 @@ describe('what the boost step does is visible in the states it reaches', () => {
     expect(boostsOf(spec(BLISSEY, 'Shadow Ball', GARCHOMP), 'defender')).toEqual(['', 'spd-1']);
   });
 
+  it('inverts a drop from the foe under Contrary', () => {
+    expect(boostsOf(spec(GARCHOMP, 'Growl', SERPERIOR), 'defender')).toEqual(['atk+1']);
+  });
+
+  it('doubles a raise under Simple and still clamps at six', () => {
+    expect(boostsOf(spec(SIMPLE, 'Swords Dance'), 'attacker')).toEqual(['atk+4']);
+    expect(boostsOf(spec({...SIMPLE, boosts: {atk: 3}}, 'Swords Dance'), 'attacker')).toEqual(['atk+6']);
+  });
+
+  it('turns a Prankster move away from a Dark foe before accuracy is rolled', () => {
+    const outcomes = support(executeMove(resolve(spec(PRANKSTER, 'Screech', SABLEYE)), ATTACKER));
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0]!.value.landed).toBe(false);
+  });
+
+  it('declines only the stat a single-stat guard names', () => {
+    expect(boostsOf(spec(GARCHOMP, 'Tickle', HYPER_CUTTER), 'defender')).toEqual(['def-1']);
+  });
+
   it('boosts a multi-hit user once the whole move is done, not once per hit', () => {
     expect(boostsOf(spec({species: 'Dragapult', ability: 'Clear Body'}, 'Scale Shot'), 'attacker')).toEqual(['', 'def-1,spe+1']);
   });
@@ -121,7 +184,7 @@ describe('a boost this cannot answer for is refused rather than dropped', () => 
   const used = (attacker: PokemonSpec, move: string, defender: PokemonSpec) => () => executeMove(resolve(spec(attacker, move, defender)), ATTACKER);
 
   it('refuses a drop aimed through a Substitute', () => {
-    expect(used(GARCHOMP, 'Growl', {...BLISSEY, volatiles: ['substitute']})).toThrow(/has not been reviewed for boost/);
+    expect(used(GARCHOMP, 'Growl', {...BLISSEY, volatiles: ['substitute']})).toThrow(/"substitute" has not been reviewed for hit/);
   });
 
   it('refuses a drop aimed at an ability it has not reviewed for boosts', () => {
@@ -129,7 +192,7 @@ describe('a boost this cannot answer for is refused rather than dropped', () => 
   });
 
   it('refuses a drop aimed at an ability it has never been shown', () => {
-    expect(used(GARCHOMP, 'Growl', {species: 'Serperior', ability: 'Contrary'})).toThrow(/not supported/);
+    expect(used(GARCHOMP, 'Growl', {species: 'Corviknight', ability: 'Mirror Armor'})).toThrow(/not supported/);
   });
 
   it('refuses a status move that boosts and sets something else at once', () => {

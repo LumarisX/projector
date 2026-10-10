@@ -4,6 +4,7 @@ import {support, toNumber} from '../probability';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
 import {oracleScenario, runTurn} from '../test/oracle';
+import {turnDifference} from '../test/comparison';
 import type {Ordering} from './order';
 import {PRIORITY_SHIFTING, actionOrder, movePriority, ranks} from './order';
 
@@ -70,6 +71,13 @@ describe('distinct speeds order without branching', () => {
     },
     {name: 'Trick Room reversing', spec: spec(FAST, 'Tackle', SLOW, 'Tackle', {pseudoWeather: ['trickroom']})},
     {name: 'Trick Room with priority still ahead', spec: spec(FAST, 'Quick Attack', SLOW, 'Tackle', {pseudoWeather: ['trickroom']})},
+    {name: 'Gale Wings at full health', spec: spec({...SLOW, ability: 'Gale Wings'}, 'Brave Bird', FAST, 'Tackle')},
+    {name: 'Gale Wings below full health', spec: spec({...SLOW, ability: 'Gale Wings', hp: 100}, 'Brave Bird', FAST, 'Tackle')},
+    {name: 'Gale Wings on a move that is not Flying', spec: spec({...SLOW, ability: 'Gale Wings'}, 'Tackle', FAST, 'Tackle')},
+    {name: 'Triage outranking a priority move', spec: spec({...SLOW, ability: 'Triage'}, 'Drain Punch', FAST, 'Quick Attack')},
+    {name: 'Triage on a move that does not heal', spec: spec({...SLOW, ability: 'Triage'}, 'Tackle', FAST, 'Tackle')},
+    {name: 'Prankster on a status move', spec: spec({...SLOW, ability: 'Prankster'}, 'Growl', FAST, 'Tackle')},
+    {name: 'Prankster on a damaging move', spec: spec({...SLOW, ability: 'Prankster'}, 'Tackle', FAST, 'Tackle')},
   ];
 
   it('settles on one order', () => {
@@ -91,9 +99,59 @@ describe('distinct speeds order without branching', () => {
   });
 
   it('ranks priority above speed rather than folding them together', () => {
-    const ranked = ranks(resolve(spec(FAST, 'Tackle', SLOW, 'Quick Attack')));
+    const ranked = support(ranks(resolve(spec(FAST, 'Tackle', SLOW, 'Quick Attack'))))[0]!.value;
     expect(ranked.map(rank => rank.priority)).toEqual([0, 1]);
     expect(ranked[0]!.speed).toBeGreaterThan(ranked[1]!.speed);
+  });
+});
+
+describe('fractional priority breaks ties inside a bracket and matches the sim', () => {
+  const RACER: PokemonSpec = {species: 'Garchomp'};
+  const STALL: PokemonSpec = {...RACER, ability: 'Stall'};
+  const DRAW: PokemonSpec = {...SLOW, ability: 'Quick Draw'};
+  const CLAW: PokemonSpec = {...SLOW, item: 'Quick Claw'};
+
+  const sorted = (battle: BattleSpec) => [...orderings(battle)].sort((a, b) => a.order.localeCompare(b.order));
+
+  const duel = (p1: PokemonSpec, p1move: string, p2: PokemonSpec, p2move: string) => spec({...p1, hp: 1}, p1move, {...p2, hp: 1}, p2move);
+
+  const cases: readonly {readonly what: string; readonly spec: BattleSpec}[] = [
+    {what: 'Stall giving up a race it would win', spec: duel(STALL, 'Tackle', SLOW, 'Tackle')},
+    {what: 'Stall on both sides, falling back to speed', spec: duel(STALL, 'Tackle', {...SLOW, ability: 'Stall'}, 'Tackle')},
+    {what: 'Stall under a priority move', spec: duel(STALL, 'Quick Attack', SLOW, 'Tackle')},
+    {what: 'Quick Draw going first some of the time', spec: duel(DRAW, 'Tackle', RACER, 'Tackle')},
+    {what: 'Quick Draw on a status move, which never rolls', spec: duel(DRAW, 'Growl', RACER, 'Tackle')},
+    {what: 'Quick Draw against a priority move it cannot pass', spec: duel(DRAW, 'Tackle', RACER, 'Quick Attack')},
+    {what: 'Quick Claw going first some of the time', spec: duel(CLAW, 'Tackle', RACER, 'Tackle')},
+    {what: 'Quick Claw on a status move', spec: duel(CLAW, 'Growl', RACER, 'Tackle')},
+    {what: 'Quick Claw lifting a Stall holder', spec: duel({...CLAW, ability: 'Stall'}, 'Tackle', RACER, 'Tackle')},
+    {what: 'Quick Claw behind a Quick Draw that already fired', spec: duel({...DRAW, item: 'Quick Claw'}, 'Tackle', RACER, 'Tackle')},
+    {what: 'Quick Claw on both sides', spec: duel(CLAW, 'Tackle', {...RACER, item: 'Quick Claw'}, 'Tackle')},
+  ];
+
+  for (const {what, spec: scenario} of cases) {
+    it(`agrees on ${what}`, () => {
+      expect(turnDifference(scenario)).toBeNull();
+    }, 120_000);
+  }
+
+  it('puts Quick Draw ahead three times in ten', () => {
+    expect(sorted(spec(DRAW, 'Tackle', RACER, 'Tackle'))).toEqual([
+      {order: 'p1>p2', probability: 0.3},
+      {order: 'p2>p1', probability: 0.7},
+    ]);
+  });
+
+  it('rolls Quick Claw only when Quick Draw has not already lifted the holder', () => {
+    expect(sorted(spec({...DRAW, item: 'Quick Claw'}, 'Tackle', RACER, 'Tackle'))).toEqual([
+      {order: 'p1>p2', probability: 0.44},
+      {order: 'p2>p1', probability: 0.56},
+    ]);
+  });
+
+  it('ties two lifted sides again and falls back to speed', () => {
+    const lifted = orderings(spec(CLAW, 'Tackle', {...RACER, item: 'Quick Claw'}, 'Tackle'));
+    expect(lifted.find(entry => entry.order === 'p1>p2')?.probability).toBeCloseTo(0.16);
   });
 });
 

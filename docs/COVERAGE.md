@@ -15,9 +15,9 @@ a type chart as a gap.
 
 | | supported | not yet | |
 | --- | --- | --- | --- |
-| moves | **330** of 685 | 355 | 262 of 471 damaging (56%), 68 of 214 status (32%) |
-| abilities | **72** | 239 | standard gen 9 only; past-gen entries excluded |
-| items | **32** | 222 | *not* gen 9 only — five of the 32 are past-generation, see below |
+| moves | **393** of 685 | 292 | 308 of 471 damaging (65%), 85 of 214 status (40%) — recounted 2026-10-09 |
+| abilities | **151** | 160 | standard gen 9 only; past-gen entries excluded |
+| items | **77** | 177 | *not* gen 9 only — five of the 77 are past-generation, see below |
 | conditions | **37** | 57 | distinct ids a gen 9 move can set that the table has no entry for |
 
 Nothing in the "not yet" column answers wrongly — all of it refuses with a reason. That is the property
@@ -57,6 +57,474 @@ also carries a secondary that `@pkmn/data` strips to `{}`. Rather than model a c
 move declares, both refuse — and an empty secondary now says it was stripped instead of saying it had no
 chance to read, which is a different and more useful complaint.
 
+## The boost guards landed
+
+Measured 2026-09-26. The nine abilities and one item that only refused because nothing modelled them —
+White Smoke, Full Metal Body, Hyper Cutter, Big Pecks, Keen Eye, Illuminate, Mind's Eye, Contrary, Simple
+and Clear Amulet — now answer, each with a registry scenario and the interactions a single scenario cannot
+reach compared separately in `boosts.test.ts` and `accuracy.test.ts`. The suite went from 858 tests to 901.
+
+**Two of them needed a hook, not a row.** Contrary and Simple rewrite the stages before anything else sees
+them, which is the sim's order — `ChangeBoost`, then the cap, then `TryBoost` — so `changesBoost` runs ahead
+of the cap. That order is visible: Contrary behind Mist turns Growl into a raise Mist does not stop, and at
++6 the inverted drop caps to nothing rather than falling to +5. Keen Eye, Illuminate and Mind's Eye also set
+`ignoreEvasion` on every move their holder uses, which is **not** Unaware's `ignoresBoosts` — that one also
+drops the target's defensive boosts from the damage formula — so it got its own `ignoresEvasion`, read only
+from the attacker.
+
+**Mind's Eye answers half of what it does.** Its other half lets Normal and Fighting moves hit a Ghost, and
+that still refuses through the type-chart-zero clause in `effectiveness`, exactly as Scrappy does. Both
+become answerable together once an immunity can be ignored rather than only refused.
+
+## Added flinches and the status orbs landed
+
+2026-09-27. King's Rock, Razor Fang and Stench now answer, and so do Flame Orb and Toxic Orb.
+
+**An added secondary is worked out against what the move carries by then.** `addsSecondary` is read from
+the attacker's `status` entries, after Sheer Force's suppression has emptied the move's own secondaries.
+That is the sim's `onModifyMove` order (Sheer Force at 0, the adders at −1), so Sheer Force with King's Rock
+on Flamethrower still flinches 10% of the time, and an adder skips a move that already flinches. A move left
+carrying two secondaries (King's Rock on an ordinary Flamethrower) refuses, as any move with two does.
+
+**Safeguard was wider than the sim.** It blocked every status, where the sim's `onSetStatus` only blocks
+when `target !== source`. Nothing could show that until something inflicted a status on its own holder. It
+now reads `selfDirected`, and a Flame Orb burns its holder through its own side's Safeguard. The orbs come
+from a new `status` residue, which consults the same blockers a move's status meets (type, ability, Misty
+Terrain) with no move behind it. So `blocksStatus` now takes `Move | null`.
+
+`items.test.ts` gained nine comparisons, among them Toxic Orb under Poison Heal (the orb acts at residual
+order 28, after the poison step at 9) and the Sheer Force case. Reverting either ordering (Safeguard's
+self check, or Sheer Force emptying the added flinch too) was perturbed and watched to fail.
+
+## The consumable on-hit items landed, and Shell Bell
+
+2026-09-27. Weakness Policy, which had been held `unreviewed` for `damagingHit`, now answers, and so do Absorb
+Bulb, Cell Battery, Luminous Moss and Snowball. `useItem` is a new `Retort`, and it follows the sim's
+`useItem()`: a fainted holder uses nothing, the item's own `boosts` (read from the data, not named in code)
+apply to the holder as self-inflicted, so Contrary reverses them, and the item is used up even when every boost
+is already capped. Weakness Policy reads the hit's effectiveness through `matchup`, which is now shared with
+Wonder Guard. Shell Bell heals an eighth of the damage the move dealt, through a new `restores` in the `self`
+group that runs after the backlash tolls, so Sheer Force suppresses it along with Life Orb.
+
+`items.test.ts` compares eleven whole turns against the sim, including a Weakness Policy used on the first of
+Double Kick's two hits and not the second, and one on a holder the hit knocks out, which keeps its item.
+Dropping the fainted-holder check was perturbed and watched to fail. Throat Spray waits, because it also fires
+after a successful *status* sound move and the status path never consults `self`.
+
+**A checkpoint found a test the targeted runs skipped.** `variant.test.ts` asserts that every move on
+`MODELLED_HANDLERS` has its handler read somewhere else. The variable-power batch added moves justified by
+`POWERS` and by a Dynamax-only `onTryHit`, which that assertion did not know. It now checks both against the
+handler source. It is the cost of targeted runs between checkpoints, and the full run caught it before
+review.
+
+## Variable base power landed
+
+2026-09-27. Twenty-seven moves that work out their own base power now answer: Acrobatics, Hex, Infernal
+Parade, Stored Power, Power Trip, Eruption, Water Spout, Dragon Energy, Flail, Reversal, Crush Grip, Hard
+Press, Gyro Ball, Electro Ball, Low Kick, Grass Knot, Heavy Slam, Heat Crash, Rising Voltage, Facade,
+Venoshock, Barb Barrage, Brine, Psyblade, Grav Apple, Collision Course and Electro Drift. On the Mew into
+Blastoise probe the answered count is now 387 of 685, 308 of them damaging.
+
+**The sim has two shapes, and `turn/power.ts` keeps them apart.** A `basePowerCallback` *replaces* the base
+power, which the sim then floors with a minimum of 1: the HP, boost, speed and weight formulas. A move's own
+`onBasePower` *joins the chain* at priority 0, ahead of the entries in that tier: Facade, Venoshock, Brine,
+Psyblade, Grav Apple, and Collision Course's 5461/4096 on a super-effective hit. So a callback's result is
+what Technician reads. Facade also skips the burn halving from gen 6. Gyro Ball and Electro Ball read
+`statSpeed`, which `actionSpeed` now wraps: the sim's `getStat('spe')`, with boosts and speed modifiers but
+without Trick Room's reversal or the 13-bit truncation. The weight moves' own handler only fails against a
+Dynamax target, and a `dynamax` volatile refuses on its own, so they joined `MODELLED_HANDLERS` along with
+the `onBasePower` moves. A weight modifier (Heavy Metal, Float Stone, Autotomize) is unsupported and refuses
+wherever it is consulted.
+
+`power.test.ts` compares 38 whole turns against the sim, and a Flail tier, Gyro Ball's +1 and Facade's burn
+exemption were each perturbed and watched to fail. Punishment and Wring Out are not in gen 9, so they are left
+refused rather than written without an oracle.
+
+**`scripted.test.ts` changed shape.** It used to assert that the moves answering in its sweep were exactly
+`MODELLED_HANDLERS`. Grav Apple broke that: its Defense drop meets the sweep's Own Tempo Slowbro, whose
+`boost` reservation refuses it. Two properties replace the equality: nothing outside `MODELLED_HANDLERS`
+answers, and a modelled move is never refused for its stripped handler. Taking Brine off the list while its
+formula stayed live failed the first of them.
+
+**A terastallised attacker is refused where its base power would be raised.** The sim raises a weak move of
+the Tera type (below 60, not priority, not multi-hit) to 60 base power, and the projector did not. The oracle
+cannot set up a terastallised Pokemon at all, so that case refuses, and so does any damaging move from a
+Stellar attacker, whose once-per-type boost `stabFor` does not model. `FINDINGS.md` has the account.
+
+Still refused: the moves that read the turn's history (Assurance, Avalanche, Revenge, Payback, Bolt Beak,
+Fishious Rend, Stomping Tantrum, Temper Flare, Lash Out, Rage Fist, Last Respects), the ones that read
+consecutive use (Echoed Voice, Fury Cutter, Rollout, Ice Ball, Round), the pledges and fusions, Beat Up, Spit
+Up, Trump Card, happiness (Return, Frustration), Tera Blast, Knock Off (it removes the item), Smelling Salts
+and Wake-Up Slap (they cure), Expanding Force (it retargets), Triple Kick and Triple Axel (per-hit accuracy),
+and the charge moves.
+
+## Ability suppression landed, as an active move on the state
+
+2026-09-27. Mold Breaker, Teravolt, Turboblaze and Mycelium Might now answer, and so do Sunsteel Strike and
+Moongeist Beam, which used to refuse whenever the target's ability declared a hook. Photon Geyser still
+refuses, for its stripped category switch.
+
+**The mechanism mirrors the sim's `activeMove`.** `BattleState` carries an optional `active: {user,
+ignoresAbility}`. `used` sets it before a move runs and clears it from every execution the move produces.
+While it is set, `consultedIn` and `consultedBy` skip the ability site of any Pokemon other than the user
+whose ability is `breakable` in the data (the user's own ability is suppressed too, before gen 8), and
+Levitate's grounding check respects the same rule. Nothing threads a flag through call sites: every
+consultation made during the move sees it, including ones added later. `ignoresAbility` is the move's own
+`ignoreAbility` or any `breaks` entry the user carries. `breaks` is a new hook, and the census signature is
+`onModifyMove` reading `ignoreAbility`. The field is keyed in the identity classification, and the
+mapped-type check refused to compile until `ResolvedBattle` classified it too.
+
+**A breakable ability the target does not support no longer refuses under suppression.** Its site is
+skipped before it is looked up, which is what the sim does with it too.
+
+**The window a leak would corrupt is narrow, and a test pins it.** The next mover overwrites `active`, and
+the end-of-turn result is rebuilt without it, so a move that failed to clear it would only be wrong for the
+residuals after the last move. With the clearing removed, the direct check fails, and so does a whole turn
+where a slower Mold Breaker user moves last and a Dry Skin target should then heal in the rain. Every other
+comparison still passed without the clearing, which is why that case exists.
+
+A status that gets through a broken immunity (Mold Breaker Thunder Wave into Limber) is cured by Limber's
+`onUpdate` once the move ends, so the `update` step refuses it, as it refuses any holder of a status its own
+ability cures. Mycelium Might also carries its half of fractional priority: −0.1 for status moves, at the
+same handler order as Quick Draw. `suppress.test.ts` compares ten whole turns against the sim.
+
+## The weather and end-of-turn abilities landed
+
+2026-09-27. Ice Body, Rain Dish, Dry Skin, Solar Power, Poison Heal and Hydration now answer. Three small
+mechanisms carry them:
+
+- **`weathered`**, for the sim's per-Pokemon `Weather` event. Each weather's upkeep already ran at every
+  place in speed order; after the weather's own handler (sandstorm and hail chip), the entries at that
+  Pokemon are consulted, which is the sim's order (weather before ability by sub-order). Ice Body also
+  declines hail chip, and Dry Skin and Solar Power take an eighth in the sun.
+- **`convertsResidual`**, for Poison Heal, which turns poison's damage into a heal of an eighth. Toxic's
+  stage is recorded before the damage step, so it still climbs, as in the sim.
+- **`cure` as a residue**, for Hydration in the rain, plus **`foeBasePower`** for Dry Skin's 1.25x on a Fire
+  move aimed at it. That is the base-power chain read from the target's side, a slot `basePowerOf` had
+  never consulted.
+
+The census gained `onWeather` as a `residual` signature. It flagged nothing already in the tables.
+`weathered.test.ts` compares fourteen whole turns against the sim. Among them are Dry Skin fainting to the sun
+before its Leftovers can heal it, and Poison Heal under bad poison. A heal fraction, Dry Skin's Fire
+modifier and Solar Power's chip were each perturbed and watched to fail. The suite stands at 1322 tests.
+
+*The first registry scenarios for Ice Body, Rain Dish and Poison Heal proved nothing.* A 100 HP Blissey is
+knocked out by the scenario's Tackle, so the end of the turn never came, and "matches the sim" passed
+trivially. The differential sweep's "changes the projection" check caught it. The scenarios now start at
+400 HP.
+
+Left in the `residual` group: Speed Boost (the sim skips a Pokemon with no `activeTurns`, which the state
+does not track, so it waits on switching), Shed Skin and Moody (residuals would have to branch), Bad Dreams
+(a residual on the holder that damages the foe), and the berry and forme-change ones.
+
+## The on-hit abilities landed, and `DamagingHit` moved
+
+2026-09-27. `damagingHit` now returns a delta, a `Retort`: a hurt to the attacker (Rough Skin, Rocky Helmet,
+Aftermath, as before), a boost to the holder, a boost to the attacker, a set of chance-weighted statuses on
+the attacker, or a cure of the holder's own status. Thirteen abilities answer through it:
+
+- *the holder's stats*: Justified, Stamina, Weak Armor, Water Compaction, Steam Engine, and Thermal
+  Exchange, which is also a burn immunity;
+- *the attacker's Speed*: Gooey, Tangling Hair, Cotton Down;
+- *a status on the attacker*: Static and Flame Body, which were held `unreviewed` until now, plus Poison
+  Point and Effect Spore. Effect Spore splits its 30% as 11 sleep, 10 paralysis and 9 poison, and does
+  nothing to a Grass attacker.
+
+The `frz` status answers too: a damaging Fire hit (except Polar Flare) thaws its target, so a frozen target
+no longer refuses every hit.
+
+**The step moved.** `DamagingHit` now runs after self-drops and secondaries, as in the sim, and it branches.
+A hurt, a foe drop or a status skips an attacker that has already fainted. A boost to the holder does not:
+Justified still raises Attack after a Rocky Helmet has knocked the attacker out. `punish.test.ts` compares
+nineteen whole turns against the sim, covering the blockers on the attacker's side (Safeguard, Mist, Clear
+Body, Defiant, type immunities, an existing status) and the order-dependent cases. `FINDINGS.md` has the
+order correction, and a separate wrong answer the whole-turn comparisons found: the other side kept moving
+after the battle had ended. The suite stands at 1296 tests.
+
+Rattled stays out: its Intimidate half would be held `unreviewed` for `boost`, and that reservation refuses
+its own Speed raise. Still in the group: Cute Charm (infatuation), Cursed Body (disable), Perish Body, Mummy,
+Lingering Aroma and Wandering Spirit (ability changes), Innards Out, Sand Spit and Seed Sower (weather and
+terrain), Toxic Debris (a hazard layer), Wind Power and Electromorphosis (Charge), Illusion, Gulp Missile, and
+Toxic Chain and Poison Touch, which act from the attacker's side.
+
+## The status immunities landed, and an `update` step with them
+
+2026-09-27. Vital Spirit, Water Veil, Magma Armor, Pastel Veil, Leaf Guard and Purifying Salt now answer.
+The first four are Insomnia, Limber and Immunity again for another status. Leaf Guard blocks every status
+under sun. Purifying Salt blocks every status and also halves a Ghost move's attacking stat, on the same
+handler priorities as Thick Fat. `update.test.ts` compares their other halves against the sim. The suite
+stands at 1258 tests.
+
+**Opening them found a census blind spot.** Each pairs its block with an `onUpdate` that cures a status
+the holder already has. No census signature named `onUpdate`, and adding one found two silent wrong answers:
+Sitrus Berry and Mental Herb, both marked inert. `FINDINGS.md` has the account. The new `update` hook is
+consulted from each active Pokemon at the start of the turn and after every action. An entry declares what
+it `cures`, and a Pokemon holding something its own entries cure is refused, because the oracle cannot build
+that state to check the cure against. **Sitrus Berry now refuses outright**, held `unreviewed: ['update']`
+until berries are modelled. Mental Herb refuses only while its holder carries one of the six volatiles it
+clears.
+
+Still out of the `status` group: Thermal Exchange (it also raises Attack when hit by Fire, which
+`damagingHit` cannot return), Comatose (it counts as asleep for other moves' checks), Shields Down (a forme
+change), Stench (it adds a secondary to the move), and Poison Puppeteer (Pecharunt only, and it confuses
+after poisoning).
+
+## The move-stopping abilities landed
+
+2026-09-27. Fourteen abilities that stop a move before it lands now answer. The absorbers are Water Absorb,
+Volt Absorb and Earth Eater (a quarter heal), Motor Drive, Lightning Rod, Storm Drain, Sap Sipper and
+Well-Baked Body (a boost), and Flash Fire (a volatile). The plain blockers are Bulletproof, Soundproof, Good as
+Gold and Wonder Guard, plus Telepathy, which only turns an ally away and is inert in singles. Water Absorb,
+Volt Absorb and Flash Fire had been held `unreviewed` for every hook since they were found taking damage from
+their own immunity. Those reservations are gone.
+
+**`TryHit` is its own step now, and it runs before the type chart.** `tryHit` in `turn/tryhit.ts` consults the
+target and the field for `blocksMove` and then for the new `absorbs`, and it runs ahead of type immunity,
+powder, Prankster's Dark check and accuracy on every path aimed at another Pokemon. That is the sim's
+`hitStepTryHitEvent` order. It used to sit inside `lands`, after the status path's type and powder checks, and
+that order was invisible while nothing at that step changed state. With an absorber it is visible: Thunder Wave
+into a Ground-type Volt Absorb heals, Spore into a Grass-type Sap Sipper boosts, and a Prankster Thunder Wave
+into a Dark-type Volt Absorb heals. `FINDINGS.md` has the account. `absorbs` returns a delta (a heal, a boost
+table or a volatile), and `tryHit` applies it, reusing residual heal rounding and `shifted`. Psychic Terrain
+now checks `acrossSides` in its own handler rather than relying on the step to do it. That is what lets
+Soundproof and the other ability blockers behave correctly towards an ally once doubles exists.
+
+**Flash Fire brought a condition with it.** The `flashfire` volatile boosts its holder's Fire moves by 1.5x
+only while the holder still has the ability, as the sim's condition checks. The census could not place it:
+the ability adds it inside `onTryHit` rather than through a declared field, so `sitesOf` now also reads
+`addVolatile('…')` calls out of ability handler source.
+
+**Wonder Guard refuses exactly one case.** It stops a damaging move unless the move is super effective. When a
+move is super effective on one type but meets an immunity on the other, the answer depends on whether the
+attacker ignores that immunity (Scrappy, Mind's Eye), which nothing here models yet, so it refuses. Every other
+immune pairing is stopped either way. A Normal move into a Wonder Guard Ghost used to refuse through the
+type-chart-zero clause, and now answers.
+
+`tryhit.test.ts` compares seventeen whole turns against the sim, and each ordering claim above was perturbed
+and watched to fail. The suite stands at 1228 tests. Two neighbours stay out: Dry Skin also needs a foe-side base-power hook and a weather
+residual, and Wind Rider also answers Tailwind starting on its side.
+
+## Flinch and confusion secondaries landed
+
+2026-09-27. A secondary may now set `volatileStatus` when it is `flinch` or `confusion` — 25 flinch moves and
+7 confusion moves in the dex, less the ones that refuse for another reason (the fang moves and Triple Arrows
+carry two secondaries; Fake Out, Upper Hand, Snore and Sky Attack carry stripped handlers). Heal Block, Salt
+Cure, Sparkling Aria and Syrup Bomb still refuse. A volatile is one more arm of the secondary branch, built
+from the condition's own `duration` plus `openingStates`, so confusion branches over its four lengths.
+
+**The census could not see what blocks a volatile.** Showdown's `onTryAddVolatile` was in no signature, so
+Inner Focus — supported, and the only supported flinch blocker — would have let every flinch through with the
+census green. The signature is added; it flagged exactly Inner Focus and Own Tempo, and `blocksVolatile`
+closes both, with Misty Terrain and Safeguard declaring their confusion halves. The yawn halves of Insomnia and
+Electric Terrain are not declared: nothing sets yawn, and the census will not see the gap because both already
+declare `status` — declare them when Yawn lands. Vital Spirit, Leaf Guard and Purifying Salt joined that list
+on 2026-09-27.
+
+`secondary.test.ts` compares fourteen whole turns against the sim. *Confusion scenarios are expensive for the
+oracle when the confused target acts afterwards* — its self-hit and its own move each carry damage rolls, and
+seven such cases took about fifteen minutes. All but one have the target move first with Splash, which still
+settles the volatile's state and every blocker.
+
+## Primary status moves landed, and a hole Prankster opened
+
+Measured 2026-09-27 with the same Mew-into-Blastoise probe, both holding Natural Cure (Mew's own ability is
+Synchronize, which refuses every status hook and hides the answer). **327 moves to 338**, all eleven of them
+status moves: Thunder Wave, Will-O-Wisp, Toxic, Spore, Sleep Powder, Stun Spore, Poison Powder, Hypnosis,
+Sing, Glare and Poison Gas. *The 330 this table used to open with was stale* — measured at the last commit
+before this work, the same probe answers 327, because the R1 fixes moved moves in both directions after it
+was counted.
+
+`inflictMove` in `execute.ts` is the whole path, and it reuses what the secondaries already had —
+`takesStatus`, `statusStates`, `afflicted` — so every blocker a secondary respects, a status move respects:
+the type immunities, Limber and Insomnia, Safeguard, Misty Terrain, Electric Terrain on sleep. Two steps
+are new, both ahead of accuracy as in the sim: a status move that does not ignore the type chart — Thunder
+Wave is the only one — fails against a type that takes nothing from it, and a powder move fails against a
+Grass type. The `powder` key is stripped from `@pkmn/dex` like `prankster`, and sits in the same table.
+Insomnia's registry entry, which waited on something that could put a target to sleep, is settled by Spore.
+`inflict.test.ts` compares twenty-three of them against the sim. The suite went from 1115 tests to 1153.
+
+**Before opening the path, it found a silent wrong answer from the day before.** Psychic Terrain was held
+`unreviewed: ['hit']`, a refusal only the damaging path ever reached; Prankster gave status moves priority,
+so a Prankster Growl under Psychic Terrain dropped a stat the sim protects. `FINDINGS.md` has the account.
+It is closed with `blocksMove`, the sim's `TryHit` step, consulted from the target and the field for every
+move aimed across sides, with the move's computed priority — and Psychic Terrain's old over-refusal of
+every damaging move under it went with the reservation.
+
+**One new over-refusal, recorded rather than hidden.** Consulting `hit` for status moves means an Air
+Balloon holder, reserved for `hit` because a damaging move pops it, now refuses a Growl or a Thunder Wave it
+would have taken. Safe, and closed when Air Balloon is modelled.
+
+## Priority landed, fractional priority with it
+
+Measured 2026-09-26. Gale Wings, Triage, Prankster, Stall and Quick Draw now answer, and so does Quick Claw;
+Mycelium Might is the one priority ability left, for a reason below. The suite went from 901 tests to 934.
+
+**Prankster needed a step, not a row.** A status move it raises is turned away by a Dark foe, and the sim
+decides that in `hitStepTryImmunity`, before accuracy is rolled. `turnsAway` is that step — read only from the
+attacker, checked at the top of `lands` — so a turned-away Screech has one outcome rather than an accuracy
+branch. The Dark half of it is the type chart's `prankster` key, which `@pkmn/dex` strips like the status
+immunities; it sits in the same table in `mechanics/status.ts`, and `status.test.ts` re-derives it from the
+sim's chart.
+
+**Fractional priority replaces, it does not add.** The sim runs each handler over the running value — Stall
+first, Quick Draw next, Quick Claw last — and each one that fires *replaces* it. Quick Claw's `priority <= 0`
+reads that running value rather than the move's priority, which is what stops it rolling behind a Quick Draw
+that already fired. `fractionalOrder` carries the sim's handler order and `ranks` is now a distribution,
+because a side's place in its bracket can be a 3-in-10 or 1-in-5 roll.
+
+**The first fractional scenarios passed while testing nothing.** Both sides survived a Tackle, so the final
+state was the same whichever moved first, and a Quick Draw chance changed from 3/10 to 1/4 still matched the
+sim. Putting both sides at 1 HP, so that whoever moves first wins, made the same perturbation fail — and the
+Stall-under-Quick-Claw case is the only one that notices if the handler order is wrong. It is the Multiscale
+lesson again: an ordering scenario has to make the order matter to the state.
+
+**Mycelium Might waits on ability suppression.** Its status moves ignore the target's ability, which is the
+same mechanism as Mold Breaker, Teravolt and Turboblaze, and should be built once for all four. Quick Claw
+already declines to roll for a Mycelium Might holder's status move, as the sim does, though nothing can
+reach that clause until Mycelium Might is supported. *Built once for all four on 2026-09-27; see ability
+suppression above.*
+
+## The plain damage multipliers landed
+
+Measured 2026-09-26. Twenty-seven abilities that are nothing but a chained modifier on one step of the damage
+formula now answer: the flag and type base-power boosts (Mega Launcher, Strong Jaw, Sharpness, Tough Claws,
+Reckless, Punk Rock, Flare Boost, Toxic Boost, Sand Force), the attacking-stat ones (Rocky Payload,
+Steelworker, Dragon's Maw, Transistor, Pure Power, Defeatist), the defending-stat ones (Fur Coat, Marvel
+Scale, Grass Pelt), and the final-damage ones (Tinted Lens, Sniper, Neuroforce, Filter, Solid Rock, Prism
+Armor, Shadow Shield, Fluffy, Ice Scales). No engine change; each `damageOrder` is the sim's handler priority
+for that event. The suite went from 934 tests to 1016.
+
+`damage.test.ts` carries the cases a single registry scenario cannot: each entry where it should do nothing
+(Tinted Lens on a neutral hit, Fur Coat against a special move, Marvel Scale with no status), both halves of
+Fluffy and Punk Rock, and pairings with Life Orb and Expert Belt so a final-damage modifier is chained against
+another one.
+
+**The 35 damage abilities left are not table rows**, and they group by what they wait on:
+
+- *the move changes type* — Aerilate, Pixilate, Refrigerate, Galvanize, Dragonize, Normalize. The type has to
+  change before STAB and effectiveness read it.
+- *a modifier on the foe's stat* — Sword, Beads, Tablets and Vessel of Ruin, and the two auras. Field-wide
+  handlers with their own consultation shape.
+- *an ally* — Battery, Power Spot, Plus, Minus, Flower Gift, Steely Spirit. Doubles.
+- *something in the turn's history* — Analytic (moved last), Stakeout (target switched in), Supreme Overlord
+  (fainted allies), Rivalry (gender, which the spec does not carry).
+- *a second mechanism* — Solar Power and Dry Skin (weather upkeep), Heatproof (a halved burn), Purifying
+  Salt (a status immunity), Gorilla Tactics (a choice lock), and the entry-weather pair Orichalcum Pulse and
+  Hadron Engine.
+
+## The multiplier items landed
+
+Measured 2026-09-27. Forty-three items that are one chained base-power or stat modifier now answer: the
+eighteen type boosters, the seventeen plates, Soul Dew and the Adamant, Lustrous and Griseous Orbs, Muscle
+Band, Wise Glasses, Light Ball, and Lagging Tail on the fractional-priority hook Stall already uses. The
+suite went from 1016 tests to 1115.
+
+**A plate reads its type off the data; a type booster cannot.** `onPlate` survives in `@pkmn/data`, so the
+plates carry no type in code and their scenarios are generated from the dex. The type boosters' types live
+only in the handler the data layer strips, so `items.ts` names them, in the same spirit as the stripped
+immunity table, and each one has its own registry scenario against the sim. The species-locked items gate on
+the species number, as the sim does, so every forme of the holder qualifies. The boosted types are the move's
+type, named in code as the sim names them, so Tera or a type change on the holder does not move them.
+
+**Soul Dew is two items.** Before gen 7 it is 1.5x Special Attack and Special Defense on Latias and Latios,
+with no type boost; from gen 7 it is the 1.2x Psychic and Dragon boost. `souldew.test.ts` checks both against
+the gen 6, 7 and 9 sims. Gen 5 is not checked — the projector does not yet match the gen 5 sim on plain
+damage, with or without the item.
+
+**Six forme-forcing items wait.** Adamant Crystal, Lustrous Globe and Griseous Core and the three Ogerpon masks
+declare a `forcedForme`, and a holder in the wrong forme is a question the spec layer has not been asked yet.
+Arceus holding a plate is not one of them — the sim leaves its forme alone, and `damage.test.ts` pins that.
+Judgment, which would read the plate's type, is already refused as a move whose handler is stripped.
+
+Still unsupported among the L1 items: Punching Glove (it also removes contact), Zoom Lens (it reads whether the
+target has already moved), Iron Ball (it also grounds), and the resist berries, which are consumed.
+
+## The ability-ignored rule landed
+
+2026-10-08. Neutralizing Gas, the `gastroacid` volatile and Ability Shield now answer. One derived check,
+`ignoringAbility` in `scope.ts`, follows the sim's `Pokemon.ignoringAbility()` in its order: a `cantsuppress`
+ability is never ignored, Gastro Acid ignores any other, Ability Shield or holding the gas yourself keeps it, and
+otherwise any active gas holder not doused with acid ignores it. It is read everywhere the projector reads an
+ability: the consultation lookup, `hasAbility`, Levitate's grounding, the Guts check in the burn modifier, and
+residual gathering. No transient field carries it, because the state already says who holds the gas. Ability
+Shield also stops Mold Breaker, through `suppressed`, as the sim's `suppressingAbility` does.
+
+**The gas ends when its holder faints, and that half is where the work went.** The sim does not process a
+faint until the hit loop finishes, so a holder knocked to 0 HP keeps gassing for the rest of that hit, and
+has stopped by the time recoil and Life Orb run. `ActiveMove.standing` records who was up when the hits began,
+and a gas holder in it still counts at 0 HP until the hits end. `FINDINGS.md` has the full account, including
+Sheer Force, which the sim settles before the gas ends.
+
+**Waking an ability is a new hook, `start`.** When the gas ends, the sim restarts every ability it held with
+a `Start` event. `start` is consulted only there, at the three places the sim processes faints: when the hits
+end, after each action, and after each residual handler. Its census signature is an `onStart` that does more
+than write a log line, and among supported entries it flagged exactly Sand Stream, Intimidate and Pastel Veil.
+They are `unreviewed: ['start']`, so a turn that wakes one refuses. Two other wakes refuse. One is an ability
+that declares a residual, woken partway through the residuals, since the sim gathered the order while the gas
+was still out. The other is Sheer Force woken partway through a move.
+
+**The census now skips an entry at a site its hook is never consulted from.** On a condition, `onStart` means
+something else entirely (confusion rolls its length there), and `start` is consulted only from abilities.
+
+`npm run todo` now lists 55 unsupported abilities under `start`, and 35 of them moved out of the "no handler"
+column to get there. That is accurate, since each would refuse the moment a gas ended beside it, but most of
+them still wait on switching rather than on `start`.
+
+`neutralize.test.ts` compares ten whole turns against the sim and pins three refusals. Each mechanism was
+perturbed and watched to fail. Without the `standing` window, the Contrary Close Combat case fails. With a gas
+that never ends, the Rock Head, Magic Guard and Life Orb self-knockout cases fail. Without the shield check,
+the Mold Breaker case fails, and reading Guts directly fails the `neutralizinggas` and `gastroacid` registry
+scenarios. The Gastro Acid move landed the same day, below. Every move that replaces an ability still refuses.
+
+## Volatile status moves landed, Gastro Acid with them
+
+2026-10-08. A status move whose only effect is a volatile now answers when the volatile is one the projector
+knows how to open: Confuse Ray, Supersonic and Sweet Kiss (confusion, branched over its length as the
+secondaries already are), Focus Energy, and Gastro Acid. The path mirrors the primary-status one: `TryHit`,
+accuracy, then `takesVolatile`, which already carried Own Tempo, Misty Terrain and Safeguard for the
+secondaries. Every other volatile refuses by name. Taunt, the obvious next one, opens with a length that
+depends on whether its target has moved yet.
+
+**Gastro Acid is the first stripped handler modelled by its own table.** Its `onTryHit` fails against a
+`cantsuppress` ability or an Ability Shield, and `OWN_TRY_HIT` in `tryhit.ts` carries that, checked ahead of the
+target's own `TryHit` handlers as the sim runs the move's first. Its condition then sends the old ability an
+`End` event. That is the new `end` hook, consulted only there. It is the one hook consulted even from an ability
+the gas or Mold Breaker is ignoring, because the sim exempts `End` from both. Flash Fire, whose end clears its
+volatile, and Neutralizing Gas, whose end wakes everything else, are `unreviewed: ['end']`.
+
+**The census now ignores a handler that only writes to the log.** That replaced a regex on `start`, and it
+retired the Own Tempo exemption, which had been held only while every confusing move refused: its `onHit` is a
+guarded log line. `onlyLogs` strips the header, every `this.add(...)` and every `if (...) {` guard, and
+calls the handler logging-only if nothing is left. `census.test.ts` pins it both ways.
+
+The coverage probe's Mew refused all five at first, because its default ability is Synchronize, which was
+`unreviewed: ['status']`, and every volatile move consults it. Synchronize is reviewed now, below.
+
+`volatile.test.ts` compares twelve whole turns against the sim and pins three refusals. Skipping the Gastro
+Acid `TryHit` fails the Ability Shield case. Skipping `takesVolatile` fails the already-confused, Own Tempo,
+Misty Terrain and Safeguard cases.
+
+## Synchronize landed, and the probe moved with it
+
+2026-10-09. Synchronize hands burn, paralysis and poison back to whoever caused them, through a new
+`reflectsStatus` in the `status` group. The reflection happens inside `afflicted`, which now takes the status's
+source, so a primary status move, a secondary and a contact ability like Static all reach it. A residual has no
+other source and passes none. The reflected status goes through `takesStatus` with no move. That matches the
+sim, which passes a stand-in effect, so type immunity, Safeguard, Misty Terrain and the immunity abilities all
+still stop it. Sleep and freeze are not handed back, and neither is a reflection of a reflection, since the
+first holder already has the status.
+
+The coverage probe answers **393 of 685** moves, up from 376 on the same Mew before the review. All seventeen
+are status moves that had been refused only because they consulted the attacker's own Synchronize.
+`synchronize.test.ts` compares nine whole turns against the sim. Turning the reflection off fails the six that
+hand a status back, and skipping `takesStatus` on the way back fails the Fire-type, Safeguard and Limber cases.
+
+**The generator now leaves out any ability or item with an `unreviewed` hook**, as it already did for
+conditions. Until this week no settled ability carried one. Own Tempo's scenario stopped being inert once
+Confuse Ray could reach it, the generator drew it into a battle that moved its holder's stats, and its `boost`
+refusal failed the whole suite at collection. Own Tempo, Flash Fire, Neutralizing Gas and Pastel Veil are out of the pool until
+their remaining hooks are reviewed. Each keeps its registry scenario and its own tests.
+
 ## Two corrections landed while counting this
 
 Both were silent wrong answers inside the *supported* set, which is the worse half to have them in.
@@ -76,10 +544,11 @@ Infiltrator did not bypass a screen; and a standing Substitute, Protect or Psych
 All were confirmed against the oracle, all now refuse, and the census signature list was widened so it
 finds this class by itself — which is what turned up the three conditions, none of which the hand probe
 had thought to check. Those entries are still counted as supported below; they refuse for the hooks they
-would corrupt, which for Protean and the three absorbers is every hook.
+would corrupt, which for Protean is every hook. The three absorbers answer as of 2026-09-27 — see the
+move-stopping abilities above.
 
-*Psychic Terrain now over-refuses,* and that is recorded rather than hidden: it is only wrong for
-priority moves, but it refuses for any damaging move until the check is made conditional on priority.
+*Psychic Terrain over-refused* every damaging move under it, when it is only wrong for priority moves.
+That was closed 2026-09-27 with the priority check — see the status-move section.
 
 ## Every supported entry now has a differential scenario
 
@@ -158,13 +627,11 @@ and `secondary.ts` already applies statuses with their own state; what it refuse
 field is `volatileStatus` rather than `status`. Flinch alone is most of the batch and needs no new
 condition. **L2.**
 
-**2. A primary status move — 12 moves.** Thunder Wave, Will-O-Wisp, Toxic, Spore, Hypnosis, Glare.
-`takesStatus`, `statusStates` and `afflicted` all exist and are used by secondaries; accuracy already
-runs for status moves. The gap is that `statusMove()` only knows how to set a side condition or a field
-condition. **L2, and the cheaper of the two.**
+**2. A primary status move — done 2026-09-27**, eleven of the twelve; see the section above. Toxic Thread
+is the twelfth and still refuses, because it moves a stat as well.
 
-Those two together move roughly 37 moves out of the refused column, on machinery that is mostly
-written. Everything else on the move list is either one formula at a time or a subsystem.
+**1. is done too** — flinch and confusion secondaries landed 2026-09-27; see the section above. Everything
+else on the move list is either one formula at a time or a subsystem.
 
 ## Abilities — 239 unsupported
 
@@ -181,7 +648,7 @@ written. Everything else on the move list is either one formula at a time or a s
 *The split above was classified by hand before the boost hook existed, and the boost hook moved entries
 out of the bottom row.* Fifteen unsupported abilities claim it: Big Pecks, White Smoke, Full Metal Body,
 Hyper Cutter, Keen Eye, Illuminate, Mind's Eye, Contrary, Simple, Flower Veil, Guard Dog, Mirror Armor,
-Opportunist, Rattled and Ripen. The first nine are L1 rows against a hook that already exists.
+Opportunist, Rattled and Ripen. The first nine have landed — see above — and the 230 already excludes them.
 
 **The 86 are the pick-up-now list**, and they are ordinary table rows: Aerilate, Analytic, Defeatist,
 Dragon's Maw, Dry Skin, Filter, Fur Coat, Gale Wings, Heatproof, Ice Scales, Marvel Scale, Neuroforce,
@@ -204,7 +671,7 @@ difference, but it is also the reminder that the differential scenario is what p
 | 1 | traps | L3 |
 
 *Four unsupported items claim the boost hook* — Clear Amulet, Adrenaline Orb, Eject Pack and Mirror Herb.
-Clear Amulet is the L1 one; the other three consume or force a switch and belong with the 58.
+Clear Amulet was the L1 one and has landed; the other three consume or force a switch and belong with the 58.
 
 The 59 are the flattest work in the whole inventory: the type plates and orbs, Charcoal, Black Belt,
 Mystic Water and the rest of the type boosters, Muscle Band, Wise Glasses, Punching Glove, Expert Belt's
@@ -234,15 +701,22 @@ In order, by return over effort:
 
 1. **The 59 items and the 86 abilities.** Pure table work at L1, no engine change, and each entry lands
    next to a differential scenario. This is the largest honest increase in what the projector answers.
-   **Boosts raised the stakes on this one:** the seven abilities that decline a drop outright — White
-   Smoke, Full Metal Body, Hyper Cutter, Big Pecks, Keen Eye, Illuminate, Mind's Eye — the Clear Amulet
-   that does the same, and Contrary and Simple, which invert or double one, are refused as unsupported
-   today rather than answered. The hook they need already exists and Clear Body already uses it.
-2. **Primary status moves.** L2, the smallest of the remaining mechanisms, and it turns twelve of the
-   most commonly used status moves in the game on.
-3. **Volatile secondaries, starting with flinch.** L2, 25 moves, and flinch is already modelled.
-4. **Variable base power, one formula at a time.** L2 but mechanical — 24 moves, each independently
-   testable against the sim.
+   The boost guards, the priority abilities and the plain damage multipliers landed 2026-09-26, and the
+   move-stopping abilities, the status immunities, the on-hit abilities, the weather abilities and ability
+   suppression 2026-09-27; `npm run todo` groups what is left by hook, which is the order to
+   work in.
+2. ~~Primary status moves~~ — landed 2026-09-27.
+3. ~~Volatile secondaries~~ — flinch and confusion landed 2026-09-27.
+4. ~~Variable base power~~ — the state-derived formulas landed 2026-09-27; what is left reads history.
+5. ~~An "ability ignored" rule~~ — landed 2026-10-08, see the section above. The gas ending answers rather
+   than refusing wholesale, except where a woken ability does something unmodelled.
+6. **The moves that replace an ability.** Gastro Acid landed 2026-10-08, see the volatile status moves above.
+   Worry Seed, Simple Beam, Entrainment, Skill Swap and Role Play are left. Each is hand-modelled, because the
+   data layer strips its handler. Each ends the old ability through `end` and starts the new one through
+   `start`, both of which exist now. They also need the state to hold an ability other than the set's: the
+   oracle adapter refuses `an ability changed away from the set`, so that comes first. Not started.
+7. ~~Synchronize~~ — landed 2026-10-09. **Taunt** is next: the commonest volatile move left, and its length
+   reads whether the target has moved this turn.
 
 Everything after that waits on a subsystem, and the subsystem order is switching first (69 abilities, 11
 items, the selfSwitch moves, hazards finally mattering), then doubles.
@@ -260,4 +734,5 @@ column: Body Press (its offensive half reads a defensive stat, which collides wi
 side from the stat's name), Gigaton Hammer and Blood Moon (`cantusetwice`, and nothing here models a
 disabled slot), and Sunsteel Strike, Moongeist Beam and Photon Geyser (`ignoreAbility`, refused only when
 the target's ability actually declares a hook). Four moved *into* it, answering correctly for the first
-time: Psyshock, Psystrike, Secret Sword and Foul Play.
+time: Psyshock, Psystrike, Secret Sword and Foul Play. Sunsteel Strike and Moongeist Beam answer as of
+2026-09-27, with ability suppression.

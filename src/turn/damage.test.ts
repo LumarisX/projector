@@ -172,6 +172,47 @@ const scenes: readonly {readonly what: string; readonly scene: Scene}[] = [
     scene: {attacker: GRENINJA, move: 'Surf', defender: BLISSEY, defenderSide: ['reflect']},
   },
   {what: 'Light Screen against a special move', scene: {attacker: GRENINJA, move: 'Surf', defender: BLISSEY, defenderSide: ['lightscreen']}},
+  {what: 'Punk Rock on the target of a sound move', scene: {attacker: GRENINJA, move: 'Boomburst', defender: {...BLISSEY, ability: 'Punk Rock'}}},
+  {what: 'Punk Rock on both sides of a sound move', scene: {attacker: {...GRENINJA, ability: 'Punk Rock'}, move: 'Hyper Voice', defender: {...BLISSEY, ability: 'Punk Rock'}}},
+  {what: 'Fluffy against a Fire move that does not touch', scene: {attacker: {species: 'Charizard'}, move: 'Flamethrower', defender: {...BLISSEY, ability: 'Fluffy'}}},
+  {what: 'Fluffy against a Fire move that does', scene: {attacker: {species: 'Charizard'}, move: 'Flare Blitz', defender: {...BLISSEY, ability: 'Fluffy'}}},
+  {what: 'Fluffy against contact', scene: {attacker: {species: 'Garchomp'}, move: 'Dragon Claw', defender: {...BLISSEY, ability: 'Fluffy'}}},
+  {what: 'Ice Scales against a physical move, which it ignores', scene: {attacker: {species: 'Garchomp'}, move: 'Earthquake', defender: {...BLISSEY, ability: 'Ice Scales'}}},
+  {what: 'Filter against a neutral move', scene: {attacker: {species: 'Garchomp'}, move: 'Earthquake', defender: {...BLISSEY, ability: 'Filter'}}},
+  {what: 'Solid Rock against a super effective move', scene: {attacker: {species: 'Garchomp'}, move: 'Earthquake', defender: {species: 'Registeel', ability: 'Solid Rock'}}},
+  {what: 'Tinted Lens on a resisted move', scene: {attacker: {species: 'Scizor', ability: 'Tinted Lens'}, move: 'X-Scissor', defender: {species: 'Clefable', ability: 'Magic Guard'}}},
+  {what: 'Tinted Lens on a neutral move', scene: {attacker: {species: 'Scizor', ability: 'Tinted Lens'}, move: 'X-Scissor', defender: BLISSEY}},
+  {what: 'Neuroforce on a super effective move', scene: {attacker: {species: 'Garchomp', ability: 'Neuroforce'}, move: 'Earthquake', defender: {species: 'Registeel'}}},
+  {what: 'Neuroforce with Expert Belt', scene: {attacker: {species: 'Garchomp', ability: 'Neuroforce', item: 'Expert Belt'}, move: 'Earthquake', defender: {species: 'Registeel'}}},
+  {what: 'Sniper with Life Orb', scene: {attacker: {species: 'Garchomp', ability: 'Sniper', item: 'Life Orb'}, move: 'Earthquake', defender: BLISSEY}},
+  {what: 'Fur Coat against a special move, which it ignores', scene: {attacker: GRENINJA, move: 'Surf', defender: {...BLISSEY, ability: 'Fur Coat'}}},
+  {what: 'Fur Coat against Psyshock, which hits defence', scene: {attacker: GRENINJA, move: 'Psyshock', defender: {...BLISSEY, ability: 'Fur Coat'}}},
+  {what: 'Marvel Scale without a status', scene: {attacker: {species: 'Garchomp'}, move: 'Earthquake', defender: {...BLISSEY, ability: 'Marvel Scale'}}},
+  {what: 'Grass Pelt off its terrain', scene: {attacker: {species: 'Garchomp'}, move: 'Earthquake', defender: {...BLISSEY, ability: 'Grass Pelt'}}},
+  {what: 'Defeatist above half', scene: {attacker: {species: 'Garchomp', ability: 'Defeatist'}, move: 'Earthquake', defender: BLISSEY}},
+  {what: 'Defeatist below half', scene: {attacker: {species: 'Garchomp', ability: 'Defeatist', hp: 100}, move: 'Earthquake', defender: BLISSEY}},
+  {what: 'Rocky Payload on a special Rock move', scene: {attacker: {species: 'Garchomp', ability: 'Rocky Payload'}, move: 'Power Gem', defender: BLISSEY}},
+  {what: 'Sand Force on a type it does not cover', scene: {attacker: {species: 'Garchomp', ability: 'Sand Force'}, move: 'Dragon Claw', defender: BLISSEY, field: {weather: 'sandstorm'}}},
+  {what: 'Sand Force on a Ground move in sand', scene: {attacker: {species: 'Garchomp', ability: 'Sand Force'}, move: 'Earthquake', defender: BLISSEY, field: {weather: 'sandstorm'}}},
+  {what: 'Reckless on a crash move', scene: {attacker: {species: 'Hitmonlee', ability: 'Reckless'}, move: 'High Jump Kick', defender: {species: 'Clefable', ability: 'Magic Guard'}}},
+  {what: 'Flare Boost on a physical move, which it ignores', scene: {attacker: {species: 'Charizard', ability: 'Flare Boost', status: 'brn'}, move: 'Flare Blitz', defender: BLISSEY}},
+  {what: 'Tough Claws on a move that does not touch', scene: {attacker: {species: 'Garchomp', ability: 'Tough Claws'}, move: 'Earthquake', defender: BLISSEY}},
+  {what: 'Tough Claws with Life Orb', scene: {attacker: {species: 'Garchomp', ability: 'Tough Claws', item: 'Life Orb'}, move: 'Dragon Claw', defender: BLISSEY}},
+  {what: 'Strong Jaw on a bite', scene: {attacker: {species: 'Garchomp', ability: 'Strong Jaw'}, move: 'Crunch', defender: BLISSEY}},
+  {what: 'Charcoal on a move of another type', scene: {attacker: {...GRENINJA, item: 'Charcoal'}, move: 'Surf', defender: BLISSEY}},
+  {what: 'Charcoal behind Technician', scene: {attacker: {species: 'Charizard', ability: 'Technician', item: 'Charcoal'}, move: 'Ember', defender: BLISSEY}},
+  {what: 'a plate on its own type', scene: {attacker: {...GRENINJA, item: 'Splash Plate'}, move: 'Surf', defender: BLISSEY}},
+  {what: 'a plate on another type', scene: {attacker: {...GRENINJA, item: 'Flame Plate'}, move: 'Surf', defender: BLISSEY}},
+  {what: 'a plate held by Arceus', scene: {attacker: {species: 'Arceus', ability: 'Pressure', item: 'Flame Plate'}, move: 'Flamethrower', defender: BLISSEY}},
+  {what: 'Soul Dew on a Pokemon it was not made for', scene: {attacker: {species: 'Garchomp', item: 'Soul Dew'}, move: 'Dragon Claw', defender: BLISSEY}},
+  {what: 'Soul Dew on Latias', scene: {attacker: {species: 'Latias', item: 'Soul Dew'}, move: 'Psychic', defender: BLISSEY}},
+  {what: 'Adamant Orb on a type it does not cover', scene: {attacker: {species: 'Dialga', item: 'Adamant Orb'}, move: 'Earth Power', defender: BLISSEY}},
+  {what: 'Muscle Band on a special move', scene: {attacker: {...GRENINJA, item: 'Muscle Band'}, move: 'Surf', defender: BLISSEY}},
+  {what: 'Wise Glasses on a special move', scene: {attacker: {...GRENINJA, item: 'Wise Glasses'}, move: 'Surf', defender: BLISSEY}},
+  {what: 'Light Ball on Pikachu', scene: {attacker: {species: 'Pikachu', item: 'Light Ball'}, move: 'Thunderbolt', defender: BLISSEY}},
+  {what: 'Light Ball on a physical move', scene: {attacker: {species: 'Pikachu', item: 'Light Ball'}, move: 'Wild Charge', defender: BLISSEY}},
+  {what: 'Light Ball on another Pokemon', scene: {attacker: {species: 'Raichu', item: 'Light Ball'}, move: 'Thunderbolt', defender: BLISSEY}},
+  {what: 'Transistor on a physical Electric move', scene: {attacker: {species: 'Garchomp', ability: 'Transistor'}, move: 'Wild Charge', defender: BLISSEY}},
 ];
 
 describe('the damage the projector works out is the damage the sim deals', () => {
@@ -194,8 +235,8 @@ describe('the damage step refuses what it does not model', () => {
     };
 
   it('refuses a move that works out its own base power', () => {
-    expect(plain('Low Kick', {species: 'Hariyama'})).toThrow(/works out its own base power/);
-    expect(plain('Acrobatics', {species: 'Talonflame'})).toThrow(/works out its own base power/);
+    expect(plain('Assurance', {species: 'Kingambit'})).toThrow(/works out its own base power/);
+    expect(plain('Stomping Tantrum', {species: 'Garchomp'})).toThrow(/works out its own base power/);
   });
 
   it('refuses a status move', () => {

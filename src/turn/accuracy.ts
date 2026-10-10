@@ -2,7 +2,7 @@ import type {ID, Move} from '@pkmn/data';
 import {chain, consultedIn, engagement, modify, truncate} from '../mechanics';
 import type {Consulted, Engagement, Participation, Role} from '../mechanics';
 import type {Distribution} from '../probability';
-import {branch} from '../probability';
+import {branch, certain} from '../probability';
 import {refuse} from '../refuse';
 import type {Battle, BattleState, Participant} from '../state';
 import {vitalsAt} from '../state';
@@ -42,12 +42,16 @@ function ignoresBoosts(entries: readonly Participation[], view: Engagement): boo
   return entries.some(entry => entry.ignoresBoosts?.(view) ?? false);
 }
 
+function ignoresEvasion(entries: readonly Participation[], view: Engagement, move: Move): boolean {
+  return entries.some(entry => entry.ignoresEvasion?.(view, move) ?? false);
+}
+
 export function accuracyStage(view: Engagement, move: Move): number {
   let stage = 0;
   if (!move.ignoreAccuracy && !ignoresBoosts(watchedBy(view, 'target'), view)) {
     stage = clamp(vitalsAt(view.state, view.attacker).boosts.accuracy);
   }
-  if (!move.ignoreEvasion && !ignoresBoosts(watchedBy(view, 'attacker'), view)) {
+  if (!move.ignoreEvasion && !ignoresBoosts(watchedBy(view, 'attacker'), view) && !ignoresEvasion(watchedBy(view, 'attacker'), view, move)) {
     stage = clamp(stage - vitalsAt(view.state, view.target).boosts.evasion);
   }
   return stage;
@@ -77,8 +81,15 @@ export function moveAccuracy(state: BattleState, attacker: Participant, target: 
   return neverMisses(view, move) ? true : accuracy;
 }
 
+function turnedAway(view: Engagement, move: Move): boolean {
+  return watchedBy(view, 'attacker').some(entry => entry.turnsAway?.(view, move) ?? false);
+}
+
 export function lands(battle: Battle, place: Participant, move: Move): Distribution<boolean> {
-  const accuracy = moveAccuracy(battle, place, attacked(battle, place, move), move);
+  const target = attacked(battle, place, move);
+  const view = engagement(battle, place, target);
+  if (turnedAway(view, move)) return certain(false, String);
+  const accuracy = moveAccuracy(battle, place, target, move);
   const hits = accuracy === true ? 100 : Math.max(0, Math.min(100, accuracy));
   return branch(
     [

@@ -1,10 +1,38 @@
 import type {ID, Move} from '@pkmn/data';
-import {ABILITIES, FREEZE, consultedIn, declaredHooks, engagement} from '../mechanics';
+import {
+  FREEZE,
+  POWDER,
+  acrossSides,
+  consultedBy,
+  consultedIn,
+  defending,
+  engagement,
+  scope,
+  selfVitals,
+  statusStates,
+  typeBlocks,
+} from '../mechanics';
 import type {BoostTable, Engagement, Participation} from '../mechanics';
 import type {Distribution} from '../probability';
-import {certain, flatMap, label, map} from '../probability';
-import type {Battle, Participant} from '../state';
-import {actionAt, fainted, hasCondition, pp, vitalsAt, vitalsKey, withPp, withVitalsAt} from '../state';
+import {certain, evenly, flatMap, label, map} from '../probability';
+import type {Battle, ConditionScalar, Participant} from '../state';
+import {
+  actionAt,
+  borneAt,
+  condition,
+  fainted,
+  hasCondition,
+  places,
+  pp,
+  vitalsAt,
+  vitalsKey,
+  withActive,
+  withPp,
+  withStanding,
+  withVitalsAt,
+  withoutActive,
+  writeAt,
+} from '../state';
 import {enduring, interceptors, struck} from './endure';
 import {critical} from './crit';
 import {damagesAt, typeModOf} from './damage';
@@ -15,10 +43,12 @@ import {punished} from './punish';
 import {backlashed, drained, selfDropped, selfEffects, selfRaised, type SelfEffects} from './self';
 import {declaredMove, resolvedMoves} from './variant';
 import {attacked, targeting} from './target';
-import {boostingOf, carriedToTarget, declares, sets, settingOf} from './conditions';
+import {boostingOf, carriedToTarget, declares, inflictingOf, opened, sets, settingOf, volatilingOf} from './conditions';
 import {attempted} from './prevent';
-import {secondaries} from './secondary';
+import {afflicted, battleStateKey, secondaries, takesStatus, takesVolatile, volatileStates} from './secondary';
 import {shifted} from './boosts';
+import {tryHit} from './tryhit';
+import {restarted} from './restart';
 
 export type Execution = {
   readonly battle: Battle;
@@ -69,13 +99,31 @@ function deliver(
         : flatMap(oneHit(execution.battle, place, target, move), executionKey, struck => {
             const dealt = dealtTo(execution.battle, struck.battle, target);
             const healed = drained(struck.battle, place, effects, dealt);
-            const answered = punished(healed, place, target, effects.move, dealt);
-            const dropped = selfDropped(answered, place, effects);
-            return map(secondaries(dropped, place, target, move), executionKey, after => ({...struck, battle: after}));
+            const dropped = selfDropped(healed, place, effects);
+            return map(
+              flatMap(secondaries(dropped, place, target, move), battleStateKey, after => punished(after, place, target, move, dealt)),
+              executionKey,
+              after => ({...struck, battle: after})
+            );
           })
     );
   }
   return running;
+}
+
+function delivered(
+  battle: Battle,
+  place: Participant,
+  target: Participant,
+  move: Move,
+  declared: number,
+  effects: SelfEffects
+): Distribution<Execution> {
+  const standing = places(battle).filter(held => !fainted(vitalsAt(battle, held)));
+  return map(deliver(withStanding(battle, standing), place, target, move, declared, effects), executionKey, execution => ({
+    ...execution,
+    battle: restarted(withStanding(execution.battle, []), 'hits'),
+  }));
 }
 
 export const NO_EFFECT: readonly string[] = ['celebrate', 'holdhands', 'splash'];
@@ -84,12 +132,6 @@ const PROTECT = 'protect' as ID;
 
 function disablesItself(move: Move): boolean {
   return (move.flags as unknown as {readonly [flag: string]: number | undefined})['cantusetwice'] === 1;
-}
-
-function suppressesAbility(battle: Battle, target: Participant, move: Move): boolean {
-  if ((move as unknown as {readonly ignoreAbility?: boolean}).ignoreAbility !== true) return false;
-  const entry = ABILITIES[vitalsAt(battle, target).ability.id];
-  return entry === undefined || declaredHooks(entry).length > 0 || (entry.unreviewed?.length ?? 0) > 0;
 }
 
 function unmodelledEffect(battle: Battle, target: Participant, move: Move): string | null {
@@ -107,10 +149,62 @@ function settled(battle: Battle, landed: boolean): Distribution<Execution> {
 function boostMove(battle: Battle, place: Participant, move: Move, wanted: BoostTable): Distribution<Execution> {
   const target = attacked(battle, place, move);
   if (fainted(vitalsAt(battle, target))) return noTarget(battle);
+  const tried = tryHit(battle, place, move);
+  if (tried.stopped) return settled(tried.battle, false);
   return flatMap(lands(battle, place, move), executionKey, landed => {
     if (!landed) return settled(battle, false);
     const shift = shifted(battle, place, target, move, wanted);
     return settled(shift.battle, shift.moved);
+  });
+}
+
+type Declared = {readonly [key: string]: unknown};
+
+function immuneByType(view: Engagement, move: Move): boolean {
+  const ignores = (move as unknown as Declared)['ignoreImmunity'] ?? move.category === 'Status';
+  if (ignores === true) return false;
+  if (typeof ignores === 'object' && ignores !== null && (ignores as Declared)[move.type] === true) return false;
+  const chart = view.state.build.gen.types.get(move.type);
+  if (chart === undefined) refuse(`this generation has no type "${move.type}"`);
+  return selfVitals(defending(view)).types.some(type => chart.effectiveness[type] === 0);
+}
+
+function immuneToPowder(view: Engagement, move: Move): boolean {
+  if (move.flags['powder'] !== 1 || !acrossSides(view)) return false;
+  return typeBlocks(view.state.build.gen.num, POWDER, selfVitals(defending(view)).types);
+}
+
+function stateKey(state: {readonly [key: string]: ConditionScalar}): string {
+  return JSON.stringify(state);
+}
+
+function inflictMove(battle: Battle, place: Participant, move: Move, status: ID): Distribution<Execution> {
+  const target = attacked(battle, place, move);
+  if (fainted(vitalsAt(battle, target))) return noTarget(battle);
+  const tried = tryHit(battle, place, move);
+  if (tried.stopped) return settled(tried.battle, false);
+  const view = engagement(battle, place, target);
+  if (immuneByType(view, move) || immuneToPowder(view, move)) return settled(battle, false);
+  return flatMap(lands(battle, place, move), executionKey, landed => {
+    if (!landed || !takesStatus(view, move, status)) return settled(battle, false);
+    return flatMap(evenly(statusStates(status), stateKey), executionKey, state =>
+      settled(afflicted(battle, target, status, state, place, `the move "${move.name}"`), true)
+    );
+  });
+}
+
+function volatileMove(battle: Battle, place: Participant, move: Move, volatile: ID): Distribution<Execution> {
+  const target = attacked(battle, place, move);
+  if (fainted(vitalsAt(battle, target))) return noTarget(battle);
+  const tried = tryHit(battle, place, move);
+  if (tried.stopped) return settled(tried.battle, false);
+  const view = engagement(battle, place, target);
+  return flatMap(lands(battle, place, move), executionKey, landed => {
+    if (!landed || !takesVolatile(view, move, volatile)) return settled(battle, false);
+    const started = opened(battle, target, volatile);
+    return flatMap(evenly(volatileStates(started, volatile), stateKey), executionKey, state =>
+      settled(writeAt(started, borneAt('volatile', target), condition(volatile, state), `the move "${move.name}"`), true)
+    );
   });
 }
 
@@ -123,6 +217,10 @@ function statusMove(battle: Battle, place: Participant, move: Move): Distributio
   }
   const wanted = boostingOf(move);
   if (wanted !== null) return boostMove(battle, place, move, wanted);
+  const inflicted = inflictingOf(move);
+  if (inflicted !== null) return inflictMove(battle, place, move, inflicted);
+  const volatile = volatilingOf(move);
+  if (volatile !== null) return volatileMove(battle, place, move, volatile);
   if (!NO_EFFECT.includes(move.id)) refuse(`the move "${move.name}" changes the battle in ways this does not model`);
   return settled(battle, true);
 }
@@ -161,31 +259,44 @@ function spend(battle: Battle, place: Participant): Battle {
   return withVitalsAt(battle, place, withPp(vitals, action.slot, left));
 }
 
+function ignoresAbility(battle: Battle, place: Participant, move: Move): boolean {
+  if ((move as unknown as Declared)['ignoreAbility'] === true) return true;
+  const view = scope(battle, place);
+  return consultedBy(view, 'breaks').some(({entry}) => entry.breaksAbilities?.(view, move) ?? false);
+}
+
 function used(battle: Battle, place: Participant): Distribution<Execution> {
   return flatMap(resolvedMoves(battle, place), executionKey, move => {
-    if (disablesItself(move)) refuse(`the move "${move.name}" cannot be used twice in a row, and this models no disabled move slot`);
-    if (move.category === 'Status') return statusMove(battle, place, move);
-    if (settingOf(move) !== null)
-      refuse(`the move "${move.name}" sets something on a side or the field as well as dealing damage, which this does not model`);
-    const target = attacked(battle, place, move);
-    if (fainted(vitalsAt(battle, target))) return noTarget(battle);
-    const carried = unmodelledEffect(battle, target, move);
-    if (carried !== null) refuse(`the move "${move.name}" also applies "${carried}" to its target, which this does not model`);
-    if (suppressesAbility(battle, target, move)) {
-      refuse(`the move "${move.name}" ignores the target's ability, which this does not model`);
-    }
-    const effects = selfEffects(move);
-    return flatMap(lands(battle, place, move), executionKey, landed =>
-      landed
-        ? flatMap(declaredHits(battle, place, move), executionKey, declared =>
-            map(deliver(battle, place, target, move, declared, effects), executionKey, execution => ({
-              ...execution,
-              battle: selfRaised(backlashed(execution.battle, place, effects, true, dealtTo(battle, execution.battle, target)), place, effects),
-            }))
-          )
-        : failed(battle, place, effects)
-    );
+    const active = withActive(battle, {user: place, ignoresAbility: ignoresAbility(battle, place, move), standing: []});
+    return map(performed(active, place, move), executionKey, execution => ({
+      ...execution,
+      battle: restarted(withoutActive(execution.battle), 'action'),
+    }));
   });
+}
+
+function performed(battle: Battle, place: Participant, move: Move): Distribution<Execution> {
+  if (disablesItself(move)) refuse(`the move "${move.name}" cannot be used twice in a row, and this models no disabled move slot`);
+  if (move.category === 'Status') return statusMove(battle, place, move);
+  if (settingOf(move) !== null)
+    refuse(`the move "${move.name}" sets something on a side or the field as well as dealing damage, which this does not model`);
+  const target = attacked(battle, place, move);
+  if (fainted(vitalsAt(battle, target))) return noTarget(battle);
+  const carried = unmodelledEffect(battle, target, move);
+  if (carried !== null) refuse(`the move "${move.name}" also applies "${carried}" to its target, which this does not model`);
+  const effects = selfEffects(move);
+  const tried = tryHit(battle, place, move);
+  if (tried.stopped) return failed(tried.battle, place, effects);
+  return flatMap(lands(battle, place, move), executionKey, landed =>
+    landed
+      ? flatMap(declaredHits(battle, place, move), executionKey, declared =>
+          map(delivered(battle, place, target, move, declared, effects), executionKey, execution => ({
+            ...execution,
+            battle: selfRaised(backlashed(execution.battle, place, effects, true, dealtTo(battle, execution.battle, target)), place, effects),
+          }))
+        )
+      : failed(battle, place, effects)
+  );
 }
 
 export function executeMove(battle: Battle, place: Participant): Distribution<Execution> {

@@ -45,6 +45,10 @@ export const HOOKS = [
   'boost',
   'self',
   'residual',
+  'update',
+  'breaks',
+  'start',
+  'end',
 ] as const;
 
 export type Hook = (typeof HOOKS)[number];
@@ -58,6 +62,13 @@ export type SpeedHook = (view: Scope) => SpeedEffect | null;
 
 export type PriorityHook = (view: Scope, move: Move, priority: number) => number;
 
+export type Fraction = {
+  readonly value: number;
+  readonly chance: Chance;
+};
+
+export type FractionalPriorityHook = (view: Scope, move: Move, fraction: number) => Fraction | null;
+
 export type DeductPPHook = (view: Engagement, move: Move) => number | null;
 
 export type AccuracyHook = (view: Engagement, move: Move, accuracy: number) => AccuracyEffect | null;
@@ -65,6 +76,19 @@ export type AccuracyHook = (view: Engagement, move: Move, accuracy: number) => A
 export type NeverMissHook = (view: Engagement, move: Move) => boolean;
 
 export type IgnoresBoostsHook = (view: Engagement) => boolean;
+
+export type IgnoresEvasionHook = (view: Engagement, move: Move) => boolean;
+
+export type TurnsAwayHook = (view: Engagement, move: Move) => boolean;
+
+export type BlocksMoveHook = (view: Engagement, move: Move, priority: number) => boolean;
+
+export type Absorption =
+  | {readonly kind: 'heal'; readonly amount: number}
+  | {readonly kind: 'boost'; readonly boosts: Partial<BoostsTable>}
+  | {readonly kind: 'volatile'; readonly id: ID};
+
+export type AbsorbsHook = (view: Engagement, move: Move) => Absorption | null;
 
 export type DeclaresHook = (view: Engagement, move: Move, declared: HitDeclaration) => HitDeclaration | null;
 
@@ -104,13 +128,39 @@ export type DamageTakenHook = (view: Engagement, move: Move | null, damage: numb
 
 export type BlocksCritHook = (view: Engagement, move: Move) => boolean;
 
-export type DamagingHitHook = (view: Engagement, move: Move, damage: number) => number | null;
+export type Affliction = {
+  readonly status: ID;
+  readonly chance: Chance;
+};
 
-export type BlocksStatusHook = (view: Engagement, move: Move, status: ID) => boolean;
+export type Retort =
+  | {readonly kind: 'hurt'; readonly amount: number}
+  | {readonly kind: 'boost'; readonly boosts: Partial<BoostsTable>}
+  | {readonly kind: 'foeBoost'; readonly boosts: Partial<BoostsTable>}
+  | {readonly kind: 'inflict'; readonly afflictions: readonly Affliction[]}
+  | {readonly kind: 'cure'}
+  | {readonly kind: 'useItem'};
+
+export type DamagingHitHook = (view: Engagement, move: Move, damage: number) => Retort | null;
+
+export type BlocksStatusHook = (view: Engagement, move: Move | null, status: ID) => boolean;
+
+export type ReflectsStatusHook = (view: Engagement, status: ID) => boolean;
 
 export type SuppressesSecondaryHook = (view: Engagement, move: Move) => boolean;
 
+export type AddedSecondary = {
+  readonly chance: number;
+  readonly volatileStatus: ID;
+};
+
+export type AddsSecondaryHook = (view: Engagement, move: Move) => AddedSecondary | null;
+
+export type BlocksVolatileHook = (view: Engagement, move: Move, volatile: ID) => boolean;
+
 export type BoostTable = Partial<BoostsTable>;
+
+export type ChangesBoostHook = (view: Engagement, move: Move, stat: BoostID, stages: number) => number | null;
 
 export type BlocksBoostHook = (view: Engagement, move: Move, stat: BoostID, stages: number) => boolean;
 
@@ -125,6 +175,8 @@ export type BacklashHook = (view: Scope, move: Move) => number | null;
 export type BlocksBacklashHook = (view: Scope, move: Move, cause: Backlash) => boolean;
 
 export type SuppressesBacklashHook = (view: Scope, move: Move) => boolean;
+
+export type RestoresHook = (view: Scope, move: Move, dealt: number) => number | null;
 
 export type ConditionFields = {readonly [key: string]: ConditionScalar};
 
@@ -145,11 +197,14 @@ export type PreventHook = (view: Scope, move: Move) => Interference | null;
 
 export type DisablesHook = (view: Scope, move: Move) => boolean;
 
-export type Residue = {
-  readonly kind: 'damage' | 'heal';
-  readonly amount: number;
-  readonly state: ConditionFields | null;
-};
+export type Residue =
+  | {
+      readonly kind: 'damage' | 'heal';
+      readonly amount: number;
+      readonly state: ConditionFields | null;
+    }
+  | {readonly kind: 'cure'; readonly state: null}
+  | {readonly kind: 'status'; readonly status: ID; readonly state: null};
 
 export function damages(amount: number, state: ConditionFields | null = null): Residue {
   return {kind: 'damage', amount, state};
@@ -159,15 +214,31 @@ export function heals(amount: number, state: ConditionFields | null = null): Res
   return {kind: 'heal', amount, state};
 }
 
+export const CURE: Residue = {kind: 'cure', state: null};
+
+export function inflicts(status: ID): Residue {
+  return {kind: 'status', status, state: null};
+}
+
 export type ResidualHook = (view: Scope) => Residue | null;
 
+export type WeatheredHook = (view: Scope, weather: ID) => Residue | null;
+
 export type BlocksResidualHook = (view: Scope, source: ID) => boolean;
+
+export type ConvertsResidualHook = (view: Scope, source: ID) => number | null;
+
+export type CuresHook = (view: Scope, held: ID) => boolean;
+
+export type BreaksAbilitiesHook = (view: Scope, move: Move) => boolean;
 
 export type Participation = {
   readonly unreviewed?: readonly Hook[];
   readonly speed?: SpeedHook;
   readonly speedOrder?: number;
   readonly priority?: PriorityHook;
+  readonly fractionalPriority?: FractionalPriorityHook;
+  readonly fractionalOrder?: number;
   readonly prevents?: PreventHook;
   readonly disables?: DisablesHook;
   readonly deductPP?: DeductPPHook;
@@ -176,11 +247,14 @@ export type Participation = {
   readonly accuracyOrder?: number;
   readonly neverMisses?: NeverMissHook;
   readonly ignoresBoosts?: IgnoresBoostsHook;
+  readonly ignoresEvasion?: IgnoresEvasionHook;
+  readonly turnsAway?: TurnsAwayHook;
   readonly declares?: DeclaresHook;
   readonly hits?: HitsHook;
   readonly critRatio?: CritRatioHook;
   readonly blocksCrit?: BlocksCritHook;
   readonly basePower?: BasePowerHook;
+  readonly foeBasePower?: BasePowerHook;
   readonly modifyStat?: StatHook;
   readonly foeModifyStat?: StatHook;
   readonly modifyDamage?: DamageHook;
@@ -188,20 +262,31 @@ export type Participation = {
   readonly weatherModifyDamage?: DamageHook;
   readonly modifySTAB?: StabHook;
   readonly damageOrder?: number;
+  readonly blocksMove?: BlocksMoveHook;
+  readonly absorbs?: AbsorbsHook;
   readonly damageTaken?: DamageTakenHook;
   readonly hitOrder?: number;
   readonly damagingHit?: DamagingHitHook;
   readonly damagingHitOrder?: number;
   readonly blocksStatus?: BlocksStatusHook;
+  readonly blocksVolatile?: BlocksVolatileHook;
+  readonly reflectsStatus?: ReflectsStatusHook;
   readonly suppressesSecondary?: SuppressesSecondaryHook;
+  readonly addsSecondary?: AddsSecondaryHook;
+  readonly changesBoost?: ChangesBoostHook;
   readonly blocksBoost?: BlocksBoostHook;
   readonly answersBoost?: AnswersBoostHook;
   readonly backlash?: BacklashHook;
   readonly blocksBacklash?: BlocksBacklashHook;
   readonly suppressesBacklash?: SuppressesBacklashHook;
+  readonly restores?: RestoresHook;
   readonly residual?: ResidualHook;
   readonly upkeep?: ResidualHook;
   readonly blocksResidual?: BlocksResidualHook;
+  readonly weathered?: WeatheredHook;
+  readonly convertsResidual?: ConvertsResidualHook;
+  readonly cures?: CuresHook;
+  readonly breaksAbilities?: BreaksAbilitiesHook;
 };
 
 export type Table = {readonly [id: string]: Participation};
@@ -218,10 +303,17 @@ export function participation(table: Table, kind: string, id: ID, hook: Hook): P
 export function declaredHooks(entry: Participation): readonly Hook[] {
   const declared: Hook[] = [];
   if (entry.speed !== undefined) declared.push('speed');
-  if (entry.priority !== undefined) declared.push('priority');
+  if (entry.priority !== undefined || entry.fractionalPriority !== undefined) declared.push('priority');
   if (entry.prevents !== undefined || entry.disables !== undefined) declared.push('prevent');
   if (entry.deductPP !== undefined) declared.push('pp');
-  if (entry.accuracy !== undefined || entry.sourceAccuracy !== undefined || entry.neverMisses !== undefined || entry.ignoresBoosts !== undefined) {
+  if (
+    entry.accuracy !== undefined ||
+    entry.sourceAccuracy !== undefined ||
+    entry.neverMisses !== undefined ||
+    entry.ignoresBoosts !== undefined ||
+    entry.ignoresEvasion !== undefined ||
+    entry.turnsAway !== undefined
+  ) {
     declared.push('accuracy');
   }
   if (entry.declares !== undefined || entry.hits !== undefined) declared.push('hits');
@@ -229,6 +321,7 @@ export function declaredHooks(entry: Participation): readonly Hook[] {
   if (
     entry.ignoresBoosts !== undefined ||
     entry.basePower !== undefined ||
+    entry.foeBasePower !== undefined ||
     entry.modifyStat !== undefined ||
     entry.foeModifyStat !== undefined ||
     entry.modifyDamage !== undefined ||
@@ -238,11 +331,36 @@ export function declaredHooks(entry: Participation): readonly Hook[] {
   ) {
     declared.push('damage');
   }
-  if (entry.damageTaken !== undefined) declared.push('hit');
+  if (entry.damageTaken !== undefined || entry.blocksMove !== undefined || entry.absorbs !== undefined) declared.push('hit');
   if (entry.damagingHit !== undefined) declared.push('damagingHit');
-  if (entry.blocksStatus !== undefined || entry.suppressesSecondary !== undefined) declared.push('status');
-  if (entry.blocksBoost !== undefined || entry.answersBoost !== undefined) declared.push('boost');
-  if (entry.backlash !== undefined || entry.blocksBacklash !== undefined || entry.suppressesBacklash !== undefined) declared.push('self');
-  if (entry.residual !== undefined || entry.upkeep !== undefined || entry.blocksResidual !== undefined) declared.push('residual');
+  if (
+    entry.blocksStatus !== undefined ||
+    entry.blocksVolatile !== undefined ||
+    entry.reflectsStatus !== undefined ||
+    entry.suppressesSecondary !== undefined ||
+    entry.addsSecondary !== undefined
+  ) {
+    declared.push('status');
+  }
+  if (entry.changesBoost !== undefined || entry.blocksBoost !== undefined || entry.answersBoost !== undefined) declared.push('boost');
+  if (
+    entry.backlash !== undefined ||
+    entry.blocksBacklash !== undefined ||
+    entry.suppressesBacklash !== undefined ||
+    entry.restores !== undefined
+  ) {
+    declared.push('self');
+  }
+  if (
+    entry.residual !== undefined ||
+    entry.upkeep !== undefined ||
+    entry.blocksResidual !== undefined ||
+    entry.weathered !== undefined ||
+    entry.convertsResidual !== undefined
+  ) {
+    declared.push('residual');
+  }
+  if (entry.cures !== undefined) declared.push('update');
+  if (entry.breaksAbilities !== undefined) declared.push('breaks');
   return declared;
 }

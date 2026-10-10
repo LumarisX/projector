@@ -25,6 +25,12 @@ export function consultedForSpeed(view: Scope): readonly Participation[] {
 }
 
 export function actionSpeed(state: BattleState, place: Participant): number {
+  const speed = statSpeed(state, place);
+  const reversed = state.vitals.field.pseudoWeather.some(condition => condition.id === TRICK_ROOM);
+  return truncate(reversed ? SPEED_CAP - speed : speed, 13);
+}
+
+export function statSpeed(state: BattleState, place: Participant): number {
   const view = scope(state, place);
   let speed = boosted(buildAt(state, place).stats.spe, vitalsAt(state, place).boosts.spe);
   let modifier = 1;
@@ -40,7 +46,5 @@ export function actionSpeed(state: BattleState, place: Participant): number {
     speed = effect.apply(speed);
   }
   if (modifier !== 1) speed = modify(speed, modifier);
-  if (speed > SPEED_CAP) speed = SPEED_CAP;
-  const reversed = state.vitals.field.pseudoWeather.some(condition => condition.id === TRICK_ROOM);
-  return truncate(reversed ? SPEED_CAP - speed : speed, 13);
+  return speed > SPEED_CAP ? SPEED_CAP : speed;
 }

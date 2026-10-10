@@ -1,30 +1,16 @@
-import {Dex as SimDex} from '@pkmn/sim';
-import {SIGNATURES, TABLES, entryFor, participatesIn} from '../test/census';
+import {SIGNATURES, TABLES, entryFor, onlyLogs, participatesIn, sitesOf} from '../test/census';
 import {gen} from '../test/dex';
+import {CONSULTED} from './consult';
 import {HOOKS, declaredHooks, type Hook} from './hooks';
 import {resolve} from '../spec';
 import {participant} from '../state';
 import {executeMove} from '../turn';
 
-const sim = SimDex.forGen(9);
-
 const ATTACKER = participant(0, 0);
 
 const CANNOT_BE_REACHED: {readonly [entry: string]: {readonly hook: Hook; readonly by: () => readonly string[]}} = {
   'ability "oblivious"': {hook: 'hit', by: () => ['attract', 'captivate', 'taunt']},
-  'ability "owntempo"': {hook: 'hit', by: () => confusing()},
 };
-
-function confusing(): readonly string[] {
-  const found: string[] = [];
-  for (const move of sim.moves.all()) {
-    if (gen.moves.get(move.id) === undefined) continue;
-    const declared = move as unknown as {readonly volatileStatus?: string; readonly secondaries?: readonly {readonly volatileStatus?: string}[]};
-    const secondary = (declared.secondaries ?? []).some(entry => entry.volatileStatus === 'confusion');
-    if (declared.volatileStatus === 'confusion' || secondary) found.push(move.id);
-  }
-  return found;
-}
 
 function refuses(move: string): boolean {
   try {
@@ -44,11 +30,13 @@ function refuses(move: string): boolean {
 
 function inertButShouldNotBe(hook: Hook): readonly string[] {
   const signature = SIGNATURES[hook];
+  const reached = CONSULTED[hook].flatMap(consultation => consultation.sites);
   const offenders: string[] = [];
   for (const {kind, table} of TABLES) {
     for (const [id, participation] of Object.entries(table)) {
       if (declaredHooks(participation).includes(hook)) continue;
       if (participation.unreviewed?.includes(hook) ?? false) continue;
+      if (!sitesOf(kind, id).some(site => reached.includes(site))) continue;
       const entry = entryFor(kind, id);
       const named = `${kind} "${id}"`;
       if (CANNOT_BE_REACHED[named]?.hook === hook) continue;
@@ -64,10 +52,31 @@ describe('nothing in the tables is called inert for a hook the dex says it parti
     expect(participatesIn(entryFor('ability', 'superluck')!, SIGNATURES.crit)).toBe(true);
     expect(participatesIn(entryFor('ability', 'chlorophyll')!, SIGNATURES.speed)).toBe(true);
     expect(participatesIn(entryFor('item', 'loadeddice')!, SIGNATURES.hits)).toBe(true);
+    expect(participatesIn(entryFor('ability', 'sandstream')!, SIGNATURES.start)).toBe(true);
   });
 
   it('does not mistake an unrelated handler of the same name for participation', () => {
     expect(participatesIn(entryFor('ability', 'sheerforce')!, SIGNATURES.hits)).toBe(false);
+  });
+
+  it('does not mistake a handler that only writes to the log for one that changes the battle', () => {
+    expect(participatesIn(entryFor('ability', 'pressure')!, SIGNATURES.start)).toBe(false);
+    expect(participatesIn(entryFor('ability', 'moldbreaker')!, SIGNATURES.start)).toBe(false);
+    expect(participatesIn(entryFor('ability', 'owntempo')!, SIGNATURES.hit)).toBe(false);
+  });
+
+  it('reads a handler as only logging when nothing but a guarded log line is left', () => {
+    const owntempo = entryFor('ability', 'owntempo') as {readonly [name: string]: unknown};
+    const oblivious = entryFor('ability', 'oblivious') as {readonly [name: string]: unknown};
+    expect(onlyLogs(owntempo['onHit'])).toBe(true);
+    expect(onlyLogs(owntempo['onTryAddVolatile'])).toBe(false);
+    expect(onlyLogs(oblivious['onTryHit'])).toBe(false);
+    expect(onlyLogs((entryFor('ability', 'flashfire') as {readonly [name: string]: unknown})['onEnd'])).toBe(false);
+  });
+
+  it('skips an entry only at a site its hook is never consulted from', () => {
+    expect(participatesIn(entryFor('condition', 'confusion')!, SIGNATURES.start)).toBe(true);
+    expect(sitesOf('condition', 'confusion').some(site => CONSULTED.start.some(consultation => consultation.sites.includes(site)))).toBe(false);
   });
 
   for (const hook of HOOKS) {

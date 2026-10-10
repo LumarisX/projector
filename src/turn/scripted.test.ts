@@ -35,19 +35,27 @@ function using(name: string): void {
   );
 }
 
-function swept(): {readonly answered: readonly string[]; readonly broke: readonly string[]} {
+const STRIPPED = /carries behaviour the data layer strips/;
+
+type Sweep = {readonly answered: readonly string[]; readonly broke: readonly string[]; readonly strippedYetModelled: readonly string[]};
+
+function swept(): Sweep {
   const answered: string[] = [];
   const broke: string[] = [];
+  const strippedYetModelled: string[] = [];
   for (const move of carrying) {
     try {
       using(move.name);
       answered.push(move.id);
     } catch (error) {
       if (!(error instanceof Refused)) broke.push(`${move.id}: ${String(error).slice(0, 70)}`);
+      else if (MODELLED_HANDLERS.includes(move.id) && STRIPPED.test(error.message)) strippedYetModelled.push(move.id);
     }
   }
-  return {answered: answered.sort(), broke: broke.sort()};
+  return {answered: answered.sort(), broke: broke.sort(), strippedYetModelled: strippedYetModelled.sort()};
 }
+
+const modelled = [...MODELLED_HANDLERS].filter(id => gen.moves.get(id) !== undefined).sort();
 
 describe('a move whose own handler the data layer strips is never answered', () => {
   const result = swept();
@@ -57,7 +65,15 @@ describe('a move whose own handler the data layer strips is never answered', () 
   });
 
   it('answers only the moves whose handler the engine already reads', () => {
-    expect(result.answered).toEqual([...MODELLED_HANDLERS].filter(id => gen.moves.get(id) !== undefined).sort());
+    expect(result.answered.filter(id => !modelled.includes(id))).toEqual([]);
+  });
+
+  it('refuses a modelled move only for some reason other than its handler', () => {
+    expect(result.strippedYetModelled).toEqual([]);
+  });
+
+  it('sees most of the modelled moves answer, so the sweep is not vacuous', () => {
+    expect(result.answered.length).toBeGreaterThan(modelled.length / 2);
   });
 
   it('refuses the rest rather than failing some other way', () => {

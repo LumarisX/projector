@@ -1,7 +1,7 @@
 import type {ID, Move, StatID} from '@pkmn/data';
 import {attacking, chain, consultedIn, defending, engagement, grounded, modify, truncate} from '../mechanics';
 import type {Adjustment, DamageStat, Engagement, Landing, Participation, Role} from '../mechanics';
-import {selfBuild, selfVitals} from '../mechanics';
+import {hasAbility, selfBuild, selfVitals} from '../mechanics';
 import type {Distribution} from '../probability';
 import {evenly, flatMap, label} from '../probability';
 import {refuse} from '../refuse';
@@ -9,6 +9,7 @@ import type {Battle, Participant} from '../state';
 import {vitalsAt} from '../state';
 import {attacked} from './target';
 import {critKey, critical} from './crit';
+import {POWERS} from './power';
 import {boosted} from './speed';
 
 const ROLLS = 16;
@@ -128,14 +129,47 @@ function applied(value: number, adjustments: readonly (Adjustment | null)[]): nu
   return modifier === 1 ? current : modify(current, modifier);
 }
 
-export function basePowerOf(view: Engagement, move: Move): number {
-  if (VARIABLE_POWER.includes(move.id)) refuse(`the move "${move.name}" works out its own base power, which this does not model`);
-  if (move.basePower === 0) refuse(`the move "${move.name}" has no base power to work from`);
-  const consulted = behindTheMove(borneByBoth(view, 'damage'));
+const TERA_FLOOR = 60;
+
+function startingPower(view: Engagement, move: Move): number {
+  const formula = POWERS[move.id]?.power;
+  if (formula === undefined) {
+    if (VARIABLE_POWER.includes(move.id) && POWERS[move.id] === undefined) {
+      refuse(`the move "${move.name}" works out its own base power, which this does not model`);
+    }
+    if (move.basePower === 0) refuse(`the move "${move.name}" has no base power to work from`);
+    return move.basePower;
+  }
+  return Math.max(1, Math.floor(formula(view, move)));
+}
+
+function refuseTeraFloor(view: Engagement, move: Move, power: number): void {
+  const attacker = selfVitals(attacking(view));
+  if (attacker.terastallized === null) return;
+  if (attacker.terastallized === 'Stellar') refuse(`a Stellar terastallised attacker boosts each type once, which this does not model`);
+  if (!attacker.types.includes(move.type) || power >= TERA_FLOOR || move.priority > 0 || move.multihit !== undefined) return;
+  if ((move.basePower === 0 || move.basePower === 150) && POWERS[move.id]?.power !== undefined) return;
+  refuse(`a terastallised attacker raises a weak move of its tera type to ${TERA_FLOOR} base power, which no oracle scenario can check`);
+}
+
+type Powering = {
+  readonly order: number;
+  readonly adjust: (power: number) => Adjustment | null;
+};
+
+export function basePowerOf(view: Engagement, move: Move, typeMod: number): number {
+  let power = startingPower(view, move);
+  refuseTeraFloor(view, move, power);
+  const own = POWERS[move.id]?.basePower;
+  const chainOrder: Powering[] = own === undefined ? [] : [{order: 0, adjust: () => own(view, move, typeMod)}];
+  for (const {entry, role} of borneByBoth(view, 'damage')) {
+    const hook = role === 'target' ? entry.foeBasePower : entry.basePower;
+    if (hook !== undefined) chainOrder.push({order: entry.damageOrder ?? 0, adjust: current => hook(view, move, current)});
+  }
+  chainOrder.sort((a, b) => b.order - a.order);
   let modifier = 1;
-  let power = move.basePower;
-  for (const {entry} of consulted) {
-    const adjustment = entry.basePower?.(view, move, modify(power, modifier)) ?? null;
+  for (const {adjust} of chainOrder) {
+    const adjustment = adjust(modify(power, modifier));
     if (adjustment === null) continue;
     if (adjustment.kind === 'chain') modifier = chain(modifier, adjustment.modifier);
     else power = adjustment.value;
@@ -233,7 +267,7 @@ function charged(battle: Battle, place: Participant, move: Move, crit: boolean, 
   if (move.damage !== undefined) refuse(`the move "${move.name}" deals a fixed amount of damage, which this does not model`);
   if (move.ohko) refuse(`the move "${move.name}" wins by a one-hit KO rule this does not model`);
 
-  const power = basePowerOf(view, move);
+  const power = basePowerOf(view, move, typeMod);
   const physical = move.category === 'Physical';
   const [offence, defence] = halves(move, physical);
   const attack = statOf(view, move, offence, stageFor(view, move, offence, crit));
@@ -258,7 +292,7 @@ function charged(battle: Battle, place: Participant, move: Move, crit: boolean, 
     landing,
     typeMod,
     stab: move.type === NEUTRAL_TYPE ? null : stabFor(view, move),
-    burned: attacker.status?.id === BURN && physical && attacker.ability.id !== GUTS,
+    burned: attacker.status?.id === BURN && physical && !hasAbility(attacking(view), GUTS) && !(POWERS[move.id]?.ignoresBurn?.(view) ?? false),
     base: damage,
   };
 }

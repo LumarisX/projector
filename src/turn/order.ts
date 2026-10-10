@@ -1,7 +1,7 @@
 import type {Move} from '@pkmn/data';
-import {consultedBy, scope, type Participation, type Scope} from '../mechanics';
+import {consultedBy, scope, type Fraction, type Participation, type Scope} from '../mechanics';
 import type {Distribution} from '../probability';
-import {certain, evenly, flatMap} from '../probability';
+import {branch, certain, evenly, flatMap, map} from '../probability';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
 import {places} from '../state';
@@ -21,7 +21,10 @@ export function consultedForPriority(view: Scope): readonly Participation[] {
 }
 
 export function movePriority(battle: Battle, place: Participant): number {
-  const move: Move = declaredMove(battle, place);
+  return priorityOf(battle, place, declaredMove(battle, place));
+}
+
+export function priorityOf(battle: Battle, place: Participant, move: Move): number {
   if (PRIORITY_SHIFTING.includes(move.id)) refuse(`the move "${move.name}" works out its own priority, which this does not model`);
   const view = scope(battle, place);
   let priority = move.priority;
@@ -32,19 +35,72 @@ export function movePriority(battle: Battle, place: Participant): number {
 export type Rank = {
   readonly place: Participant;
   readonly priority: number;
+  readonly fraction: number;
   readonly speed: number;
 };
 
-export function ranks(battle: Battle): readonly Rank[] {
-  return places(battle).map(place => ({place, priority: movePriority(battle, place), speed: actionSpeed(battle, place)}));
+function fractionKey(fraction: number): string {
+  return String(fraction);
+}
+
+function ranksKey(ranked: readonly Rank[]): string {
+  return ranked.map(rank => `${rank.place.side}.${rank.place.position}:${rank.fraction}`).join('|');
+}
+
+function consultedForFraction(view: Scope): readonly Participation[] {
+  return consultedBy(view, 'priority')
+    .map(({entry}) => entry)
+    .filter(entry => entry.fractionalPriority !== undefined)
+    .sort((a, b) => (b.fractionalOrder ?? 0) - (a.fractionalOrder ?? 0));
+}
+
+function shifted(fraction: number, shift: Fraction | null): Distribution<number> {
+  if (shift === null) return certain(fraction, fractionKey);
+  const [numerator, denominator] = shift.chance;
+  if (numerator === 0) return certain(fraction, fractionKey);
+  if (numerator === denominator) return certain(shift.value, fractionKey);
+  return branch(
+    [
+      {value: shift.value, weight: BigInt(numerator)},
+      {value: fraction, weight: BigInt(denominator - numerator)},
+    ],
+    fractionKey
+  );
+}
+
+export function fractionalPriority(battle: Battle, place: Participant): Distribution<number> {
+  const move: Move = declaredMove(battle, place);
+  const view = scope(battle, place);
+  let running = certain<number>(0, fractionKey);
+  for (const entry of consultedForFraction(view)) {
+    running = flatMap(running, fractionKey, fraction => shifted(fraction, entry.fractionalPriority?.(view, move, fraction) ?? null));
+  }
+  return running;
+}
+
+export function ranks(battle: Battle): Distribution<readonly Rank[]> {
+  let ranked = certain<readonly Rank[]>([], ranksKey);
+  for (const place of places(battle)) {
+    const priority = movePriority(battle, place);
+    const speed = actionSpeed(battle, place);
+    ranked = flatMap(ranked, ranksKey, prefix =>
+      map(fractionalPriority(battle, place), ranksKey, fraction => [...prefix, {place, priority, fraction, speed}])
+    );
+  }
+  return ranked;
+}
+
+function tiedWith(a: Rank, b: Rank): boolean {
+  return a.priority === b.priority && a.fraction === b.fraction && a.speed === b.speed;
 }
 
 function tiedGroups(ranked: readonly Rank[]): readonly (readonly Rank[])[] {
-  const sorted = [...ranked].sort((a, b) => b.priority - a.priority || b.speed - a.speed);
+  const sorted = [...ranked].sort((a, b) => b.priority - a.priority || b.fraction - a.fraction || b.speed - a.speed);
   const groups: Rank[][] = [];
   for (const rank of sorted) {
     const last = groups[groups.length - 1];
-    if (last !== undefined && last[0]?.priority === rank.priority && last[0]?.speed === rank.speed) last.push(rank);
+    const leader = last?.[0];
+    if (last !== undefined && leader !== undefined && tiedWith(leader, rank)) last.push(rank);
     else groups.push([rank]);
   }
   return groups;
@@ -62,9 +118,9 @@ export function permutations<T>(items: readonly T[]): readonly (readonly T[])[] 
   return all;
 }
 
-export function actionOrder(battle: Battle): Distribution<Ordering> {
+function ordered(ranked: readonly Rank[]): Distribution<Ordering> {
   let distribution = certain<Ordering>([], orderingKey);
-  for (const group of tiedGroups(ranks(battle))) {
+  for (const group of tiedGroups(ranked)) {
     distribution = flatMap(distribution, orderingKey, prefix =>
       evenly(
         permutations(group.map(rank => rank.place)).map(order => [...prefix, ...order]),
@@ -73,4 +129,8 @@ export function actionOrder(battle: Battle): Distribution<Ordering> {
     );
   }
   return distribution;
+}
+
+export function actionOrder(battle: Battle): Distribution<Ordering> {
+  return flatMap(ranks(battle), orderingKey, ordered);
 }

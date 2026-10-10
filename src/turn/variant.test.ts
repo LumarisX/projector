@@ -5,6 +5,8 @@ import type {BattleSpec} from '../spec';
 import {participant} from '../state';
 import {CALLING, MODELLED_HANDLERS, RANDOM_RESOLUTION, RETARGETING, SCRIPTED, SELF_DAMAGING, resolvedMoves} from './variant';
 import {NO_EFFECT} from './execute';
+import {POWERS} from './power';
+import {OWN_TRY_HIT} from './tryhit';
 
 const ATTACKER = participant(0, 0);
 
@@ -95,12 +97,29 @@ describe('the moves whose resolution is not modelled are derived, not remembered
     expect(scanned).toEqual([...SCRIPTED].sort());
   });
 
+  function readElsewhere(id: string): boolean {
+    const handlers = sim.moves.get(id) as unknown as Handlers;
+    const names = Object.keys(handlers).filter(name => name.startsWith('on') && typeof handlers[name] === 'function');
+    return names.every(
+      name =>
+        (name === 'onBasePower' && POWERS[id]?.basePower !== undefined) ||
+        (name === 'onTryHit' && OWN_TRY_HIT[id] !== undefined) ||
+        (name === 'onTryHit' && /volatiles\['dynamax'\]/.test(String(handlers[name])))
+    );
+  }
+
   it('exempts a move only where something else in the engine already reads what its handler does', () => {
     for (const id of MODELLED_HANDLERS) {
       const move = gen.moves.get(id);
       if (move === undefined) continue;
-      expect([id, NO_EFFECT.includes(id) || move.hasCrashDamage === true]).toEqual([id, true]);
+      expect([id, NO_EFFECT.includes(id) || move.hasCrashDamage === true || readElsewhere(id)]).toEqual([id, true]);
     }
+  });
+
+  it('reads a handler as covered only when it is the one the power table or the Dynamax check stands in for', () => {
+    expect(readElsewhere('facade')).toBe(true);
+    expect(readElsewhere('lowkick')).toBe(true);
+    expect(readElsewhere('knockoff')).toBe(false);
   });
 
   it('finds the randomness it is scanning for, so a silent miss is not mistaken for a clean sweep', () => {

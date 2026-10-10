@@ -31,13 +31,19 @@ function consulted(view: Engagement): readonly Participation[] {
   return consultedIn(view, 'boost').map(({entry}) => entry);
 }
 
-function declaredShifts(battle: Battle, target: Participant, move: Move, wanted: BoostTable): readonly Shift[] {
-  const opening = vitalsAt(battle, target).boosts;
+function changed(view: Engagement, move: Move, stat: BoostID, stages: number): number {
+  let result = stages;
+  for (const entry of consulted(view)) result = entry.changesBoost?.(view, move, stat, result) ?? result;
+  return result;
+}
+
+function declaredShifts(view: Engagement, move: Move, wanted: BoostTable): readonly Shift[] {
+  const opening = vitalsAt(view.state, view.target).boosts;
   const shifts: Shift[] = [];
   for (const [stat, stages] of Object.entries(wanted)) {
     if (stages === undefined || stages === 0) continue;
     const id = tracked(move, stat);
-    shifts.push({stat: id, stages: capped(opening[id], stages)});
+    shifts.push({stat: id, stages: capped(opening[id], changed(view, move, id, stages))});
   }
   return shifts;
 }
@@ -59,7 +65,7 @@ function answered(battle: Battle, source: Participant, target: Participant, move
 export function shifted(battle: Battle, source: Participant, target: Participant, move: Move, wanted: BoostTable): Shifting {
   if (fainted(vitalsAt(battle, target))) return {battle, moved: false};
   const view = engagement(battle, source, target);
-  const kept = declaredShifts(battle, target, move, wanted).filter(
+  const kept = declaredShifts(view, move, wanted).filter(
     shift => !consulted(view).some(entry => entry.blocksBoost?.(view, move, shift.stat, shift.stages) ?? false)
   );
   let next = battle;
