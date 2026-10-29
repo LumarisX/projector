@@ -29,6 +29,7 @@ export type ActiveState = {
   readonly boosts?: SparseBoostsTable;
   readonly volatiles?: readonly OracleCondition[];
   readonly pp?: readonly number[];
+  readonly activeTurns?: number;
 };
 
 export const SOURCE_DEPENDENT: readonly string[] = [
@@ -71,6 +72,7 @@ export type OracleScenario = {
   readonly formatid?: string;
   readonly mod?: string;
   readonly gameType?: 'doubles';
+  readonly turn?: number;
   readonly p1: OracleSide;
   readonly p2: OracleSide;
   readonly field?: OracleField;
@@ -168,6 +170,11 @@ function applyActiveState(battle: Battle, side: 'p1' | 'p2', state: ActiveState)
     });
   }
 
+  if (state.activeTurns !== undefined) {
+    pokemon.activeTurns = state.activeTurns;
+    pokemon.activeMoveActions = state.activeTurns - 1;
+  }
+
   if (state.volatiles !== undefined) applyVolatiles(battle, side, state.volatiles);
 
   if (state.boosts !== undefined) {
@@ -207,7 +214,11 @@ function applyVolatiles(battle: Battle, side: 'p1' | 'p2', volatiles: readonly O
     if (SOURCE_DEPENDENT.includes(id)) {
       throw new Error(`oracle setup: the volatile "${id}" behaves differently depending on who applied it, which a scenario cannot say`);
     }
+    const named = volatile.state?.['move'];
+    const previous = battle.activeMove;
+    if (typeof named === 'string') battle.activeMove = battle.dex.getActiveMove(named);
     pokemon.addVolatile(id);
+    battle.activeMove = previous;
     readBack(pokemon.volatiles[id] as {[key: string]: unknown} | undefined, volatile, side);
   }
 }
@@ -296,6 +307,7 @@ export function buildBattle(scenario: OracleScenario): Battle {
   if (scenario.p1.conditions) applySideConditions(battle, 'p1', scenario.p1.conditions);
   if (scenario.p2.conditions) applySideConditions(battle, 'p2', scenario.p2.conditions);
   if (scenario.field) applyField(battle, scenario.field);
+  if (scenario.turn !== undefined) battle.turn = scenario.turn;
 
   return battle;
 }

@@ -17,9 +17,9 @@ export type Shifting = {
   readonly moved: boolean;
 };
 
-function tracked(move: Move, stat: string): BoostID {
+function tracked(move: Move | null, stat: string): BoostID {
   const found = BOOST_IDS.find(id => id === stat);
-  if (found === undefined) refuse(`the move "${move.name}" moves "${stat}", which is not a stat this tracks`);
+  if (found === undefined) refuse(`${move === null ? 'a boost' : `the move "${move.name}"`} moves "${stat}", which is not a stat this tracks`);
   return found;
 }
 
@@ -31,13 +31,13 @@ function consulted(view: Engagement): readonly Participation[] {
   return consultedIn(view, 'boost').map(({entry}) => entry);
 }
 
-function changed(view: Engagement, move: Move, stat: BoostID, stages: number): number {
+function changed(view: Engagement, move: Move | null, stat: BoostID, stages: number): number {
   let result = stages;
   for (const entry of consulted(view)) result = entry.changesBoost?.(view, move, stat, result) ?? result;
   return result;
 }
 
-function declaredShifts(view: Engagement, move: Move, wanted: BoostTable): readonly Shift[] {
+function declaredShifts(view: Engagement, move: Move | null, wanted: BoostTable): readonly Shift[] {
   const opening = vitalsAt(view.state, view.target).boosts;
   const shifts: Shift[] = [];
   for (const [stat, stages] of Object.entries(wanted)) {
@@ -53,7 +53,7 @@ function raised(battle: Battle, target: Participant, stat: BoostID, stages: numb
   return withVitalsAt(battle, target, withBoosts(vitals, {[stat]: vitals.boosts[stat] + stages}));
 }
 
-function answered(battle: Battle, source: Participant, target: Participant, move: Move, shift: Shift): Battle {
+function answered(battle: Battle, source: Participant, target: Participant, move: Move | null, shift: Shift): Battle {
   let next = battle;
   for (const entry of consulted(engagement(battle, source, target))) {
     const reply = entry.answersBoost?.(engagement(next, source, target), move, shift.stat, shift.stages) ?? null;
@@ -62,7 +62,7 @@ function answered(battle: Battle, source: Participant, target: Participant, move
   return next;
 }
 
-export function shifted(battle: Battle, source: Participant, target: Participant, move: Move, wanted: BoostTable): Shifting {
+export function shifted(battle: Battle, source: Participant, target: Participant, move: Move | null, wanted: BoostTable): Shifting {
   if (fainted(vitalsAt(battle, target))) return {battle, moved: false};
   const view = engagement(battle, source, target);
   const kept = declaredShifts(view, move, wanted).filter(

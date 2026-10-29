@@ -2,14 +2,22 @@ import {SIGNATURES, TABLES, entryFor, onlyLogs, participatesIn, sitesOf} from '.
 import {gen} from '../test/dex';
 import {CONSULTED} from './consult';
 import {HOOKS, declaredHooks, type Hook} from './hooks';
+import {ITEMS} from './items';
 import {resolve} from '../spec';
 import {participant} from '../state';
 import {executeMove} from '../turn';
 
 const ATTACKER = participant(0, 0);
 
-const CANNOT_BE_REACHED: {readonly [entry: string]: {readonly hook: Hook; readonly by: () => readonly string[]}} = {
-  'ability "oblivious"': {hook: 'hit', by: () => ['attract', 'captivate', 'taunt']},
+const CANNOT_BE_REACHED: {readonly [entry: string]: {readonly hook: Hook; readonly by: () => readonly string[]}} = {};
+
+function readsAbility(kind: string, id: string, ability: string): boolean {
+  const entry = entryFor(kind, id) as {readonly [name: string]: unknown} | undefined;
+  return Object.values(entry ?? {}).some(handler => typeof handler === 'function' && String(handler).includes(`'${ability}'`));
+}
+
+const READ_BY_ITEMS: {readonly [entry: string]: {readonly ability: string; readonly hooks: readonly Hook[]}} = {
+  'ability "gluttony"': {ability: 'gluttony', hooks: ['hit', 'residual', 'self']},
 };
 
 function refuses(move: string): boolean {
@@ -40,6 +48,7 @@ function inertButShouldNotBe(hook: Hook): readonly string[] {
       const entry = entryFor(kind, id);
       const named = `${kind} "${id}"`;
       if (CANNOT_BE_REACHED[named]?.hook === hook) continue;
+      if (READ_BY_ITEMS[named]?.hooks.includes(hook) ?? false) continue;
       if (entry !== undefined && participatesIn(entry, signature)) offenders.push(named);
     }
   }
@@ -90,6 +99,18 @@ describe('nothing in the tables is called inert for a hook the dex says it parti
       const reachable = by().filter(move => !refuses(move));
       expect([named, reachable]).toEqual([named, []]);
     }
+  });
+
+  it('exempts an ability whose flag only items read only while no supported item reads it', () => {
+    for (const [named, {ability}] of Object.entries(READ_BY_ITEMS)) {
+      const readers = Object.keys(ITEMS).filter(id => readsAbility('item', id, ability));
+      expect([named, readers]).toEqual([named, []]);
+    }
+  });
+
+  it('finds the items that read such a flag, so a gate that never opens is not mistaken for one that is shut', () => {
+    expect(readsAbility('item', 'figyberry', 'gluttony')).toBe(true);
+    expect(readsAbility('item', 'sitrusberry', 'gluttony')).toBe(false);
   });
 
   it('finds the moves the exemptions are gated on, so an empty gate is not mistaken for a closed one', () => {

@@ -3,7 +3,7 @@ import {Dex as SimDex} from '@pkmn/sim';
 import {gen} from '../test/dex';
 import {resolve} from '../spec';
 import type {BattleSpec, FieldSpec, PokemonSpec} from '../spec';
-import {ABILITIES, ITEMS} from '../mechanics';
+import {ABILITIES, ITEMS, scope} from '../mechanics';
 import {support} from '../probability';
 import {FIELD, atSide, participant} from '../state';
 import {turnDifference} from '../test/comparison';
@@ -28,6 +28,8 @@ function spec(move: string, second = 'Splash', field?: FieldSpec, first: Pokemon
   };
   return field === undefined ? built : {...built, field};
 }
+
+const UNREAD = scope(resolve(spec('Reflect')), P1);
 
 function fieldAfter(scenario: BattleSpec): readonly string[] {
   return support(projectTurn(resolve(scenario))).map(entry => {
@@ -111,8 +113,8 @@ describe('what a setting move leaves behind', () => {
   it('refuses a setting whose move does not aim where the setting has to land', () => {
     const battle = resolve(spec('Reflect'));
     const reflect = gen.moves.get('reflect')!;
-    expect(() => sets(battle, FIELD, reflect, {kind: 'sideCondition', id: 'reflect' as ID})).toThrow(/does not reconcile/);
-    expect(() => sets(battle, atSide(0), gen.moves.get('sunnyday')!, {kind: 'weather', id: 'sunnyday' as ID})).toThrow(/does not reconcile/);
+    expect(() => sets(battle, FIELD, reflect, {kind: 'sideCondition', id: 'reflect' as ID}, P1)).toThrow(/does not reconcile/);
+    expect(() => sets(battle, atSide(0), gen.moves.get('sunnyday')!, {kind: 'weather', id: 'sunnyday' as ID}, P1)).toThrow(/does not reconcile/);
   });
 
   it('turns Trick Room off when it is already on and on when it is not', () => {
@@ -166,14 +168,18 @@ describe('the lists the setting step keeps are derived from the dex, not remembe
     expect(scanned.filter(id => !LAYERED.includes(id))).toEqual([...TOGGLED].sort());
   });
 
-  it('cannot build a team that would change any of these durations', () => {
-    const readers = new Set<string>();
+  it('lengthens every duration a supported item can change, and supports no ability that changes one', () => {
+    const read: (readonly [condition: string, reader: string])[] = [];
     for (const id of settable) {
       const callback = String(sim.conditions.getByID(id).durationCallback ?? '');
-      for (const match of callback.matchAll(/has(?:Item|Ability)\('(\w+)'\)/g)) readers.add(match[1]!);
+      for (const match of callback.matchAll(/has(?:Item|Ability)\('(\w+)'\)/g)) read.push([id, match[1]!]);
     }
-    expect(readers.size).toBeGreaterThan(3);
-    expect([...readers].filter(id => ABILITIES[id] !== undefined || ITEMS[id] !== undefined)).toEqual([]);
+    expect(read.length).toBeGreaterThan(3);
+    expect(read.filter(([, reader]) => ABILITIES[reader] !== undefined)).toEqual([]);
+    const unanswered = read.filter(
+      ([condition, reader]) => ITEMS[reader] !== undefined && (ITEMS[reader].lengthens?.(UNREAD, condition as ID) ?? null) === null
+    );
+    expect(unanswered).toEqual([]);
   });
 
   it('finds a setting on the moves that have one and none on the moves that do not', () => {

@@ -118,6 +118,28 @@ function stung(view: Scope): Residue {
   return damages(Math.max(1, Math.floor(maxhp(selfBuild(view)) / 16)) * stage, {stage});
 }
 
+const CHOICE_LOCK = 'choicelock' as ID;
+
+const ME_FIRST = 'mefirst' as ID;
+
+function tauntedOut(move: {readonly category: string; readonly id: ID}): boolean {
+  return move.category === 'Status' && move.id !== ME_FIRST;
+}
+
+function lockedOut(view: Scope, wanted: string): boolean {
+  const held = selfVitals(view).item;
+  const name = selfBuild(view).species.name;
+  if (held === null || view.state.build.gen.items.get(held.id)?.isChoice !== true) {
+    refuse(`${name} carries a choice lock without a choice item, which the sim drops before ${name} next moves, and this does not model`);
+  }
+  const locked = getCondition(selfVitals(view).volatiles, CHOICE_LOCK)?.state['move'];
+  if (typeof locked !== 'string') refuse(`${name} carries a choice lock that names no move`);
+  if (!selfBuild(view).moves.some(slot => slot.move.id === locked)) {
+    refuse(`${name} is locked into "${locked}", which it does not know, and the sim drops such a lock, which this does not model`);
+  }
+  return wanted !== locked;
+}
+
 const NEUTRAL = ['trickroom', 'stealthrock', 'spikes', 'toxicspikes', 'stickyweb', 'gastroacid', 'stall'];
 
 const neutral: {[id: string]: Participation} = {};
@@ -125,7 +147,7 @@ for (const id of NEUTRAL) neutral[id] = INERT;
 
 export const CONDITIONS: Table = {
   ...neutral,
-  mist: {blocksBoost: (view, move, _stat, stages) => stages < 0 && !selfDirected(view) && !move.infiltrates},
+  mist: {blocksBoost: (view, move, _stat, stages) => stages < 0 && !selfDirected(view) && !(move?.infiltrates ?? false)},
   brn: chip(16),
   psn: chip(8),
   tox: {residual: stung},
@@ -134,7 +156,13 @@ export const CONDITIONS: Table = {
   slp: ASLEEP,
   confusion: CONFUSED,
   flinch: {prevents: () => ({stops: ALWAYS})},
-  taunt: {disables: (_view, move) => move.category === 'Status'},
+  taunt: {
+    disables: (_view, move) => tauntedOut(move),
+    prevents: (_view, move) => (tauntedOut(move) ? {stops: ALWAYS} : null),
+    opens: (view, opened, stillToMove) =>
+      selfVitals(view).activeTurns > 0 && !stillToMove ? {...opened, duration: Number(opened['duration']) + 1} : opened,
+  },
+  choicelock: {disables: (view, move) => lockedOut(view, move.id)},
   tailwind: {speed: () => chained(0x2000)},
   gravity: {accuracy: () => chained(0x1ab8), disables: (_view, move) => move.flags['gravity'] === 1},
   sunnyday: {

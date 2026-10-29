@@ -64,7 +64,11 @@ a generation whose dex mod id starts with `champions` (the server registers `cha
 A Pokémon can start as its mega forme (name the forme as the species), or evolve during the turn
 (`{move, mega: true}` on its action, holding the stone for its species). Evolving happens before the turn
 is ordered, in speed order, so the new speed decides who moves first, as the sim does from gen 8 on. The
-old ability's end and the new one's start are consulted, so a mega whose ability acts on entry refuses.
+old ability's end and the new one's start are consulted. A mega whose ability brings weather (Drought,
+Drizzle, Sand Stream, Snow Warning) sets it as the sim does: no change if that weather is already up,
+otherwise it replaces the weather standing, and the slower of two evolving megas sets the weather that
+stays. Two megas tied on speed that bring different weather refuse, since the sim breaks that tie at
+random. A mega whose ability acts on entry in any other way (Intimidate) refuses.
 The forme's build is worked out at resolve time; `megaEvolved` on the vitals switches every read of
 species, stats and ability to it. A mega stone is inert to every hook: it does nothing in battle but
 refuse to be taken.
@@ -80,7 +84,9 @@ refuse to be taken.
 | product queries over a projection | a debug renderer is in; KO chance, damage ranges and survival curves are the layer above and come later |
 
 Chaining past one turn works — select a battle out of a projection and project it again — but only as
-far as no line needs a replacement sent in. A faint ends the useful part of that line in v1.
+far as no line needs a replacement sent in. A faint ends the useful part of that line in v1. What a turn
+leaves behind carries into the next: a choice item's lock rules out every other move, an eaten berry is
+gone with `lastItem` set, and a screen set with Light Clay counts down from eight.
 
 ## Defaults are completion, not uncertainty
 

@@ -120,6 +120,46 @@ function selfInflicts(status: string): Participation {
   return {residual: () => inflicts(status as ID)};
 }
 
+const RESIST_BERRIES: {readonly [id: string]: string} = {
+  babiriberry: 'Steel',
+  chartiberry: 'Rock',
+  chilanberry: 'Normal',
+  chopleberry: 'Fighting',
+  cobaberry: 'Flying',
+  colburberry: 'Dark',
+  habanberry: 'Dragon',
+  kasibberry: 'Ghost',
+  kebiaberry: 'Poison',
+  occaberry: 'Fire',
+  passhoberry: 'Water',
+  payapaberry: 'Psychic',
+  rindoberry: 'Grass',
+  roseliberry: 'Fairy',
+  shucaberry: 'Ground',
+  tangaberry: 'Bug',
+  wacanberry: 'Electric',
+  yacheberry: 'Ice',
+};
+
+const EVEN_WHEN_NOT_WEAK = 'Normal';
+
+function resists(type: string): Participation {
+  return {weakens: (_view, move, landing) => move.type === type && (type === EVEN_WHEN_NOT_WEAK || landing.typeMod > 0)};
+}
+
+const berries: {[id: string]: Participation} = {};
+for (const [id, type] of Object.entries(RESIST_BERRIES)) berries[id] = resists(type);
+
+const LENGTHENED = 8;
+
+function lengthening(conditions: readonly string[]): Participation {
+  return {lengthens: (_view, set) => (conditions.includes(set) ? LENGTHENED : null)};
+}
+
+function locking(item: Participation): Participation {
+  return {...item, locksChoice: () => true};
+}
+
 const NEUTRAL = ['heavydutyboots', 'abilityshield'];
 
 const neutral: {[id: string]: Participation} = {};
@@ -130,7 +170,14 @@ const MENTAL: readonly ID[] = ['attract', 'taunt', 'encore', 'torment', 'disable
 export const ITEMS: Table = {
   ...neutral,
   ...boosters,
-  sitrusberry: {unreviewed: ['update']},
+  ...berries,
+  sitrusberry: {eatsWhen: view => selfVitals(view).hp <= maxhp(selfBuild(view)) / 2, eaten: view => heals(maxhp(selfBuild(view)) / 4)},
+  lightclay: lengthening(['reflect', 'lightscreen', 'auroraveil']),
+  heatrock: lengthening(['sunnyday']),
+  damprock: lengthening(['raindance']),
+  smoothrock: lengthening(['sandstorm']),
+  icyrock: lengthening(['hail', 'snowscape']),
+  terrainextender: lengthening(['electricterrain', 'grassyterrain', 'mistyterrain', 'psychicterrain']),
   mentalherb: {cures: (_view, held) => MENTAL.includes(held)},
   souldew: SOUL_DEW,
   adamantorb: signature([483], ['Steel', 'Dragon']),
@@ -148,7 +195,7 @@ export const ITEMS: Table = {
   blacksludge: {
     residual: view => (selfVitals(view).types.includes('Poison') ? heals(maxhp(selfBuild(view)) / 16) : damages(maxhp(selfBuild(view)) / 8)),
   },
-  choicescarf: {speed: () => chained(0x1800)},
+  choicescarf: locking({speed: () => chained(0x1800)}),
   machobrace: HALVED,
   poweranklet: HALVED,
   powerband: HALVED,
@@ -159,8 +206,8 @@ export const ITEMS: Table = {
   brightpowder: EVASIVE,
   laxincense: EVASIVE,
   widelens: {accuracyOrder: -2, sourceAccuracy: () => chained(0x1199)},
-  choiceband: {damageOrder: 1, modifyStat: (_v, _m, stat) => (stat === 'atk' ? chained(0x1800) : null)},
-  choicespecs: {damageOrder: 1, modifyStat: (_v, _m, stat) => (stat === 'spa' ? chained(0x1800) : null)},
+  choiceband: locking({damageOrder: 1, modifyStat: (_v, _m, stat) => (stat === 'atk' ? chained(0x1800) : null)}),
+  choicespecs: locking({damageOrder: 1, modifyStat: (_v, _m, stat) => (stat === 'spa' ? chained(0x1800) : null)}),
   assaultvest: {
     damageOrder: 1,
     modifyStat: (_v, _m, stat) => (stat === 'spd' ? chained(0x1800) : null),

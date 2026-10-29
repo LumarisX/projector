@@ -4,6 +4,7 @@ import {certain} from '../probability';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
 import {actionAt, buildAt, moveBuild} from '../state';
+import {modified} from './modify';
 
 export const SELF_DAMAGING: readonly string[] = [
   'comeuppance',
@@ -27,12 +28,15 @@ export const CALLING: readonly string[] = ['copycat', 'metronome', 'sleeptalk'];
 
 export const MODELLED_HANDLERS: readonly string[] = [
   'barbbarrage',
+  'blizzard',
   'brine',
   'celebrate',
   'collisioncourse',
   'detect',
   'electrodrift',
   'facade',
+  'fakeout',
+  'firstimpression',
   'gastroacid',
   'grassknot',
   'gravapple',
@@ -40,13 +44,16 @@ export const MODELLED_HANDLERS: readonly string[] = [
   'heavyslam',
   'highjumpkick',
   'holdhands',
+  'hurricane',
   'jumpkick',
   'lowkick',
   'protect',
   'psyblade',
   'splash',
   'supercellslam',
+  'thunder',
   'venoshock',
+  'weatherball',
 ];
 
 export const SCRIPTED: readonly string[] = [
@@ -64,7 +71,6 @@ export const SCRIPTED: readonly string[] = [
   'belch',
   'bellydrum',
   'bleakwindstorm',
-  'blizzard',
   'block',
   'bounce',
   'brickbreak',
@@ -97,13 +103,11 @@ export const SCRIPTED: readonly string[] = [
   'endure',
   'entrainment',
   'expandingforce',
-  'fakeout',
   'falseswipe',
   'fellstinger',
   'ficklebeam',
   'filletaway',
   'firepledge',
-  'firstimpression',
   'fling',
   'floralhealing',
   'fly',
@@ -127,7 +131,6 @@ export const SCRIPTED: readonly string[] = [
   'healpulse',
   'heartswap',
   'helpinghand',
-  'hurricane',
   'hyperspacefury',
   'iceburn',
   'icespinner',
@@ -226,7 +229,6 @@ export const SCRIPTED: readonly string[] = [
   'terastarstorm',
   'terrainpulse',
   'thief',
-  'thunder',
   'thunderclap',
   'tidyup',
   'topsyturvy',
@@ -235,7 +237,6 @@ export const SCRIPTED: readonly string[] = [
   'upperhand',
   'uproar',
   'waterpledge',
-  'weatherball',
   'wideguard',
   'wildboltstorm',
   'worryseed',
@@ -257,5 +258,5 @@ export function resolvedMoves(battle: Battle, place: Participant): Distribution<
   if (RANDOM_RESOLUTION.includes(move.id)) refuse(`the move "${move.name}" decides at random what it does, which this does not model`);
   if (RETARGETING.includes(move.id)) refuse(`the move "${move.name}" works out what it aims at, which this does not model`);
   if (SCRIPTED.includes(move.id)) refuse(`the move "${move.name}" carries behaviour the data layer strips, which this does not model`);
-  return certain(move, moveKey);
+  return certain(modified(battle, place, move), moveKey);
 }

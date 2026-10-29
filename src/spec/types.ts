@@ -22,6 +22,7 @@ export type PokemonSpec = {
   readonly volatiles?: readonly ConditionSpec[];
   readonly pp?: readonly number[];
   readonly terastallized?: boolean;
+  readonly activeTurns?: number;
 };
 
 export type TargetSpec = {

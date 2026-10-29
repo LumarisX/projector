@@ -6,6 +6,8 @@ import {participant} from '../state';
 import {CALLING, MODELLED_HANDLERS, RANDOM_RESOLUTION, RETARGETING, SCRIPTED, SELF_DAMAGING, resolvedMoves} from './variant';
 import {NO_EFFECT} from './execute';
 import {POWERS} from './power';
+import {TRIES} from './try';
+import {MODIFIES} from './modify';
 import {OWN_TRY_HIT} from './tryhit';
 
 const ATTACKER = participant(0, 0);
@@ -109,6 +111,8 @@ describe('the moves whose resolution is not modelled are derived, not remembered
       name =>
         (name === 'onBasePower' && POWERS[id]?.basePower !== undefined) ||
         (name === 'onTryHit' && OWN_TRY_HIT[id] !== undefined) ||
+        (name === 'onTry' && TRIES[id] !== undefined) ||
+        ((name === 'onModifyMove' || name === 'onModifyType') && MODIFIES[id] !== undefined) ||
         (name === 'onTryHit' && /volatiles\['dynamax'\]/.test(String(handlers[name]))) ||
         ((name === 'onPrepareHit' || name === 'onHit') && stalls(id))
     );

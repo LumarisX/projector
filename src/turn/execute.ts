@@ -1,5 +1,6 @@
 import type {ID, Move} from '@pkmn/data';
 import {
+  CONDITIONS,
   FREEZE,
   POWDER,
   acrossSides,
@@ -12,7 +13,7 @@ import {
   statusStates,
   typeBlocks,
 } from '../mechanics';
-import type {BoostTable, Engagement, Participation} from '../mechanics';
+import type {BoostTable, Engagement, Landing, Participation} from '../mechanics';
 import type {Distribution} from '../probability';
 import {certain, evenly, flatMap, label, map} from '../probability';
 import type {Battle, ConditionScalar, Participant} from '../state';
@@ -35,7 +36,8 @@ import {
 } from '../state';
 import {enduring, interceptors, struck} from './endure';
 import {critical} from './crit';
-import {damagesAt, typeModOf} from './damage';
+import {damagesAt, typeModOf, weakened} from './damage';
+import {eatenAt, updated} from './update';
 import {declaredHits} from './hits';
 import {lands} from './accuracy';
 import {refuse} from '../refuse';
@@ -47,7 +49,8 @@ import {stalled, type Queued} from './protect';
 import {declaredMove, resolvedMoves} from './variant';
 import {attacked, targeting} from './target';
 import {boostingOf, carriedToTarget, declares, inflictingOf, opened, sets, settingOf, volatilingOf} from './conditions';
-import {attempted} from './prevent';
+import {attempted, chosen} from './prevent';
+import {failsToTry} from './try';
 import {afflicted, battleStateKey, secondaries, takesStatus, takesVolatile, volatileStates} from './secondary';
 import {shifted} from './boosts';
 import {tryHit} from './tryhit';
@@ -70,7 +73,7 @@ function oneHit(battle: Battle, place: Participant, target: Participant, move: M
     flatMap(critical(battle, place, move), executionKey, crit =>
       label(
         map(damagesAt(battle, place, move, {crit, typeMod}), executionKey, damage => ({
-          battle: struck(battle, target, enduring(chain, view, move, damage)),
+          battle: struck(weakenedBattle(battle, view, move, {crit, typeMod}), target, enduring(chain, view, move, damage)),
           landed: true,
         })),
         'crits',
@@ -80,6 +83,10 @@ function oneHit(battle: Battle, place: Participant, target: Participant, move: M
     'hits',
     1
   );
+}
+
+function weakenedBattle(battle: Battle, view: Engagement, move: Move, landing: Landing): Battle {
+  return weakened(view, move, landing) ? eatenAt(battle, view.target) : battle;
 }
 
 function dealtTo(before: Battle, after: Battle, target: Participant): number {
@@ -106,7 +113,7 @@ function deliver(
             return map(
               flatMap(secondaries(dropped, place, target, move), battleStateKey, after => punished(after, place, target, move, dealt)),
               executionKey,
-              after => ({...struck, battle: after})
+              after => ({...struck, battle: updated(after)})
             );
           })
     );
@@ -196,7 +203,13 @@ function inflictMove(battle: Battle, place: Participant, move: Move, status: ID)
   });
 }
 
-function volatileMove(battle: Battle, place: Participant, move: Move, volatile: ID): Distribution<Execution> {
+type State = {readonly [key: string]: ConditionScalar};
+
+function opening(battle: Battle, target: Participant, volatile: ID, state: State, queued: Queued): State {
+  return CONDITIONS[volatile]?.opens?.(scope(battle, target), state, queued === true) ?? state;
+}
+
+function volatileMove(battle: Battle, place: Participant, move: Move, volatile: ID, queued: Queued): Distribution<Execution> {
   const target = attacked(battle, place, move);
   if (fainted(vitalsAt(battle, target))) return noTarget(battle);
   const tried = tryHit(battle, place, move);
@@ -206,7 +219,7 @@ function volatileMove(battle: Battle, place: Participant, move: Move, volatile: 
     if (!landed || !takesVolatile(view, move, volatile)) return settled(battle, false);
     const started = opened(battle, target, volatile);
     return flatMap(evenly(volatileStates(started, volatile), stateKey), executionKey, state =>
-      settled(writeAt(started, borneAt('volatile', target), condition(volatile, state), `the move "${move.name}"`), true)
+      settled(writeAt(started, borneAt('volatile', target), condition(volatile, opening(started, target, volatile, state, queued)), `the move "${move.name}"`), true)
     );
   });
 }
@@ -220,7 +233,7 @@ function statusMove(battle: Battle, place: Participant, move: Move, queued: Queu
   const at = targeting(battle, place, move).at;
   const setting = settingOf(move);
   if (setting !== null) {
-    const after = sets(battle, at, move, setting);
+    const after = sets(battle, at, move, setting, place);
     return after === null ? settled(battle, false) : settled(after, true);
   }
   const wanted = boostingOf(move);
@@ -228,7 +241,7 @@ function statusMove(battle: Battle, place: Participant, move: Move, queued: Queu
   const inflicted = inflictingOf(move);
   if (inflicted !== null) return inflictMove(battle, place, move, inflicted);
   const volatile = volatilingOf(move);
-  if (volatile !== null) return volatileMove(battle, place, move, volatile);
+  if (volatile !== null) return volatileMove(battle, place, move, volatile, queued);
   if (!NO_EFFECT.includes(move.id)) refuse(`the move "${move.name}" changes the battle in ways this does not model`);
   return settled(battle, true);
 }
@@ -273,9 +286,18 @@ function ignoresAbility(battle: Battle, place: Participant, move: Move): boolean
   return consultedBy(view, 'breaks').some(({entry}) => entry.breaksAbilities?.(view, move) ?? false);
 }
 
+const CHOICE_LOCK = 'choicelock' as ID;
+
+function locked(battle: Battle, place: Participant, move: Move): Battle {
+  const view = scope(battle, place);
+  if (!consultedBy(view, 'self').some(({entry}) => entry.locksChoice?.(view, move) ?? false)) return battle;
+  if (hasCondition(vitalsAt(battle, place).volatiles, CHOICE_LOCK)) return battle;
+  return writeAt(battle, borneAt('volatile', place), condition(CHOICE_LOCK, {move: move.id}), `the move "${move.name}"`);
+}
+
 function used(battle: Battle, place: Participant, queued: Queued): Distribution<Execution> {
   return flatMap(resolvedMoves(battle, place), executionKey, move => {
-    const active = withActive(battle, {user: place, ignoresAbility: ignoresAbility(battle, place, move), standing: []});
+    const active = withActive(locked(battle, place, move), {user: place, ignoresAbility: ignoresAbility(battle, place, move), standing: []});
     return map(performed(active, place, move, queued), executionKey, execution => ({
       ...execution,
       battle: knockedOut(battle, restarted(withoutActive(execution.battle), 'action'), place, move),
@@ -293,6 +315,7 @@ function performed(battle: Battle, place: Participant, move: Move, queued: Queue
   const carried = unmodelledEffect(battle, target, move);
   if (carried !== null) refuse(`the move "${move.name}" also applies "${carried}" to its target, which this does not model`);
   const effects = selfEffects(move);
+  if (failsToTry(battle, place, move)) return failed(battle, place, effects);
   const tried = tryHit(battle, place, move);
   if (tried.stopped) return failed(tried.battle, place, effects);
   return flatMap(lands(battle, place, move), executionKey, landed =>
@@ -300,7 +323,7 @@ function performed(battle: Battle, place: Participant, move: Move, queued: Queue
       ? flatMap(declaredHits(battle, place, move), executionKey, declared =>
           map(delivered(battle, place, target, move, declared, effects), executionKey, execution => {
             const dealt = dealtTo(battle, execution.battle, target);
-            const picked = pickpocketed(recoiled(execution.battle, place, effects, dealt), place, target, move);
+            const picked = pickpocketed(updated(recoiled(execution.battle, place, effects, dealt)), place, target, move);
             const after = pilfered(tolled(picked, place, effects, dealt), place, target, move);
             return {...execution, battle: selfRaised(after, place, effects)};
           })
@@ -310,6 +333,11 @@ function performed(battle: Battle, place: Participant, move: Move, queued: Queue
 }
 
 export function executeMove(battle: Battle, place: Participant, queued: Queued = true): Distribution<Execution> {
+  chosen(battle, place, declaredMove(battle, place));
+  return carriedOut(battle, place, queued);
+}
+
+export function carriedOut(battle: Battle, place: Participant, queued: Queued): Distribution<Execution> {
   const declared = declaredMove(battle, place);
   return flatMap(attempted(battle, place, declared), executionKey, attempt =>
     attempt.acts ? used(spend(attempt.battle, place), place, queued) : settled(attempt.battle, false)

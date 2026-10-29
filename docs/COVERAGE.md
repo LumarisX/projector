@@ -23,6 +23,104 @@ a type chart as a gap.
 Nothing in the "not yet" column answers wrongly — all of it refuses with a reason. That is the property
 this document exists to keep true.
 
+## The weather-reading moves and Speed Boost landed (2026-10-29)
+
+Next on the queue after the weather setters: the moves that read the weather, and Speed Boost.
+
+- **`MODIFIES` in `src/turn/modify.ts`** stands in for a move's own `ModifyType` and `ModifyMove`. It is applied
+  in `resolvedMoves`, which runs where the sim's `useMove` fires both: after the before-move step and the pp
+  spend, against the weather at that moment. Everything downstream (accuracy, the type chart, STAB, the
+  weather's damage modifier, Flash Fire and Water Absorb, Technician) reads the modified move, never the
+  declared one. Priority still reads the declared move, as the sim's does.
+- **Blizzard** cannot miss in hail or snow. **Hurricane** and **Thunder** cannot miss in rain and drop to 50%
+  in sun, before accuracy and evasion stages. Thunder shares Hurricane's handler, so it came with it.
+- **Weather Ball** turns Fire, Water, Rock or Ice and doubles to 100, so Technician boosts it only out of the
+  weather.
+- The sim reads each Pokémon's *effective* weather. Utility Umbrella, Cloud Nine, Air Lock and Mega Sol change
+  it, and none is supported, so each refuses when it is consulted rather than being read past. A test pins the
+  umbrella on both the user and the target.
+- **Speed Boost** raises Speed by one at residual order 28.2 for a holder with turns active, through a new
+  `boost` residue that runs the ordinary boost path (Contrary, Simple, the +6 cap). A boost with no move
+  behind it is now expressible: the boost hooks take `Move | null`, as `blocksStatus` already did.
+- A damaging move into a type immunity still refuses at the damage step (Tackle into a Ghost does too), so
+  Weather Ball into a Ghost out of the weather refuses; in the sun it hits.
+- `modify.test.ts` compares twenty-five turns against the sim. A Fire Weather Ball turned Water, Hurricane's
+  sun accuracy, Blizzard's snow accuracy, Weather Ball's doubling and Speed Boost's stage were each perturbed
+  and watched to fail.
+
+## Fake Out, First Impression and Taunt landed, with turns active (2026-10-28)
+
+The two most common doubles moves still refusing in the same matchup, and Taunt was also next on the singles
+list. Both needed one piece of state the projector did not have: how long a Pokémon has been in.
+
+- **`activeTurns` is on the vitals.** The spec defaults it to the battle's `turn`, which is right whenever
+  nothing has switched, so setting `turn: 2` alone makes Fake Out fail. It counts the turn under way (a
+  Pokémon's first turn out is 1, as in the sim once the turn starts), goes up as the turn ends for every
+  active Pokémon still standing (the sim's `nextTurn`), and is refused on the bench or above `turn`.
+- **Fake Out and First Impression** fail past the first turn out, through `TRIES` in `src/turn/try.ts`, ahead
+  of the hit step as the sim's `Try` is. The sim reads `activeMoveActions`, not `activeTurns`; the two agree
+  when a Pokémon has acted on every turn it has been in, which holds for everything this models (no Dancer,
+  Instruct or Sky Drop). Under Champions both also cannot be *chosen* after the first turn
+  (`unselectableByRule` in `rules.ts`), so a spec choosing one refuses and the end-of-turn snapshot shows
+  the slot disabled.
+- **Taunt** stops a status move at the before-move step (priority 5) and keeps one from being chosen. It
+  lasts three turns, or four when its target has already moved this turn (`opens` on the condition, told
+  whether the target is still to move). Oblivious blocks it and would cure it. Mental Herb still refuses a
+  taunted holder.
+- **"Could not have chosen" is now asked as the turn starts,** not as each Pokémon moves. Asked at the
+  before-move step, a target taunted earlier in the same turn was refused rather than stopped.
+- The oracle can now start a battle on a later turn (`turn` on the scenario), so a later-turn Fake Out is
+  checked against the sim. Only Future Sight and Wish read the turn number, and neither is supported.
+- `try.test.ts` and `volatile.test.ts` compare twelve turns against the sim, and `champions.test.ts` one more.
+- Speed Boost needs only `activeTurns` now and is the obvious next entry; it was not added here (it landed
+  2026-10-29, above).
+
+## Drizzle, Drought and a mega's weather landed (2026-10-28)
+
+For the same matchup, which runs Mega Charizard Y. Drizzle and Drought join Sand Stream and Snow Warning, and
+all four now declare `startsWeather` instead of being held `unreviewed` for `start`.
+
+- **Standing weather is what the spec says.** A Drought holder with no `weather` in the spec plays without
+  sun, the state a weather overwritten since its entry would leave. The oracle cannot build that state,
+  because the sim fires the ability as the battle starts, so the starting-mega case is checked in its own sun.
+- **A mega's start sets its weather** through `started` in `src/turn/start.ts`: the weather must be one the
+  tables support, an existing weather of the same kind is left alone (the sim's `setWeather` fails), any
+  other is replaced, and the duration is the condition's own five turns.
+- **Two megas bring weather in speed order,** so the slower one's weather stays. A tie between different
+  weathers refuses. Neutralizing Gas ending and waking a weather setter refuses too: the sim wakes them in
+  speed order, and `restarted` does not walk them that way.
+- `champions.test.ts` compares six turns against the sim, among them a Chlorophyll Venusaur that moves first
+  only because the mega's sun is up. Making Drought bring rain was perturbed and watched to fail.
+- Nothing that answers a weather change is supported (Protosynthesis, Forecast, Flower Gift, Ice Face, the
+  primal weathers, Cloud Nine, Air Lock), so a new weather cannot be missed by one of them silently.
+
+## Berries, the choice lock and the duration items landed (2026-10-28)
+
+The VGC staples for the same matchup: Leftovers, Focus Sash and Choice Scarf were already in and are now
+also checked under Champions and in doubles; Sitrus Berry, the eighteen resist berries, Light Clay and the
+choice lock are new.
+
+- **Sitrus Berry is eaten at every point the sim fires `Update`,** not only between actions: after each hit
+  of a move (after drain, secondaries and `DamagingHit`), after recoil (before Pickpocket and Life Orb, and
+  even when the hit knocked out the last foe), after each action unless the battle is over, after the
+  weather step of the residuals (gen 7 on, before Grassy Terrain heals), and after the residuals. Eating
+  sets `lastItem`. `eatsWhen` and `eaten` on the item, `src/turn/update.ts`.
+- **Resist berries** halve the hit inside the final-modifier chain (`weakens`), super-effective only except
+  Chilan Berry, and are eaten in the same hit, so the second hit of a multi-hit move is not halved.
+- **Unnerve** (`forbidsEating`, read off every standing foe by `edible`) stops both kinds. Its `start` and
+  `end` stay unreviewed, so a Pokémon mega evolving out of Unnerve refuses. **Gluttony** is inert: only the
+  berries eaten at a quarter read it, none of those is supported, and the census exempts it only while no
+  supported item's sim code mentions it.
+- **The choice lock is now state.** A choice item holder that gets past the before-move step gains
+  `choicelock` naming the move, a lock rules out every other move (refused as "could not have chosen"), and
+  a lock whose item was stolen during the turn is dropped as the turn ends. The oracle comparison now reads
+  each active Pokémon's disabled move slots at the end of a turn, so a four-move Choice Scarf holder is
+  checked slot by slot. The three choice items are no longer a known mismatch.
+- **Light Clay, the weather rocks and Terrain Extender** set eight turns through `lengthens` on the setter's
+  item. Choice Band, Choice Specs and Terrain Extender are not legal under Champions.
+- Berries that do more than heal, Ripen, Cheek Pouch, Cud Chew, Harvest, Berserk, Anger Shell, Unburden,
+  Symbiosis, Heal Block and the pinch berries all still refuse.
+
 ## A Champions VGC matchup's abilities, Protect, doubles and megas landed (2026-10-27)
 
 Driven by one real matchup (Champions M-B, VGC, level 50): every ability on both teams, including the base
@@ -52,10 +150,7 @@ formes behind the megas, now answers or refuses for a stated reason.
   them as targets, since the sim decides `spreadHit` before Protect is checked.
 - **Champions rules and mega evolution:** see `SCOPE.md`.
 
-**Gluttony and Unnerve remain unsupported.** Both only change when a berry is eaten, and no berry is
-modelled (Sitrus Berry refuses `update`), so a battle with either always refuses. Berries are the next
-piece of work for this matchup: Sitrus Berry is the commonest VGC item, and Gluttony and Unnerve should land
-with it.
+Gluttony and Unnerve waited on berries, and landed with them on 2026-10-28.
 
 ## Boosts landed, and what came with them
 
@@ -248,7 +343,7 @@ trivially. The differential sweep's "changes the projection" check caught it. Th
 400 HP.
 
 Left in the `residual` group: Speed Boost (the sim skips a Pokemon with no `activeTurns`, which the state
-does not track, so it waits on switching), Shed Skin and Moody (residuals would have to branch), Bad Dreams
+did not track; it landed 2026-10-29 once it did), Shed Skin and Moody (residuals would have to branch), Bad Dreams
 (a residual on the holder that damages the foe), and the berry and forme-change ones.
 
 ## The on-hit abilities landed, and `DamagingHit` moved
@@ -598,7 +693,7 @@ neighbour stayed wrong.
 **Three choice items answer with a state the sim does not produce.** Choice Band, Specs and Scarf leave no
 `choicelock`, so the turn is right and the resulting state is not. The difference is pinned by a
 characterization scenario rather than papered over; modelling the lock belongs with the 58 items below that
-consume or lock.
+consume or lock. *The lock landed 2026-10-28, and the three are exact now.*
 
 **Five of the 32 supported items do not exist in gen 9** — Lax Incense, Leek, Lucky Punch, Macho Brace and
 Stick. The line above claiming gen 9 only was wrong for items, and is corrected.

@@ -170,11 +170,11 @@ export type BlocksVolatileHook = (view: Engagement, move: Move, volatile: ID) =>
 
 export type BoostTable = Partial<BoostsTable>;
 
-export type ChangesBoostHook = (view: Engagement, move: Move, stat: BoostID, stages: number) => number | null;
+export type ChangesBoostHook = (view: Engagement, move: Move | null, stat: BoostID, stages: number) => number | null;
 
-export type BlocksBoostHook = (view: Engagement, move: Move, stat: BoostID, stages: number) => boolean;
+export type BlocksBoostHook = (view: Engagement, move: Move | null, stat: BoostID, stages: number) => boolean;
 
-export type AnswersBoostHook = (view: Engagement, move: Move, stat: BoostID, stages: number) => BoostTable | null;
+export type AnswersBoostHook = (view: Engagement, move: Move | null, stat: BoostID, stages: number) => BoostTable | null;
 
 export const LAST_ORDER = Number.MAX_SAFE_INTEGER;
 
@@ -216,7 +216,8 @@ export type Residue =
       readonly state: ConditionFields | null;
     }
   | {readonly kind: 'cure'; readonly state: null}
-  | {readonly kind: 'status'; readonly status: ID; readonly state: null};
+  | {readonly kind: 'status'; readonly status: ID; readonly state: null}
+  | {readonly kind: 'boost'; readonly boosts: BoostTable; readonly state: null};
 
 export function damages(amount: number, state: ConditionFields | null = null): Residue {
   return {kind: 'damage', amount, state};
@@ -232,6 +233,10 @@ export function inflicts(status: ID): Residue {
   return {kind: 'status', status, state: null};
 }
 
+export function raises(boosts: BoostTable): Residue {
+  return {kind: 'boost', boosts, state: null};
+}
+
 export type ResidualHook = (view: Scope) => Residue | null;
 
 export type WeatheredHook = (view: Scope, weather: ID) => Residue | null;
@@ -242,7 +247,23 @@ export type ConvertsResidualHook = (view: Scope, source: ID) => number | null;
 
 export type CuresHook = (view: Scope, held: ID) => boolean;
 
+export type EatsWhenHook = (view: Scope) => boolean;
+
+export type EatenHook = (view: Scope) => Residue;
+
+export type ForbidsEatingHook = (view: Scope) => boolean;
+
+export type WeakensHook = (view: Engagement, move: Move, landing: Landing) => boolean;
+
+export type LengthensHook = (view: Scope, set: ID) => number | null;
+
+export type LocksChoiceHook = (view: Scope, move: Move) => boolean;
+
 export type BreaksAbilitiesHook = (view: Scope, move: Move) => boolean;
+
+export type StartsWeatherHook = (view: Scope) => ID | null;
+
+export type OpensHook = (view: Scope, opened: ConditionFields, stillToMove: boolean) => ConditionFields;
 
 export type Participation = {
   readonly unreviewed?: readonly Hook[];
@@ -305,7 +326,15 @@ export type Participation = {
   readonly weathered?: WeatheredHook;
   readonly convertsResidual?: ConvertsResidualHook;
   readonly cures?: CuresHook;
+  readonly eatsWhen?: EatsWhenHook;
+  readonly eaten?: EatenHook;
+  readonly forbidsEating?: ForbidsEatingHook;
+  readonly weakens?: WeakensHook;
+  readonly lengthens?: LengthensHook;
+  readonly locksChoice?: LocksChoiceHook;
   readonly breaksAbilities?: BreaksAbilitiesHook;
+  readonly startsWeather?: StartsWeatherHook;
+  readonly opens?: OpensHook;
 };
 
 export type Table = {readonly [id: string]: Participation};
@@ -353,7 +382,8 @@ export function declaredHooks(entry: Participation): readonly Hook[] {
     entry.foeModifyDamage !== undefined ||
     entry.weatherModifyDamage !== undefined ||
     entry.modifySTAB !== undefined ||
-    entry.piercesProtect !== undefined
+    entry.piercesProtect !== undefined ||
+    entry.weakens !== undefined
   ) {
     declared.push('damage');
   }
@@ -367,7 +397,8 @@ export function declaredHooks(entry: Participation): readonly Hook[] {
     entry.reflectsStatus !== undefined ||
     entry.suppressesSecondary !== undefined ||
     entry.shieldsSecondary !== undefined ||
-    entry.addsSecondary !== undefined
+    entry.addsSecondary !== undefined ||
+    entry.opens !== undefined
   ) {
     declared.push('status');
   }
@@ -378,7 +409,9 @@ export function declaredHooks(entry: Participation): readonly Hook[] {
     entry.suppressesBacklash !== undefined ||
     entry.restores !== undefined ||
     entry.stealsOnHit !== undefined ||
-    entry.knocksOut !== undefined
+    entry.knocksOut !== undefined ||
+    entry.lengthens !== undefined ||
+    entry.locksChoice !== undefined
   ) {
     declared.push('self');
   }
@@ -391,7 +424,10 @@ export function declaredHooks(entry: Participation): readonly Hook[] {
   ) {
     declared.push('residual');
   }
-  if (entry.cures !== undefined) declared.push('update');
+  if (entry.cures !== undefined || entry.eatsWhen !== undefined || entry.eaten !== undefined || entry.forbidsEating !== undefined) {
+    declared.push('update');
+  }
   if (entry.breaksAbilities !== undefined) declared.push('breaks');
+  if (entry.startsWeather !== undefined) declared.push('start');
   return declared;
 }

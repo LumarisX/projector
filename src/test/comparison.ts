@@ -1,8 +1,10 @@
 import {resolve} from '../spec';
 import type {BattleSpec} from '../spec';
 import {add, equals, map, reduce, support, toNumber, type Rational} from '../probability';
+import type {Move} from '@pkmn/data';
+import {consultedBy, scope, unselectableByRule} from '../mechanics';
 import {BOOST_IDS, participant, vitalsAt} from '../state';
-import type {BattleState, ConditionSet, ConditionState, PokemonBuild, PokemonVitals} from '../state';
+import type {BattleState, ConditionSet, ConditionState, Participant, PokemonBuild, PokemonVitals} from '../state';
 import {executeMove, projectTurn} from '../turn';
 import {enumerateTurn, oracleScenario, stableStringify} from './oracle';
 import type {BattleSnapshot, BoostsSnapshot, EffectSnapshot, PokemonSnapshot, SideSnapshot} from './oracle';
@@ -64,7 +66,13 @@ function boosts(vitals: PokemonVitals): BoostsSnapshot {
   return table as BoostsSnapshot;
 }
 
-function snapshotPokemon(build: PokemonBuild, vitals: PokemonVitals, active: boolean): PokemonSnapshot {
+function disabledIn(state: BattleState, place: Participant, move: Move): boolean {
+  if (unselectableByRule(state.build.gen, move, vitalsAt(state, place).activeTurns)) return true;
+  const view = scope(state, place);
+  return consultedBy(view, 'prevent').some(({entry}) => entry.disables?.(view, move) ?? false);
+}
+
+function snapshotPokemon(build: PokemonBuild, vitals: PokemonVitals, active: boolean, disabled: (move: Move) => boolean): PokemonSnapshot {
   const down = vitals.hp <= 0;
   return {
     species: build.species.name,
@@ -81,11 +89,17 @@ function snapshotPokemon(build: PokemonBuild, vitals: PokemonVitals, active: boo
     types: vitals.types,
     terastallized: vitals.terastallized,
     volatiles: effects(vitals.volatiles),
-    moves: build.moves.map((slot, index) => ({id: slot.move.id, pp: vitals.pp[index]!, maxpp: slot.maxpp, disabled: false})),
+    activeTurns: vitals.activeTurns,
+    moves: build.moves.map((slot, index) => ({
+      id: slot.move.id,
+      pp: vitals.pp[index]!,
+      maxpp: slot.maxpp,
+      disabled: active && !down && disabled(slot.move),
+    })),
   };
 }
 
-function snapshotSide(state: BattleState, side: 0 | 1): SideSnapshot {
+function snapshotSide(state: BattleState, side: 0 | 1, requested: boolean): SideSnapshot {
   const build = state.build.sides[side];
   const vitals = state.vitals.sides[side];
   return {
@@ -93,13 +107,15 @@ function snapshotSide(state: BattleState, side: 0 | 1): SideSnapshot {
     pokemon: build.team.map((member, index) => {
       const held = vitals.pokemon[index]!;
       const shown = held.megaEvolved && member.mega !== null ? member.mega : member;
-      return snapshotPokemon(shown, held, vitals.active.includes(index));
+      const position = vitals.active.indexOf(index);
+      const asked = (move: Move) => requested && position >= 0 && disabledIn(state, {side, position}, move);
+      return snapshotPokemon(shown, held, position >= 0, asked);
     }),
     conditions: effects(vitals.conditions),
   };
 }
 
-export function snapshotOf(state: BattleState): BattleSnapshot {
+export function snapshotOf(state: BattleState, requested = false): BattleSnapshot {
   return {
     turn: state.vitals.turn,
     ended: false,
@@ -109,7 +125,7 @@ export function snapshotOf(state: BattleState): BattleSnapshot {
       terrain: state.vitals.field.terrain === null ? null : effect(state.vitals.field.terrain),
       pseudoWeather: effects(state.vitals.field.pseudoWeather),
     },
-    sides: [snapshotSide(state, 0), snapshotSide(state, 1)],
+    sides: [snapshotSide(state, 0, requested), snapshotSide(state, 1, requested)],
   };
 }
 
@@ -133,8 +149,11 @@ function tallyOf(entries: Iterable<readonly [string, Rational]>): Tally {
 }
 
 function projectedTally(spec: BattleSpec): Tally {
-  const reached = support(projectTurn(resolve(spec)));
-  return tallyOf(reached.map(entry => [comparable(snapshotOf(entry.value)), entry.probability] as const));
+  const opening = resolve(spec);
+  const reached = support(projectTurn(opening));
+  return tallyOf(
+    reached.map(entry => [comparable(snapshotOf(entry.value, entry.value.vitals.turn > opening.vitals.turn)), entry.probability] as const)
+  );
 }
 
 function simulatedTally(spec: BattleSpec, mod?: string): Tally {

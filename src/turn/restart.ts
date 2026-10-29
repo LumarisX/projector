@@ -22,6 +22,7 @@ export function restarted(battle: Battle, when: Settling): Battle {
       const settled = SETTLED_BEFORE[when](entry);
       if (settled !== null)
         refuse(`Neutralizing Gas ends with its holder, and the ability "${id}" it wakes reaches into ${settled}, which this does not model`);
+      if (entry.startsWeather !== undefined) refuse(`Neutralizing Gas ends with its holder, and the ability "${id}" it wakes brings weather, which this does not model`);
     }
   }
   return battle;

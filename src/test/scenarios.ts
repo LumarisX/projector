@@ -14,6 +14,7 @@ export type Coverage = {
   readonly refuses?: string;
   readonly mismatch?: string;
   readonly awaits?: string;
+  readonly paired?: string;
 };
 
 type Member = Partial<PokemonSpec>;
@@ -170,7 +171,7 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
     inert: 'the absence of an ability cannot change an answer',
   },
   noguard: {spec: attacks('Megahorn', {ability: 'No Guard'})},
-  oblivious: {spec: attacks('Tackle', {ability: 'Oblivious'}), inert: 'declines only Intimidate, which needs a switch'},
+  oblivious: {spec: attacked('Taunt', {ability: 'Oblivious'})},
   overgrow: {spec: attacks('Leaf Blade', {ability: 'Overgrow', hp: 30})},
   owntempo: {spec: attacked('Confuse Ray', {ability: 'Own Tempo'})},
   prankster: {spec: jumps('Growl', {ability: 'Prankster'})},
@@ -183,6 +184,8 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   roughskin: {spec: attacked('Tackle', {ability: 'Rough Skin'})},
   sandrush: {spec: race({ability: 'Sand Rush'}, MID, {weather: 'sandstorm'})},
   sandstream: {awaits: 'the oracle cannot build a battle in which an entry ability has not already fired'},
+  drizzle: {awaits: 'the oracle cannot build a battle in which an entry ability has not already fired'},
+  drought: {awaits: 'the oracle cannot build a battle in which an entry ability has not already fired'},
   sandveil: {spec: attacked('Megahorn', {ability: 'Sand Veil'}, {}, {weather: 'sandstorm'})},
   scrappy: {spec: attacks('Tackle', {ability: 'Scrappy'}), inert: 'declines only Intimidate, which needs a switch'},
   serenegrace: {spec: attacks('Tackle', {ability: 'Serene Grace'}), refuses: unreviewed('serenegrace')},
@@ -233,6 +236,11 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   poisonpoint: {spec: attacked('Tackle', {ability: 'Poison Point'})},
   poisontouch: {spec: attacks('Tackle', {ability: 'Poison Touch'})},
   shielddust: {spec: attacked('Poison Jab', {ability: 'Shield Dust'})},
+  unnerve: {spec: attacks('Tackle', {ability: 'Unnerve'}, {item: 'Sitrus Berry', hp: 360})},
+  gluttony: {
+    spec: attacked('Tackle', {ability: 'Gluttony', item: 'Sitrus Berry', hp: 360}),
+    inert: 'hastens only the berries eaten at a quarter, and none of those is supported',
+  },
   pickpocket: {spec: attacked('Tackle', {ability: 'Pickpocket'}, {item: 'Leftovers', hp: 100})},
   magician: {spec: attacks('Tackle', {ability: 'Magician'}, {item: 'Leftovers', hp: 300})},
   frisk: {spec: attacks('Tackle', {ability: 'Frisk'}, {item: 'Leftovers'}), inert: "reveals the foe's item on entry, which changes nothing"},
@@ -249,6 +257,7 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   solarpower: {spec: attacks('Flamethrower', {ability: 'Solar Power'}, {}, {weather: 'sunnyday'})},
   poisonheal: {spec: attacked('Tackle', {ability: 'Poison Heal', status: 'psn', hp: 400})},
   hydration: {spec: attacked('Tackle', {ability: 'Hydration', status: 'brn'}, {}, {weather: 'raindance'})},
+  speedboost: {spec: attacked('Tackle', {ability: 'Speed Boost'})},
   effectspore: {spec: attacked('Tackle', {ability: 'Effect Spore'})},
   justified: {spec: attacked('Crunch', {ability: 'Justified'})},
   stamina: {spec: attacked('Tackle', {ability: 'Stamina'})},
@@ -294,8 +303,6 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
 const SLOWEST = 'Toxapex';
 
 const PAST_GENERATION = 'the table covers it for an older generation, and gen 9 has no such item';
-
-const CHOICE_LOCK = 'choicelock';
 
 const LAYERED: readonly string[] = ['spikes', 'toxicspikes'];
 
@@ -372,8 +379,72 @@ function weighted(item: string): Coverage {
   return {spec: race({item}, SLOWEST)};
 }
 
+const WEAK_TO: {readonly [type: string]: string} = {
+  Bug: 'Espeon',
+  Dark: 'Espeon',
+  Dragon: 'Garchomp',
+  Electric: 'Gyarados',
+  Fairy: 'Garchomp',
+  Fighting: 'Tyranitar',
+  Fire: 'Venusaur',
+  Flying: 'Conkeldurr',
+  Ghost: 'Espeon',
+  Grass: 'Quagsire',
+  Ground: 'Arcanine',
+  Ice: 'Garchomp',
+  Normal: 'Blissey',
+  Poison: 'Clefable',
+  Psychic: 'Conkeldurr',
+  Rock: 'Charizard',
+  Steel: 'Clefable',
+  Water: 'Arcanine',
+};
+
+function resistedBy(item: string): Coverage {
+  const type = RESISTED[item];
+  const move = type === undefined ? undefined : TYPE_MOVES[type];
+  const target = type === undefined ? undefined : WEAK_TO[type];
+  if (move === undefined || target === undefined) throw new Error(`no scenario for the berry "${item}"`);
+  return {spec: battle(side(FAST, move), side(target, 'Splash', {item}))};
+}
+
+const RESISTED: {readonly [id: string]: string} = {
+  babiriberry: 'Steel',
+  chartiberry: 'Rock',
+  chilanberry: 'Normal',
+  chopleberry: 'Fighting',
+  cobaberry: 'Flying',
+  colburberry: 'Dark',
+  habanberry: 'Dragon',
+  kasibberry: 'Ghost',
+  kebiaberry: 'Poison',
+  occaberry: 'Fire',
+  passhoberry: 'Water',
+  payapaberry: 'Psychic',
+  rindoberry: 'Grass',
+  roseliberry: 'Fairy',
+  shucaberry: 'Ground',
+  tangaberry: 'Bug',
+  wacanberry: 'Electric',
+  yacheberry: 'Ice',
+};
+
+const berryScenarios: {[id: string]: Coverage} = {};
+for (const id of Object.keys(RESISTED)) berryScenarios[id] = resistedBy(id);
+
+function lengthens(setter: string, item: string): Coverage {
+  return {spec: battle(side(FAST, setter, {item}), side(SLOW, 'Splash'))};
+}
+
 const ITEM_SCENARIOS: {readonly [id: string]: Coverage} = {
   ...boosterScenarios,
+  ...berryScenarios,
+  lightclay: lengthens('Reflect', 'Light Clay'),
+  heatrock: lengthens('Sunny Day', 'Heat Rock'),
+  damprock: lengthens('Rain Dance', 'Damp Rock'),
+  smoothrock: lengthens('Sandstorm', 'Smooth Rock'),
+  icyrock: lengthens('Snowscape', 'Icy Rock'),
+  terrainextender: lengthens('Electric Terrain', 'Terrain Extender'),
   souldew: {spec: typedHit('Latios', 'Dragon', {item: 'Soul Dew'})},
   adamantorb: {spec: typedHit('Dialga', 'Steel', {item: 'Adamant Orb'})},
   lustrousorb: {spec: typedHit('Palkia', 'Water', {item: 'Lustrous Orb'})},
@@ -387,9 +458,9 @@ const ITEM_SCENARIOS: {readonly [id: string]: Coverage} = {
   assaultvest: {spec: battle(side(SLOW, 'Tackle', {item: 'Assault Vest'}), side(MID, 'Surf'))},
   blacksludge: {spec: attacks('Tackle', {item: 'Black Sludge', hp: 100})},
   brightpowder: {spec: attacked('Megahorn', {item: 'BrightPowder'})},
-  choiceband: {spec: attacks('Tackle', {item: 'Choice Band'}), mismatch: CHOICE_LOCK},
-  choicescarf: {spec: race({item: 'Choice Scarf'}, MID), mismatch: CHOICE_LOCK},
-  choicespecs: {spec: attacks('Surf', {item: 'Choice Specs'}), mismatch: CHOICE_LOCK},
+  choiceband: {spec: attacks('Tackle', {item: 'Choice Band'})},
+  choicescarf: {spec: race({item: 'Choice Scarf'}, MID)},
+  choicespecs: {spec: attacks('Surf', {item: 'Choice Specs'})},
   clearamulet: {spec: attacked('Growl', {item: 'Clear Amulet'})},
   eviolite: {spec: battle(side(FAST, 'Tackle'), side('Chansey', 'Splash', {item: 'Eviolite'}))},
   expertbelt: {spec: battle(side(FAST, 'Poison Jab', {item: 'Expert Belt'}), side(MID, 'Splash'))},
@@ -413,7 +484,7 @@ const ITEM_SCENARIOS: {readonly [id: string]: Coverage} = {
   razorclaw: {spec: attacks('Tackle', {item: 'Razor Claw'})},
   rockyhelmet: {spec: attacked('Tackle', {item: 'Rocky Helmet'})},
   scopelens: {spec: attacks('Tackle', {item: 'Scope Lens'})},
-  sitrusberry: {spec: attacks('Tackle', {item: 'Sitrus Berry'}), refuses: unreviewed('sitrusberry')},
+  sitrusberry: {spec: attacked('Tackle', {item: 'Sitrus Berry', hp: 360})},
   stick: {awaits: PAST_GENERATION},
   weaknesspolicy: {spec: attacked('Aura Sphere', {item: 'Weakness Policy'})},
   absorbbulb: {spec: attacked('Surf', {item: 'Absorb Bulb'})},
@@ -431,6 +502,11 @@ const ITEM_SCENARIOS: {readonly [id: string]: Coverage} = {
 const CONDITION_SCENARIOS: {readonly [id: string]: Coverage} = {
   auroraveil: {spec: shielded('Tackle', ['auroraveil'])},
   brn: {spec: attacks('Tackle', {status: 'brn', hp: 100})},
+  choicelock: {
+    spec: attacks('Dragon Claw', {item: 'Choice Band', moves: ['Tackle', 'Dragon Claw'], volatiles: [{id: 'choicelock', state: {move: 'tackle'}}]}),
+    refuses: DISABLED,
+    paired: 'names one move and needs a choice item, so it cannot be scattered onto any Pokemon',
+  },
   confusion: {spec: attacks('Tackle', {volatiles: [{id: 'confusion', state: {time: 3}}]})},
   electricterrain: {spec: attacks('Wild Charge', {}, {}, {terrain: 'electricterrain'})},
   flashfire: {spec: attacks('Flamethrower', {ability: 'Flash Fire', volatiles: ['flashfire']})},
@@ -529,6 +605,7 @@ function placedIn(spec: BattleSpec, id: string): Placement | null {
 export function settledPlacements(): readonly Placement[] {
   const found: Placement[] = [];
   for (const id of settledEntries('condition')) {
+    if (CONDITION_SCENARIOS[id]!.paired !== undefined) continue;
     const placed = placedIn(CONDITION_SCENARIOS[id]!.spec!, id);
     if (placed !== null) found.push(placed);
   }

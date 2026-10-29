@@ -1,5 +1,6 @@
 import {resolve} from '../spec';
 import type {BattleSpec, SideSpec} from '../spec';
+import {projectTurn} from '../turn';
 import {turnDifference} from './comparison';
 import {CHAMPIONS_MOD, championsGen as gen} from './champions';
 
@@ -26,7 +27,30 @@ const RULES: {readonly [name: string]: BattleSpec} = {
     action: 'Dragon Claw',
   }),
   'piercing drill reaches through protect for a quarter': facing({team: {species: 'Excadrill-Mega'}, action: 'Iron Head'}, PROTECTED),
+  'fake out cannot be chosen once its first turn is over': facing(
+    {team: {species: 'Incineroar', ability: 'Blaze'}, action: 'Fake Out'},
+    {team: {species: 'Snorlax', ability: 'Thick Fat', moves: ['Body Slam']}, action: 'Body Slam'}
+  ),
   'unseen fist reaches through protect for a quarter': facing({team: {species: 'Lucario', ability: 'Unseen Fist'}, action: 'Close Combat'}, PROTECTED),
+};
+
+const SNORLAX = {species: 'Snorlax', ability: 'Thick Fat'};
+
+const GARCHOMP = {species: 'Garchomp', ability: 'Rough Skin'};
+
+const ITEMS: {readonly [name: string]: BattleSpec} = {
+  'leftovers at level 50': facing({team: GARCHOMP, action: 'Dragon Claw'}, {team: {...SNORLAX, item: 'Leftovers', hp: 150}, action: 'Calm Mind'}),
+  'a focus sash holding at one hp': facing(
+    {team: {...GARCHOMP, boosts: {atk: 6}}, action: 'Close Combat'},
+    {team: {...SNORLAX, item: 'Focus Sash'}, action: 'Calm Mind'}
+  ),
+  'a choice scarf outspeeding and locking': facing(
+    {team: {...GARCHOMP, item: 'Choice Scarf', moves: ['Dragon Claw', 'Earthquake']}, action: 'Dragon Claw'},
+    {team: {species: 'Dragapult', ability: 'Clear Body'}, action: 'Dragon Claw'}
+  ),
+  'a sitrus berry eaten at half': facing({team: GARCHOMP, action: 'Dragon Claw'}, {team: {...SNORLAX, item: 'Sitrus Berry', hp: 150}, action: 'Calm Mind'}),
+  'a chople berry halving close combat': facing({team: GARCHOMP, action: 'Close Combat'}, {team: {...SNORLAX, item: 'Chople Berry'}, action: 'Calm Mind'}),
+  'light clay lengthening reflect': facing({team: {...GARCHOMP, item: 'Light Clay'}, action: 'Reflect'}),
 };
 
 const MEGAS: {readonly [name: string]: BattleSpec} = {
@@ -45,6 +69,28 @@ const MEGAS: {readonly [name: string]: BattleSpec} = {
   ),
 };
 
+const CHARIZARD_Y = {species: 'Charizard', ability: 'Blaze', item: 'Charizardite Y'};
+
+const TYRANITAR = {species: 'Tyranitar', ability: 'Sand Stream', item: 'Tyranitarite'};
+
+const WEATHER_MEGAS: {readonly [name: string]: BattleSpec} = {
+  'charizard y starts mega in its own sun': {...facing({team: {species: 'Charizard-Mega-Y'}, action: 'Flamethrower'}), field: {weather: 'sunnyday'}},
+  'charizard evolves into y and brings the sun': facing({team: CHARIZARD_Y, action: {move: 'Flamethrower', mega: true}}),
+  'tyranitar evolves and turns the rain to sand': {...facing({team: TYRANITAR, action: {move: 'Crunch', mega: true}}), field: {weather: 'raindance'}},
+  'abomasnow evolves and turns the sun to snow': {
+    ...facing({team: {species: 'Abomasnow', ability: 'Snow Warning', item: 'Abomasite'}, action: {move: 'Ice Shard', mega: true}}),
+    field: {weather: 'sunnyday'},
+  },
+  'a chlorophyll user outspeeds once the mega brings the sun': facing(
+    {team: CHARIZARD_Y, action: {move: 'Flamethrower', mega: true}},
+    {team: {species: 'Venusaur', ability: 'Chlorophyll', evs: {spe: 32}}, action: 'Giga Drain'}
+  ),
+  'the slower mega brings the weather that stays': facing(
+    {team: CHARIZARD_Y, action: {move: 'Dragon Dance', mega: true}},
+    {team: TYRANITAR, action: {move: 'Dragon Dance', mega: true}}
+  ),
+};
+
 function refusal(spec: BattleSpec): string {
   try {
     resolve(spec);
@@ -58,11 +104,30 @@ describe('a Champions turn matches the sim running Champions', () => {
   for (const [name, spec] of Object.entries(RULES)) it(name, () => expect(turnDifference(spec, CHAMPIONS_MOD)).toBeNull(), TIMEOUT);
 });
 
+describe('a held item answers under Champions the way the sim does', () => {
+  for (const [name, spec] of Object.entries(ITEMS)) it(name, () => expect(turnDifference(spec, CHAMPIONS_MOD)).toBeNull(), TIMEOUT);
+});
+
 describe('mega evolution matches the sim', () => {
   for (const [name, spec] of Object.entries(MEGAS)) it(name, () => expect(turnDifference(spec, CHAMPIONS_MOD)).toBeNull(), TIMEOUT);
 
+  for (const [name, spec] of Object.entries(WEATHER_MEGAS)) it(name, () => expect(turnDifference(spec, CHAMPIONS_MOD)).toBeNull(), TIMEOUT);
+
+  it('refuses two megas tied on speed that bring different weather', () => {
+    const tied = facing(
+      {team: {...CHARIZARD_Y, evs: {spe: 1}}, action: {move: 'Dragon Dance', mega: true}},
+      {team: {...TYRANITAR, evs: {spe: 29}, nature: 'Jolly'}, action: {move: 'Dragon Dance', mega: true}}
+    );
+    expect(() => projectTurn(resolve(tied))).toThrow(/tied on speed/);
+  });
+
   it('refuses a mega evolution without a stone for the species', () => {
     expect(refusal(facing({team: {species: 'Blastoise', ability: 'Torrent'}, action: {move: 'Water Pulse', mega: true}}))).toMatch(/no mega stone/);
+  });
+
+  it('refuses Fake Out chosen after its user first turn out', () => {
+    const later = {...facing({team: {species: 'Incineroar', ability: 'Blaze'}, action: 'Fake Out'}), turn: 2};
+    expect(() => projectTurn(resolve(later))).toThrow(/only on its user's first turn out/);
   });
 
   it('refuses to terastallize under Champions rules', () => {

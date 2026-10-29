@@ -124,7 +124,7 @@ export const SIGNATURES: {readonly [K in Hook]: readonly Signature[]} = {
       ],
     },
   ],
-  update: [{names: ['onUpdate', 'onAnyUpdate']}],
+  update: [{names: ['onUpdate', 'onAnyUpdate', 'onTryEatItem', 'onFoeTryEatItem', 'onEatItem', 'onAnyEatItem']}],
   breaks: [{names: ['onModifyMove', 'onAnyModifyMove', 'onSourceModifyMove'], reads: /ignoreAbility/}],
   start: [{names: ['onStart']}],
   end: [{names: ['onEnd']}],
@@ -252,7 +252,10 @@ function placements(): Map<string, Set<Site>> {
     place(found, ability);
     placeAdded(found, ability);
   }
-  for (const item of sim.items.all()) place(found, item);
+  for (const item of sim.items.all()) {
+    place(found, item);
+    placeAdded(found, item);
+  }
   placed = found;
   return found;
 }

@@ -32,8 +32,10 @@ against rational. What you can call today:
 
 Gen 9 only, standard or Champions rules (a generation whose mod id starts with `champions`). One
 Pokémon a side: a singles battle, or two Pokémon of a doubles battle facing each other with
-`gameType: 'doubles'`. Mega evolution, at the start or during the turn. No switching or on-entry
-abilities — hazards and screens can be set, but nothing switches into them. A move whose behaviour lives in a handler `@pkmn/data` strips is refused
+`gameType: 'doubles'`. Mega evolution, at the start or during the turn, including a mega that brings
+weather. Sitrus Berry, the resist berries,
+choice items with their lock, and Light Clay with the other duration items. No switching, and no on-entry
+abilities beyond a mega's weather — hazards and screens can be set, but nothing switches into them. A move whose behaviour lives in a handler `@pkmn/data` strips is refused
 rather than answered, which is most of the dex; see
 [`docs/SCOPE.md`](docs/SCOPE.md) for the full boundary.
 
@@ -197,6 +199,7 @@ already evolved, name the mega forme as the species.
 | `volatiles` | none | `ConditionSpec[]` |
 | `teraType` | the species' first type | |
 | `terastallized` | `false` | |
+| `activeTurns` | the battle's `turn` | turns since it came in, counting this one; `1` is its first turn out (Fake Out, First Impression). Right by default when nothing has switched. Only an active Pokémon has it |
 
 A `ConditionSpec` is a name (`'brn'`, `'Trick Room'`) or `{id, state}` when a condition carries
 counters — `{id: 'tox', state: {stage: 3}}`. A condition that *starts* in more than one state has to

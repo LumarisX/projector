@@ -6,7 +6,7 @@ import {borneAt, fresh, hasCondition, vitalsAt, writeAt} from '../state';
 import {shifted} from './boosts';
 import {priorityOf} from './order';
 import {breaching} from './protect';
-import {mended} from './residual';
+import {mended} from './heal';
 import {attacked} from './target';
 
 export type Tried = {

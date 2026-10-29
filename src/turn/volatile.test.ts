@@ -10,6 +10,8 @@ const BLISSEY: PokemonSpec = {species: 'Blissey', ability: 'Natural Cure'};
 
 const JOLTEON: Partial<PokemonSpec> = {species: 'Jolteon'};
 
+const SNORLAX: Partial<PokemonSpec> = {species: 'Snorlax', ability: 'Thick Fat'};
+
 function spec(
   move: string,
   target: Partial<PokemonSpec> = {},
@@ -45,6 +47,13 @@ describe('a status move that sets a volatile answers the way the sim does', () =
       what: 'a Prankster Gastro Acid into a Dark type',
       spec: spec('Gastro Acid', {species: 'Umbreon', ability: 'Guts', status: 'brn'}, {species: 'Whimsicott', ability: 'Prankster'}, 'Tackle'),
     },
+    {what: 'Taunt stopping a slower status move', spec: spec('Taunt', {}, {}, 'Calm Mind')},
+    {what: 'Taunt after its target has moved, which lasts a turn longer', spec: spec('Taunt', {}, SNORLAX, 'Calm Mind')},
+    {what: 'Taunt into a target already taunted', spec: spec('Taunt', {volatiles: [{id: 'taunt', state: {duration: 2}}]}, {}, 'Ice Beam')},
+    {what: 'Taunt into Oblivious', spec: spec('Taunt', {ability: 'Oblivious'}, {}, 'Thunder Wave')},
+    {what: 'a Prankster Taunt into a Dark type', spec: spec('Taunt', {species: 'Umbreon', ability: 'Inner Focus'}, {species: 'Whimsicott', ability: 'Prankster'}, 'Tackle')},
+    {what: 'a standing Taunt running out', spec: spec('Tackle', {}, {volatiles: [{id: 'taunt', state: {duration: 1}}]})},
+    {what: 'Taunt in a doubles battle', spec: {...spec('Taunt', {}, {}, 'Calm Mind'), gameType: 'doubles'}},
   ];
 
   for (const {what, spec: scenario} of cases) {
@@ -63,7 +72,7 @@ describe('a volatile whose arrival does something unmodelled is refused', () => 
     expect(() => projectTurn(resolve(spec('Gastro Acid', {ability: 'Neutralizing Gas'})))).toThrow(/"neutralizinggas" has not been reviewed for end/);
   });
 
-  it('refuses Taunt, whose length depends on whether its target has moved yet', () => {
-    expect(() => projectTurn(resolve(spec('Taunt')))).toThrow(/sets the volatile "taunt"/);
+  it('refuses a taunted Pokemon choosing a status move', () => {
+    expect(() => projectTurn(resolve(spec('Tackle', {volatiles: ['taunt']}, {}, 'Calm Mind')))).toThrow(/could not have chosen "Calm Mind"/);
   });
 });

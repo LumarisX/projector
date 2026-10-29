@@ -20,6 +20,14 @@ export const SANDSTORM = 'sandstorm' as ID;
 
 export const HAIL = 'hail' as ID;
 
+export const SUN: readonly ID[] = ['sunnyday', 'desolateland'] as ID[];
+
+export const RAIN: readonly ID[] = ['raindance', 'primordialsea'] as ID[];
+
+export const SAND: readonly ID[] = [SANDSTORM];
+
+export const SNOW: readonly ID[] = [HAIL, 'snowscape' as ID];
+
 export const PRANKSTER = 'prankster' as ID;
 
 export const POWDER = 'powder' as ID;

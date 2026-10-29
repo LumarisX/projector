@@ -8,6 +8,7 @@ import {
   heals,
   INERT,
   chained,
+  raises,
   fixed,
   makesContact,
   type Absorption,
@@ -38,13 +39,8 @@ import {
   type Engagement,
   type Scope,
 } from './scope';
-import {BURN, FREEZE, HAIL, PARALYSIS, POISON, POWDER, PRANKSTER, SANDSTORM, SLEEP, TOXIC, typeBlocks} from './status';
+import {BURN, FREEZE, HAIL, PARALYSIS, POISON, POWDER, PRANKSTER, RAIN, SAND, SANDSTORM, SLEEP, SNOW, SUN, TOXIC, typeBlocks} from './status';
 import {CHAMPIONS_UNSEEN_FIST, playsChampions} from './rules';
-
-const SUN: readonly ID[] = ['sunnyday', 'desolateland'] as ID[];
-const RAIN: readonly ID[] = ['raindance', 'primordialsea'] as ID[];
-const SAND: readonly ID[] = ['sandstorm'] as ID[];
-const SNOW: readonly ID[] = ['hail', 'snowscape'] as ID[];
 
 const CONFUSION = 'confusion' as ID;
 
@@ -53,6 +49,10 @@ const FLINCH = 'flinch' as ID;
 const FLASH_FIRE = 'flashfire' as ID;
 
 const ATTRACT = 'attract' as ID;
+
+const TAUNT = 'taunt' as ID;
+
+const OBLIVIOUS_TO: readonly ID[] = ['attract', 'captivate', 'taunt'] as ID[];
 
 const SHIELD_DUST = 'shielddust' as ID;
 
@@ -156,6 +156,10 @@ const NEUTRAL = ['noability', 'naturalcure', 'levitate', 'regenerator', 'magnetp
 
 const ACTS_ON_ENTRY: Participation = {unreviewed: ['start']};
 
+function bringsWeather(id: string): Participation {
+  return {startsWeather: () => id as ID};
+}
+
 const INTIMIDATED = ['scrappy', 'oblivious', 'owntempo', 'innerfocus'];
 
 const intimidated: {[id: string]: Participation} = {};
@@ -225,12 +229,14 @@ const BLOCKS_WEATHER = (source: ID): Participation => ({blocksResidual: (_view, 
 export const ABILITIES: Table = {
   ...neutral,
   ...intimidated,
-  sandstream: ACTS_ON_ENTRY,
+  sandstream: bringsWeather('sandstorm'),
+  drizzle: bringsWeather('raindance'),
+  drought: bringsWeather('sunnyday'),
   intimidate: ACTS_ON_ENTRY,
   neutralizinggas: {unreviewed: ['end']},
   innerfocus: {unreviewed: ['boost'], blocksVolatile: (_view, _move, volatile) => volatile === FLINCH},
   owntempo: {unreviewed: ['boost'], blocksVolatile: (_view, _move, volatile) => volatile === CONFUSION, cures: curing(CONFUSION)},
-  oblivious: {unreviewed: ['boost'], cures: curing(ATTRACT)},
+  oblivious: {unreviewed: ['boost'], blocksMove: (_view, move) => OBLIVIOUS_TO.includes(move.id), cures: curing(ATTRACT, TAUNT)},
   clearbody: UNSHAKEABLE,
   whitesmoke: UNSHAKEABLE,
   fullmetalbody: UNSHAKEABLE,
@@ -425,6 +431,7 @@ export const ABILITIES: Table = {
     blocksBacklash: () => false,
   },
   hydration: {residual: view => (selfVitals(view).status !== null && RAIN.includes(weather(view)?.id ?? ('' as ID)) ? CURE : null)},
+  speedboost: {residual: view => (selfVitals(view).activeTurns > 0 ? raises({spe: 1}) : null)},
   purifyingsalt: {
     blocksStatus: () => true,
     damageOrder: 6,
@@ -442,8 +449,10 @@ export const ABILITIES: Table = {
   shielddust: {shieldsSecondary: () => true},
   pickpocket: {stealsWhenHit: (view, move) => makesContact(move) && !selfDirected(view)},
   magician: {stealsOnHit: (_view, move) => move.category !== 'Status' && move.id !== FLING},
-  snowwarning: ACTS_ON_ENTRY,
+  snowwarning: {startsWeather: view => (view.state.build.gen.num >= 9 ? 'snowscape' : 'hail') as ID},
   moxie: {knocksOut: () => ({atk: 1})},
+  unnerve: {forbidsEating: () => true, unreviewed: ['start', 'end']},
+  gluttony: {unreviewed: ['start']},
   unseenfist: {
     piercesProtect: (view, move) => (makesContact(move) ? (playsChampions(view.state.build.gen) ? CHAMPIONS_UNSEEN_FIST : 'whole') : null),
   },

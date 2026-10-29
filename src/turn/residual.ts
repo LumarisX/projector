@@ -8,12 +8,10 @@ import {
   SIDE_INDICES,
   battleKey,
   borneAt,
-  buildAt,
   clearAt,
   condition,
   counter,
   fainted,
-  maxhp,
   places,
   readAt,
   sideVitals,
@@ -27,7 +25,11 @@ import {refuse} from '../refuse';
 import {permutations} from './order';
 import {restarted} from './restart';
 import {afflicted, takesStatus} from './secondary';
+import {mended} from './heal';
+import {updated} from './update';
+import {released} from './release';
 import {actionSpeed} from './speed';
+import {shifted} from './boosts';
 
 const UNORDERED = 4294967296;
 
@@ -148,15 +150,6 @@ function worn(battle: Battle, place: Participant, source: ID, amount: number): B
   return withVitalsAt(battle, place, withHp(vitals, Math.max(0, vitals.hp - Math.max(1, Math.floor(amount)))));
 }
 
-export function mended(battle: Battle, place: Participant, amount: number): Battle {
-  const raw = Math.trunc(amount > 0 && amount <= 1 ? 1 : amount);
-  if (raw <= 0) return battle;
-  const vitals = vitalsAt(battle, place);
-  const full = maxhp(buildAt(battle, place));
-  if (vitals.hp === 0 || vitals.hp >= full) return battle;
-  return withVitalsAt(battle, place, withHp(vitals, Math.min(full, vitals.hp + raw)));
-}
-
 function recorded(battle: Battle, residual: Residual, fields: ConditionFields): Battle {
   const current = readAt(battle, residual.where, residual.id);
   if (current === null) return battle;
@@ -178,6 +171,8 @@ function settledResidue(battle: Battle, place: Participant, source: ID, residue:
       return worn(battle, place, source, residue.amount);
     case 'status':
       return inflictedOn(battle, place, residue.status);
+    case 'boost':
+      return shifted(battle, place, place, null, residue.boosts).battle;
   }
 }
 
@@ -243,7 +238,17 @@ function applied(battle: Battle, residual: Residual): Battle {
     if (fainted(vitalsAt(next, place))) continue;
     next = restarted(ran(next, residual, place), 'residual');
   }
-  return next;
+  return weatherUpdates(next, residual) ? settledUpdate(next) : next;
+}
+
+const WEATHER_UPDATES = 7;
+
+function weatherUpdates(battle: Battle, residual: Residual): boolean {
+  return residual.role === 'upkeep' && residual.where.site === 'weather' && battle.build.gen.num >= WEATHER_UPDATES;
+}
+
+function settledUpdate(battle: Battle): Battle {
+  return wipedOut(battle) ? battle : updated(battle);
 }
 
 function precedes(a: Residual, b: Residual): number {
@@ -288,12 +293,19 @@ export function awaitingReplacement(battle: Battle): boolean {
   return places(battle).some(place => fainted(vitalsAt(battle, place)) && (!doubles || replaceable(battle, place)));
 }
 
+function stayedIn(battle: Battle): Battle {
+  return places(battle).reduce((next, place) => {
+    const vitals = vitalsAt(next, place);
+    return fainted(vitals) ? next : withVitalsAt(next, place, {...vitals, activeTurns: vitals.activeTurns + 1});
+  }, battle);
+}
+
 function advanced(battle: Battle): Battle {
   if (awaitingReplacement(battle)) return battle;
-  return withTurn(battle, battle.vitals.turn + 1);
+  return withTurn(stayedIn(released(battle)), battle.vitals.turn + 1);
 }
 
 export function residuals(battle: Battle): Distribution<Battle> {
   if (awaitingReplacement(battle) && battle.build.gameType !== 'doubles') return certain(battle, battleKey);
-  return map(residualOrder(battle), battleKey, sequence => advanced(sequence.reduce(applied, battle)));
+  return map(residualOrder(battle), battleKey, sequence => advanced(settledUpdate(sequence.reduce(applied, battle))));
 }

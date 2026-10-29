@@ -17,6 +17,18 @@ export function playsChampions(gen: Generation): boolean {
 
 export const CHAMPIONS_LEVEL = 50;
 
+const FIRST_TURN_OUT = 1;
+
+export function firstTurnOut(activeTurns: number): boolean {
+  return activeTurns <= FIRST_TURN_OUT;
+}
+
+const CHAMPIONS_FIRST_TURN_ONLY: readonly string[] = ['fakeout', 'firstimpression'];
+
+export function unselectableByRule(gen: Generation, move: Move, activeTurns: number): boolean {
+  return playsChampions(gen) && !firstTurnOut(activeTurns) && CHAMPIONS_FIRST_TURN_ONLY.includes(move.id);
+}
+
 export const CHAMPIONS_FULL_PARALYSIS: Chance = [1, 8];
 
 export const CHAMPIONS_UNSEEN_FIST = 'quarter';

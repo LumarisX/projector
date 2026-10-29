@@ -43,14 +43,20 @@ function oracleConditions(set: ConditionSet): readonly OracleCondition[] {
   return set.map(oracleCondition);
 }
 
-function activeState(build: PokemonBuild, vitals: PokemonVitals): ActiveState | undefined {
+const LEAD_TURNS = 1;
+
+const BENCH_TURNS = 0;
+
+function activeState(build: PokemonBuild, vitals: PokemonVitals, turns: number): ActiveState | undefined {
   const state: {
     hp?: number;
     status?: OracleCondition;
     boosts?: SparseBoostsTable;
     volatiles?: readonly OracleCondition[];
     pp?: readonly number[];
+    activeTurns?: number;
   } = {};
+  if (vitals.activeTurns !== turns) state.activeTurns = vitals.activeTurns;
   if (vitals.volatiles.length > 0) state.volatiles = oracleConditions(vitals.volatiles);
   if (spentPP(build, vitals)) state.pp = build.moves.map((_slot, index) => vitals.pp[index]!);
   if (vitals.hp !== build.stats.hp) state.hp = vitals.hp;
@@ -62,7 +68,7 @@ function activeState(build: PokemonBuild, vitals: PokemonVitals): ActiveState | 
 }
 
 function untouched(build: PokemonBuild, vitals: PokemonVitals): boolean {
-  return activeState(build, vitals) === undefined;
+  return activeState(build, vitals, BENCH_TURNS) === undefined;
 }
 
 function oracleSide(battle: Battle, side: 0 | 1): OracleSide {
@@ -74,7 +80,7 @@ function oracleSide(battle: Battle, side: 0 | 1): OracleSide {
     if (index > 0 && !untouched(member, memberVitals)) unsupported(`${member.species.name} on the bench in a state of its own`);
     return oracleSet(member, memberVitals);
   });
-  const state = activeState(build.team[0]!, vitals.pokemon[0]!);
+  const state = activeState(build.team[0]!, vitals.pokemon[0]!, LEAD_TURNS);
   const conditions = oracleConditions(vitals.conditions);
   const built = conditions.length > 0 ? {team, conditions} : {team};
   return state === undefined ? built : {...built, state};
@@ -104,7 +110,6 @@ function choice(battle: Battle, side: 0 | 1): string {
 }
 
 export function oracleScenario(battle: Battle, mod?: string): OracleScenario {
-  if (battle.vitals.turn !== 1) unsupported(`a battle already on turn ${battle.vitals.turn}`);
   const field = oracleField(battle.vitals.field);
   const scenario = {
     p1: oracleSide(battle, 0),
@@ -112,6 +117,7 @@ export function oracleScenario(battle: Battle, mod?: string): OracleScenario {
     choices: [choice(battle, 0), choice(battle, 1)] as [string, string],
     ...(mod === undefined ? {} : {mod}),
     ...(battle.build.gameType === 'doubles' ? {gameType: 'doubles' as const} : {}),
+    ...(battle.vitals.turn === 1 ? {} : {turn: battle.vitals.turn}),
   };
   return field === undefined ? scenario : {...scenario, field};
 }

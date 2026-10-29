@@ -41,6 +41,7 @@ export type PokemonSnapshot = {
   readonly types: readonly string[];
   readonly terastallized: string | null;
   readonly volatiles: readonly EffectSnapshot[];
+  readonly activeTurns: number;
   readonly moves: readonly MoveSlotSnapshot[];
 };
 
@@ -110,6 +111,7 @@ function pokemonSnapshot(pokemon: Pokemon): PokemonSnapshot {
         const state = pokemon.volatiles[id];
         return effectSnapshot(id, state ?? {});
       }),
+    activeTurns: pokemon.activeTurns,
     moves: pokemon.moveSlots.map(slot => ({
       id: slot.id,
       pp: slot.pp,

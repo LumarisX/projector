@@ -21,6 +21,7 @@ export {
   hitsKey,
   makesContact,
   participation,
+  raises,
   type AccuracyEffect,
   type AccuracyHook,
   type Adjustment,
@@ -74,6 +75,12 @@ export {
   type Absorption,
   type AbsorbsHook,
   type CuresHook,
+  type EatsWhenHook,
+  type EatenHook,
+  type ForbidsEatingHook,
+  type WeakensHook,
+  type LengthensHook,
+  type LocksChoiceHook,
   type AddedSecondary,
   type AddsSecondaryHook,
   type BreaksAbilitiesHook,
@@ -95,6 +102,8 @@ export {
 
 export {ITEMS} from './items';
 
+export {edible} from './eat';
+
 export {
   BURN,
   FREEZE,
@@ -103,10 +112,14 @@ export {
   PARALYSIS,
   POISON,
   POWDER,
+  RAIN,
   SAMPLED_STATUS,
+  SAND,
   SANDSTORM,
   SLEEP,
+  SNOW,
   STATUS_IDS,
+  SUN,
   TOXIC,
   openingStates,
   statusStates,
@@ -138,4 +151,4 @@ export {
   type Scope,
 } from './scope';
 
-export {CHAMPIONS_LEVEL, championsStat, maxPPFor, playsChampions, rulesOf, statsFor, type Rules} from './rules';
+export {CHAMPIONS_LEVEL, championsStat, firstTurnOut, maxPPFor, playsChampions, rulesOf, statsFor, unselectableByRule, type Rules} from './rules';

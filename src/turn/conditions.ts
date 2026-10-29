@@ -3,8 +3,8 @@ import type {BoostTable} from '../mechanics';
 import {toID} from '@pkmn/data';
 import {CONDITIONS, consultedBy, participation, scope} from '../mechanics';
 import {refuse} from '../refuse';
-import type {Battle, Participant, Target, Where} from '../state';
-import {clearAt, fresh, holdsAt, writeAt} from '../state';
+import type {Battle, ConditionState, Participant, Target, Where} from '../state';
+import {clearAt, condition, fresh, holdsAt, writeAt} from '../state';
 
 export type Setting = {
   readonly kind: 'sideCondition' | 'pseudoWeather' | 'terrain' | 'weather';
@@ -101,7 +101,7 @@ export function inflictingOf(move: Move): ID | null {
   return toID(status);
 }
 
-export const PRIMARY_VOLATILES: readonly string[] = ['confusion', 'focusenergy', 'gastroacid'];
+export const PRIMARY_VOLATILES: readonly string[] = ['confusion', 'focusenergy', 'gastroacid', 'taunt'];
 
 const ENDS_ABILITY: readonly string[] = ['gastroacid'];
 
@@ -136,8 +136,17 @@ function addressFor(setting: Setting, at: Target): Where {
   return {site: 'side', side: at.side};
 }
 
-export function sets(battle: Battle, at: Target, move: Move, setting: Setting): Battle | null {
-  const opened = fresh(battle.build.gen, setting.id);
+export function lengthened(battle: Battle, setter: Participant, opened: ConditionState): ConditionState {
+  const view = scope(battle, setter);
+  for (const {entry} of consultedBy(view, 'self')) {
+    const duration = entry.lengthens?.(view, opened.id) ?? null;
+    if (duration !== null) return condition(opened.id, {...opened.state, duration});
+  }
+  return opened;
+}
+
+export function sets(battle: Battle, at: Target, move: Move, setting: Setting, setter: Participant): Battle | null {
+  const opened = lengthened(battle, setter, fresh(battle.build.gen, setting.id));
   const where = addressFor(setting, onto(move, at, setting));
   participation(CONDITIONS, setting.kind, setting.id, 'residual');
   if (where.site === 'side' && LAYERED.includes(setting.id)) {

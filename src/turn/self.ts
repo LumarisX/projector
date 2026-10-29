@@ -5,7 +5,7 @@ import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
 import {buildAt, maxhp, vitalsAt, withHp, withVitalsAt} from '../state';
 import {shifted} from './boosts';
-import {mended} from './residual';
+import {mended} from './heal';
 
 const CHLOROBLAST = 'chloroblast';
 

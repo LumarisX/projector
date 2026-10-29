@@ -90,7 +90,7 @@ describe('the gas lasts until the hits end, then wakes what it neutralized', () 
 describe('an ability the end of the gas wakes into something this does not model', () => {
   it('refuses Sand Stream, which sets the weather when it wakes', () => {
     const scenario = spec({...DRAGAPULT, ability: 'Sand Stream'}, 'Tackle', fallingGas());
-    expect(() => projectTurn(resolve(scenario))).toThrow(/"sandstream" has not been reviewed for start/);
+    expect(() => projectTurn(resolve(scenario))).toThrow(/"sandstream" it wakes brings weather/);
   });
 
   it('refuses Sheer Force with Life Orb, whose exemption the sim settled while the gas was out', () => {

@@ -27,6 +27,21 @@ const CASES: {readonly [name: string]: BattleSpec} = {
   'light screen under a spread move': into('Heat Wave', ['lightscreen']),
   'aurora veil softens less': into('Dragon Claw', ['auroraveil']),
   'a protect that moves first': doubles({team: ATTACKER, action: 'Rock Slide'}, {team: TARGET, action: 'Protect'}),
+  'leftovers after a spread hit': doubles({team: ATTACKER, action: 'Rock Slide'}, {team: {...TARGET, item: 'Leftovers', hp: 400}, action: 'Splash'}),
+  'a focus sash against a spread hit': doubles(
+    {team: {...ATTACKER, boosts: {atk: 6}}, action: 'Earthquake'},
+    {team: {species: 'Arcanine', ability: 'Natural Cure', item: 'Focus Sash'}, action: 'Splash'}
+  ),
+  'a choice scarf locking a doubles attacker': doubles(
+    {team: {...ATTACKER, item: 'Choice Scarf', moves: ['Rock Slide', 'Dragon Claw']}, action: 'Rock Slide'},
+    {team: TARGET, action: 'Splash'}
+  ),
+  'a sitrus berry eaten after a spread hit': doubles({team: ATTACKER, action: 'Rock Slide'}, {team: {...TARGET, item: 'Sitrus Berry', hp: 360}, action: 'Splash'}),
+  'a charti berry halving a spread rock slide': doubles(
+    {team: ATTACKER, action: 'Rock Slide'},
+    {team: {species: 'Charizard', ability: 'Natural Cure', item: 'Charti Berry'}, action: 'Splash'}
+  ),
+  'light clay lengthening reflect': doubles({team: {...ATTACKER, item: 'Light Clay'}, action: 'Reflect'}, {team: TARGET, action: 'Splash'}),
 };
 
 function refusal(spec: BattleSpec): string {

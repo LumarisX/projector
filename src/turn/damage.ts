@@ -1,5 +1,5 @@
 import type {ID, Move, StatID} from '@pkmn/data';
-import {attacking, chain, consultedIn, defending, engagement, grounded, modify, truncate} from '../mechanics';
+import {attacking, chain, chained, consultedIn, defending, edible, engagement, grounded, modify, truncate} from '../mechanics';
 import type {Adjustment, DamageStat, Engagement, Landing, Participation, Role} from '../mechanics';
 import {hasAbility, selfBuild, selfVitals} from '../mechanics';
 import type {Distribution} from '../probability';
@@ -301,6 +301,16 @@ function charged(battle: Battle, place: Participant, move: Move, crit: boolean, 
   };
 }
 
+const WEAKENED = 0x800;
+
+function weakens(view: Engagement, entry: Participation, move: Move, landing: Landing): boolean {
+  return (entry.weakens?.(view, move, landing) ?? false) && edible(defending(view));
+}
+
+export function weakened(view: Engagement, move: Move, landing: Landing): boolean {
+  return borneByBoth(view, 'damage').some(({entry, role}) => role === 'target' && weakens(view, entry, move, landing));
+}
+
 function rolled(charge: Charge, roll: number): number {
   const {view, move, consulted, landing, typeMod} = charge;
   let damage = truncate(truncate(charge.base * (100 - roll)) / 100);
@@ -311,6 +321,7 @@ function rolled(charge: Charge, roll: number): number {
   damage = applied(
     damage,
     consulted.map(({entry, role}) => {
+      if (role === 'target' && entry.weakens !== undefined) return weakens(view, entry, move, landing) ? chained(WEAKENED) : null;
       const hook = role === 'target' ? entry.foeModifyDamage : entry.modifyDamage;
       return hook?.(view, move, landing, damage) ?? null;
     })

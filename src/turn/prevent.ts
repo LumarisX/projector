@@ -1,5 +1,5 @@
 import type {ID, Move} from '@pkmn/data';
-import {consultedBy, engagement, scope, truncate} from '../mechanics';
+import {consultedBy, engagement, scope, truncate, unselectableByRule} from '../mechanics';
 import type {ConditionFields, Interference, Participation, Site} from '../mechanics';
 import type {Distribution} from '../probability';
 import {branch, certain, evenly, flatMap, map} from '../probability';
@@ -121,6 +121,9 @@ function interfered(battle: Battle, place: Participant, interferer: Interferer, 
 }
 
 export function chosen(battle: Battle, place: Participant, move: Move): void {
+  if (unselectableByRule(battle.build.gen, move, vitalsAt(battle, place).activeTurns)) {
+    refuse(`"${move.name}" can be chosen only on its user's first turn out under these rules, which this refuses rather than answering anyway`);
+  }
   const view = scope(battle, place);
   for (const interferer of interferers(battle, place)) {
     if (interferer.entry.disables?.(view, move) ?? false) {
@@ -130,7 +133,6 @@ export function chosen(battle: Battle, place: Participant, move: Move): void {
 }
 
 export function attempted(battle: Battle, place: Participant, move: Move): Distribution<Attempt> {
-  chosen(battle, place, move);
   let running: Distribution<Attempt> = certain({battle, acts: true}, attemptKey);
   for (const interferer of interferers(battle, place)) {
     if (interferer.entry.prevents === undefined) continue;

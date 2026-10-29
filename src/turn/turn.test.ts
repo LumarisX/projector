@@ -108,7 +108,7 @@ describe('the order the turn resolves in is itself a branch', () => {
   it('lands a status move that changes nothing, and refuses one that would', () => {
     const idling = executeMove(resolve(spec(BLISSEY, 'Splash', GARCHOMP, 'Earthquake')), P1);
     expect(support(idling).map(entry => entry.value.landed)).toEqual([true]);
-    expect(() => executeMove(resolve(spec(BLISSEY, 'Taunt', GARCHOMP, 'Earthquake')), P1)).toThrow(/does not model/);
+    expect(() => executeMove(resolve(spec(BLISSEY, 'Torment', GARCHOMP, 'Earthquake')), P1)).toThrow(/does not model/);
   });
 
   it('idles only on moves the dex agrees declare no effect at all', () => {

@@ -123,7 +123,19 @@ function megaFormeOf(gen: Generation, spec: PokemonSpec, species: Specie): Speci
   return forme === undefined ? null : known(gen.species.get(forme), `species "${forme}"`);
 }
 
-function pokemonVitals(gen: Generation, spec: PokemonSpec, build: PokemonBuild): PokemonVitals {
+function activeTurnsOf(spec: PokemonSpec, build: PokemonBuild, active: boolean, turn: number): number {
+  if (!active) {
+    if (spec.activeTurns !== undefined) refuse(`${build.species.name} is on the bench, so it has no turns active`);
+    return 0;
+  }
+  const turns = spec.activeTurns ?? turn;
+  if (!Number.isInteger(turns) || turns < 1 || turns > turn) {
+    refuse(`${build.species.name} cannot have been active for ${turns} turns on turn ${turn}`);
+  }
+  return turns;
+}
+
+function pokemonVitals(gen: Generation, spec: PokemonSpec, build: PokemonBuild, activeTurns: number): PokemonVitals {
   if (spec.terastallized === true && playsChampions(gen)) refuse(`${build.species.name} cannot terastallize under Champions rules`);
   const terastallized = spec.terastallized === true ? build.teraType : null;
   const pp = spec.pp ?? build.moves.map(slot => slot.maxpp);
@@ -140,6 +152,7 @@ function pokemonVitals(gen: Generation, spec: PokemonSpec, build: PokemonBuild):
     types: terastallized === null ? build.species.types : [terastallized],
     terastallized,
     megaEvolved: false,
+    activeTurns,
     volatiles: conditions(gen, spec.volatiles, 'volatile'),
     pp,
   };
@@ -183,7 +196,7 @@ type ResolvedSide = {
   readonly actions: readonly Action[];
 };
 
-function resolveSide(gen: Generation, spec: SideSpec, side: SideIndex): ResolvedSide {
+function resolveSide(gen: Generation, spec: SideSpec, side: SideIndex, turn: number): ResolvedSide {
   const team = teamSpecs(spec);
   if (team.length === 0) refuse(`side ${SIDE_IDS[side]} has no team`);
   const active = activeIndices(spec, team);
@@ -191,7 +204,7 @@ function resolveSide(gen: Generation, spec: SideSpec, side: SideIndex): Resolved
   const vitals = team.map((member, index) => {
     const build = builds[index];
     if (build === undefined) refuse(`side ${SIDE_IDS[side]} lost its build at index ${index}`);
-    return pokemonVitals(gen, member, build);
+    return pokemonVitals(gen, member, build, activeTurnsOf(member, build, active.includes(index), turn));
   });
   const declared = actionSpecs(spec);
   if (declared.length !== active.length) refuse(`side ${SIDE_IDS[side]} has ${active.length} active and ${declared.length} actions`);
@@ -220,11 +233,12 @@ function resolveField(gen: Generation, spec: FieldSpec | undefined): BattleVital
 
 export function resolve(spec: BattleSpec): Battle {
   const gen = spec.gen;
-  const p1 = resolveSide(gen, spec.p1, 0);
-  const p2 = resolveSide(gen, spec.p2, 1);
+  const turn = spec.turn ?? TURN;
+  const p1 = resolveSide(gen, spec.p1, 0, turn);
+  const p2 = resolveSide(gen, spec.p2, 1, turn);
   const build: BattleBuild = {gen, gameType: spec.gameType ?? GAME_TYPE, sides: [p1.build, p2.build]};
   const vitals: BattleVitals = {
-    turn: spec.turn ?? TURN,
+    turn,
     field: resolveField(gen, spec.field),
     sides: [p1.vitals, p2.vitals],
   };
