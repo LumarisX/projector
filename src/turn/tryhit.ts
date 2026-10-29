@@ -5,6 +5,7 @@ import type {Battle, Participant} from '../state';
 import {borneAt, fresh, hasCondition, vitalsAt, writeAt} from '../state';
 import {shifted} from './boosts';
 import {priorityOf} from './order';
+import {breaching} from './protect';
 import {mended} from './residual';
 import {attacked} from './target';
 
@@ -39,6 +40,7 @@ export function tryHit(battle: Battle, place: Participant, move: Move): Tried {
   if (selfDirected(view)) return {battle, stopped: false};
   if (OWN_TRY_HIT[move.id]?.(view) ?? false) return {battle, stopped: true};
   const entries = consulted(view);
+  if (entries.some(entry => entry.shields?.(view, move) ?? false) && breaching(view, move) === null) return {battle, stopped: true};
   const priority = priorityOf(battle, place, move);
   if (entries.some(entry => entry.blocksMove?.(view, move, priority) ?? false)) return {battle, stopped: true};
   for (const entry of entries) {

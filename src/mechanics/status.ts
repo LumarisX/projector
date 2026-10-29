@@ -1,5 +1,6 @@
-import type {ID, TypeName} from '@pkmn/data';
+import type {Generation, ID, TypeName} from '@pkmn/data';
 import type {ConditionScalar} from '../state';
+import {CHAMPIONS_FREEZE_TURNS, CHAMPIONS_SLEEP_TURNS, playsChampions} from './rules';
 
 export const BURN = 'brn' as ID;
 
@@ -53,15 +54,17 @@ const SLEEP_TURNS: readonly number[] = [2, 3, 4];
 
 const CONFUSION_TURNS: readonly number[] = [2, 3, 4, 5];
 
-export function statusStates(status: ID): readonly {readonly [key: string]: ConditionScalar}[] {
-  if (status === SLEEP) return SLEEP_TURNS.map(time => ({startTime: time, time}));
+export function statusStates(gen: Generation, status: ID): readonly {readonly [key: string]: ConditionScalar}[] {
+  const champions = playsChampions(gen);
+  if (status === SLEEP) return (champions ? CHAMPIONS_SLEEP_TURNS : SLEEP_TURNS).map(time => ({startTime: time, time}));
+  if (status === FREEZE && champions) return [{startTime: CHAMPIONS_FREEZE_TURNS, time: CHAMPIONS_FREEZE_TURNS}];
   if (status === TOXIC) return [{stage: 0}];
   return [{}];
 }
 
-export function openingStates(id: ID): readonly {readonly [key: string]: ConditionScalar}[] {
+export function openingStates(gen: Generation, id: ID): readonly {readonly [key: string]: ConditionScalar}[] {
   if (id === CONFUSION) return CONFUSION_TURNS.map(time => ({time}));
-  return statusStates(id);
+  return statusStates(gen, id);
 }
 
 export const SAMPLED_STATUS: {readonly [id: string]: readonly ID[]} = {

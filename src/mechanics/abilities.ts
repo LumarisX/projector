@@ -24,8 +24,22 @@ import {
 } from './hooks';
 import {hasCondition} from '../state';
 import {refuse} from '../refuse';
-import {acrossSides, attacking, defending, grounded, selfBuild, selfDirected, selfVitals, terrain, weather, type Engagement, type Scope} from './scope';
+import {
+  acrossSides,
+  attacking,
+  defending,
+  grounded,
+  hasAbility,
+  selfBuild,
+  selfDirected,
+  selfVitals,
+  terrain,
+  weather,
+  type Engagement,
+  type Scope,
+} from './scope';
 import {BURN, FREEZE, HAIL, PARALYSIS, POISON, POWDER, PRANKSTER, SANDSTORM, SLEEP, TOXIC, typeBlocks} from './status';
+import {CHAMPIONS_UNSEEN_FIST, playsChampions} from './rules';
 
 const SUN: readonly ID[] = ['sunnyday', 'desolateland'] as ID[];
 const RAIN: readonly ID[] = ['raindance', 'primordialsea'] as ID[];
@@ -39,6 +53,10 @@ const FLINCH = 'flinch' as ID;
 const FLASH_FIRE = 'flashfire' as ID;
 
 const ATTRACT = 'attract' as ID;
+
+const SHIELD_DUST = 'shielddust' as ID;
+
+const FLING = 'fling' as ID;
 
 function curing(...cured: readonly ID[]) {
   return (_view: Scope, held: ID) => cured.includes(held);
@@ -134,7 +152,7 @@ function atFullHealth(view: Engagement): boolean {
 
 const SHIELDED: Participation = {foeModifyDamage: view => (atFullHealth(view) ? chained(0x800) : null)};
 
-const NEUTRAL = ['noability', 'naturalcure', 'levitate', 'moxie', 'regenerator', 'magnetpull', 'unseenfist', 'earlybird'];
+const NEUTRAL = ['noability', 'naturalcure', 'levitate', 'regenerator', 'magnetpull', 'earlybird', 'frisk'];
 
 const ACTS_ON_ENTRY: Participation = {unreviewed: ['start']};
 
@@ -420,6 +438,19 @@ export const ABILITIES: Table = {
     damagingHitOrder: 1,
     damagingHit: (view, move) =>
       makesContact(move) && selfVitals(defending(view)).hp === 0 ? {kind: 'hurt', amount: selfBuild(attacking(view)).stats.hp / 4} : null,
+  },
+  shielddust: {shieldsSecondary: () => true},
+  pickpocket: {stealsWhenHit: (view, move) => makesContact(move) && !selfDirected(view)},
+  magician: {stealsOnHit: (_view, move) => move.category !== 'Status' && move.id !== FLING},
+  snowwarning: ACTS_ON_ENTRY,
+  moxie: {knocksOut: () => ({atk: 1})},
+  unseenfist: {
+    piercesProtect: (view, move) => (makesContact(move) ? (playsChampions(view.state.build.gen) ? CHAMPIONS_UNSEEN_FIST : 'whole') : null),
+  },
+  piercingdrill: {piercesProtect: (_view, move) => (makesContact(move) ? 'quarter' : null)},
+  poisontouch: {
+    sourceDamagingHit: (view, move) =>
+      makesContact(move) && !hasAbility(defending(view), SHIELD_DUST) ? {kind: 'inflict', afflictions: [{status: POISON, chance: THIRTY}]} : null,
   },
   static: contactStatus({status: PARALYSIS, chance: THIRTY}),
   flamebody: contactStatus({status: BURN, chance: THIRTY}),

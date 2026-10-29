@@ -1,6 +1,6 @@
-import type {GenderName, Generation, Move, SideID} from '@pkmn/data';
+import type {GenderName, Generation, SideID, Specie} from '@pkmn/data';
 import {toID} from '@pkmn/data';
-import {openingStates} from '../mechanics';
+import {CHAMPIONS_LEVEL, maxPPFor, openingStates, playsChampions, statsFor} from '../mechanics';
 import {known, refuse} from '../refuse';
 import type {
   Action,
@@ -10,6 +10,7 @@ import type {
   Commitment,
   ConditionSet,
   ConditionState,
+  GameType,
   MoveBuild,
   Participant,
   PokemonBuild,
@@ -18,7 +19,7 @@ import type {
   SideIndex,
   SideVitals,
 } from '../state';
-import {NO_BOOSTS, NO_CONDITIONS, SIDE_IDS, computeStats, condition, conditionSet, fresh, moveAction} from '../state';
+import {NO_BOOSTS, NO_CONDITIONS, SIDE_IDS, condition, conditionSet, fresh, moveAction} from '../state';
 import type {ActionSpec, BattleSpec, ConditionSpec, FieldSpec, PokemonSpec, SideSpec} from './types';
 
 const LEVEL = 100;
@@ -29,9 +30,7 @@ const HAPPINESS = 255;
 const GENDER: GenderName = 'M';
 const TURN = 1;
 
-function maxpp(move: Move): number {
-  return move.noPPBoosts ? move.pp : Math.floor((move.pp * 8) / 5);
-}
+const GAME_TYPE: GameType = 'singles';
 
 function conditionState(gen: Generation, spec: ConditionSpec, what: string): ConditionState {
   const name = typeof spec === 'string' ? spec : spec.id;
@@ -40,7 +39,7 @@ function conditionState(gen: Generation, spec: ConditionSpec, what: string): Con
   const stated = typeof spec === 'string' ? {} : (spec.state ?? {});
   const opened = fresh(gen, id).state;
   if (Object.keys(stated).length > 0) return condition(id, {...opened, ...stated});
-  const opening = openingStates(id);
+  const opening = openingStates(gen, id);
   if (opening.length > 1) refuse(`the ${what} "${name}" starts in ${opening.length} different states, one of which the spec has to name`);
   return condition(id, {...opened, ...(opening[0] ?? {})});
 }
@@ -75,7 +74,7 @@ function movesFor(spec: PokemonSpec, named: readonly string[]): readonly string[
 
 function pokemonBuild(gen: Generation, spec: PokemonSpec, named: readonly string[]): PokemonBuild {
   const species = known(gen.species.get(spec.species), `species "${spec.species}"`);
-  const level = spec.level ?? LEVEL;
+  const level = spec.level ?? (playsChampions(gen) ? CHAMPIONS_LEVEL : LEVEL);
   const nature = known(gen.natures.get(spec.nature ?? NATURE), `nature "${spec.nature ?? NATURE}"`);
   const evs = gen.stats.fill({...spec.evs}, EV);
   const ivs = gen.stats.fill({...spec.ivs}, IV);
@@ -83,9 +82,9 @@ function pokemonBuild(gen: Generation, spec: PokemonSpec, named: readonly string
   const teraName = spec.teraType ?? species.types[0];
   const moves: readonly MoveBuild[] = movesFor(spec, named).map(name => {
     const move = known(gen.moves.get(name), `move "${name}"`);
-    return {move, maxpp: maxpp(move)};
+    return {move, maxpp: maxPPFor(gen, move)};
   });
-  return {
+  const build: PokemonBuild = {
     species,
     level,
     nature,
@@ -95,12 +94,37 @@ function pokemonBuild(gen: Generation, spec: PokemonSpec, named: readonly string
     happiness: spec.happiness ?? HAPPINESS,
     baseAbility: known(gen.abilities.get(abilityName), `ability "${abilityName}"`),
     teraType: known(gen.types.get(teraName), `type "${teraName}"`).name,
-    stats: computeStats(gen, species, level, nature, evs, ivs),
+    stats: statsFor(gen, species, level, nature, evs, ivs),
     moves,
+    mega: null,
+  };
+  const forme = megaFormeOf(gen, spec, species);
+  if (forme === null) return build;
+  const megaAbility = forme.abilities[0];
+  return {
+    ...build,
+    mega: {
+      ...build,
+      species: forme,
+      baseAbility: known(gen.abilities.get(megaAbility), `ability "${megaAbility}"`),
+      stats: statsFor(gen, forme, level, nature, evs, ivs),
+    },
   };
 }
 
+type MegaStone = {readonly megaStone?: string | {readonly [species: string]: string}; readonly megaEvolves?: string};
+
+function megaFormeOf(gen: Generation, spec: PokemonSpec, species: Specie): Specie | null {
+  if (spec.item === undefined) return null;
+  const item = gen.items.get(spec.item) as unknown as MegaStone | undefined;
+  const stone = item?.megaStone;
+  if (stone === undefined) return null;
+  const forme = typeof stone === 'string' ? (item?.megaEvolves === species.name ? stone : undefined) : stone[species.name];
+  return forme === undefined ? null : known(gen.species.get(forme), `species "${forme}"`);
+}
+
 function pokemonVitals(gen: Generation, spec: PokemonSpec, build: PokemonBuild): PokemonVitals {
+  if (spec.terastallized === true && playsChampions(gen)) refuse(`${build.species.name} cannot terastallize under Champions rules`);
   const terastallized = spec.terastallized === true ? build.teraType : null;
   const pp = spec.pp ?? build.moves.map(slot => slot.maxpp);
   if (pp.length !== build.moves.length) refuse(`${build.species.name} has ${build.moves.length} moves but ${pp.length} pp entries`);
@@ -115,6 +139,7 @@ function pokemonVitals(gen: Generation, spec: PokemonSpec, build: PokemonBuild):
     lastItem: spec.lastItem === undefined ? null : known(gen.items.get(spec.lastItem), `item "${spec.lastItem}"`),
     types: terastallized === null ? build.species.types : [terastallized],
     terastallized,
+    megaEvolved: false,
     volatiles: conditions(gen, spec.volatiles, 'volatile'),
     pp,
   };
@@ -174,7 +199,9 @@ function resolveSide(gen: Generation, spec: SideSpec, side: SideIndex): Resolved
     const index = active[position];
     const build = index === undefined ? undefined : builds[index];
     if (build === undefined) refuse(`side ${SIDE_IDS[side]} has no active in position ${position}`);
-    return moveAction(slotOf(build, action.move), target(action));
+    const mega = action.mega === true;
+    if (mega && build.mega === null) refuse(`${build.species.name} holds no mega stone it can evolve with`);
+    return moveAction(slotOf(build, action.move), target(action), mega);
   });
   return {
     build: {id: SIDE_IDS[side] as SideID, team: builds},
@@ -195,7 +222,7 @@ export function resolve(spec: BattleSpec): Battle {
   const gen = spec.gen;
   const p1 = resolveSide(gen, spec.p1, 0);
   const p2 = resolveSide(gen, spec.p2, 1);
-  const build: BattleBuild = {gen, sides: [p1.build, p2.build]};
+  const build: BattleBuild = {gen, gameType: spec.gameType ?? GAME_TYPE, sides: [p1.build, p2.build]};
   const vitals: BattleVitals = {
     turn: spec.turn ?? TURN,
     field: resolveField(gen, spec.field),

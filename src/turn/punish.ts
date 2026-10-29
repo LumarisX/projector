@@ -3,6 +3,7 @@ import {LAST_ORDER, consultedIn, engagement, statusStates} from '../mechanics';
 import type {Affliction, BoostTable, Engagement, Participation, Retort} from '../mechanics';
 import type {Distribution} from '../probability';
 import {branch, certain, flatMap} from '../probability';
+import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
 import {borneAt, clearAt, fainted, vitalsAt, withVitalsAt} from '../state';
 import {shifted} from './boosts';
@@ -11,8 +12,31 @@ import {hurt} from './self';
 
 export function punishers(view: Engagement): readonly Participation[] {
   return consultedIn(view, 'damagingHit')
+    .filter(({role, entry}) => role !== 'attacker' && entry.damagingHit !== undefined)
     .map(({entry}) => entry)
     .sort((a, b) => (a.damagingHitOrder ?? LAST_ORDER) - (b.damagingHitOrder ?? LAST_ORDER));
+}
+
+type Punisher = {
+  readonly order: number;
+  readonly holder: 'attacker' | 'target';
+  readonly answer: (view: Engagement, move: Move, damage: number) => Retort | null;
+};
+
+function answering(view: Engagement): readonly Punisher[] {
+  const found: Punisher[] = [];
+  for (const {role, entry} of consultedIn(view, 'damagingHit')) {
+    const order = entry.damagingHitOrder ?? LAST_ORDER;
+    const answer = role === 'attacker' ? entry.sourceDamagingHit : entry.damagingHit;
+    if (answer !== undefined) found.push({order, holder: role === 'attacker' ? 'attacker' : 'target', answer});
+  }
+  return found.sort((a, b) => a.order - b.order);
+}
+
+function contested(punishers: readonly Punisher[], fired: (punisher: Punisher) => boolean): boolean {
+  return punishers.some(
+    first => first.holder === 'attacker' && fired(first) && punishers.some(other => other.holder === 'target' && other.order === first.order && fired(other))
+  );
 }
 
 function lcm(left: bigint, right: bigint): bigint {
@@ -27,7 +51,7 @@ function inflicted(battle: Battle, holder: Participant, attacker: Participant, m
   const arms = afflictions.map(({status, chance}) => ({
     status,
     chance,
-    states: takesStatus(view, move, status) ? statusStates(status) : null,
+    states: takesStatus(view, move, status) ? statusStates(battle.build.gen, status) : null,
   }));
   let denominator = 1n;
   let spread = 1n;
@@ -84,11 +108,17 @@ function retorted(battle: Battle, holder: Participant, attacker: Participant, mo
 }
 
 export function punished(battle: Battle, place: Participant, target: Participant, move: Move, dealt: number): Distribution<Battle> {
+  const view = engagement(battle, place, target);
+  const ordered = answering(view);
+  if (contested(ordered, punisher => punisher.answer(view, move, dealt) !== null)) {
+    refuse(`both sides answer the hit from "${move.name}" at the same point, and which goes first is decided by speed, which this does not model`);
+  }
   let running = certain(battle, battleStateKey);
-  for (const entry of punishers(engagement(battle, place, target))) {
+  for (const punisher of ordered) {
     running = flatMap(running, battleStateKey, next => {
-      const retort = entry.damagingHit?.(engagement(next, place, target), move, dealt) ?? null;
-      return retort === null ? certain(next, battleStateKey) : retorted(next, target, place, move, retort);
+      const retort = punisher.answer(engagement(next, place, target), move, dealt);
+      if (retort === null) return certain(next, battleStateKey);
+      return punisher.holder === 'target' ? retorted(next, target, place, move, retort) : retorted(next, place, target, move, retort);
     });
   }
   return running;

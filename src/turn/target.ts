@@ -31,11 +31,27 @@ export const UNAIMED: {readonly [declared: string]: string} = {
   scripted: 'aims at whoever last hit its user, which this does not model',
 };
 
-function singles(battle: Battle): void {
+export const SPREAD: readonly string[] = ['allAdjacentFoes', 'allAdjacent'];
+
+export const UNSEEN_IN_DOUBLES: {readonly [declared: string]: string} = {
+  randomNormal: 'picks a foe at random, and in doubles one of them is outside the projection',
+  allies: 'reaches an ally, and in doubles the ally is outside the projection',
+  adjacentAllyOrSelf: 'can aim at an ally, and in doubles the ally is outside the projection',
+};
+
+export function spreads(battle: Battle, move: Move): boolean {
+  return battle.build.gameType === 'doubles' && SPREAD.includes(move.target);
+}
+
+function singles(battle: Battle, move: Move): void {
   for (const side of SIDE_INDICES) {
     const active = sideVitals(battle, side).active.length;
-    if (active !== 1) refuse(`side ${side} has ${active} active, and targeting outside singles is not modelled`);
+    if (active !== 1) refuse(`side ${side} has ${active} active, and targeting more than one Pokemon a side is not modelled`);
   }
+  if (battle.build.gameType !== 'doubles') return;
+  const unseen = UNSEEN_IN_DOUBLES[move.target];
+  if (unseen !== undefined) refuse(`the move "${move.name}" ${unseen}`);
+  if (move.smartTarget === true) refuse(`the move "${move.name}" splits its hits between foes in doubles, and one of them is outside the projection`);
 }
 
 function aimed(place: Participant, move: Move): Targeting {
@@ -54,7 +70,7 @@ function aimed(place: Participant, move: Move): Targeting {
 }
 
 export function targeting(battle: Battle, place: Participant, move: Move): Targeting {
-  singles(battle);
+  singles(battle, move);
   const resolved = aimed(place, move);
   const pressured = move.flags['mustpressure'] === 1 ? [participant(opposing(place.side), 0)] : resolved.pressured;
   const declared = actionAt(battle.commitment, place).declaredTarget;

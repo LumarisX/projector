@@ -70,6 +70,7 @@ export type OracleField = {
 export type OracleScenario = {
   readonly formatid?: string;
   readonly mod?: string;
+  readonly gameType?: 'doubles';
   readonly p1: OracleSide;
   readonly p2: OracleSide;
   readonly field?: OracleField;
@@ -79,6 +80,43 @@ export type OracleScenario = {
 const SEED = 'sodium,0000000000000000000000000000000000000000000000000000000000000000' as const;
 
 const DEFAULT_FORMAT = 'gen9anythinggoes';
+
+const DOUBLES_FORMAT = 'gen9doublescustomgame';
+
+export const PARTNER = 'Partner';
+
+const STILL: StatsTable = {hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0};
+
+const PERFECT: StatsTable = {hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31};
+
+function partner(level: number): OracleSet {
+  return {
+    name: PARTNER,
+    species: 'Shuckle',
+    item: '',
+    ability: 'Ball Fetch',
+    moves: ['Protect'],
+    nature: 'Serious',
+    gender: 'M',
+    evs: STILL,
+    ivs: PERFECT,
+    level,
+    happiness: 255,
+    teraType: 'Bug',
+  };
+}
+
+export const PARTNER_CHOICE = 'move 1';
+
+const SLOWEST_PARTNER = 1;
+
+const SLOWER_PARTNER = 50;
+
+function withPartner(team: readonly OracleSet[], level: number): readonly OracleSet[] {
+  const [lead, ...bench] = team;
+  if (lead === undefined) throw new Error('oracle setup: a doubles side needs a lead before its partner');
+  return [lead, partner(level), ...bench];
+}
 
 const PROVENANCE = new Set(['id', 'name', 'target', 'source', 'sourceSlot', 'sourceEffect', 'effectOrder']);
 
@@ -213,8 +251,19 @@ function applyField(battle: Battle, field: OracleField): void {
   }
 }
 
+const DRAWN_AT_RANDOM = 'randomNormal';
+
+function placeholderTargetsWithoutChance(battle: Battle): void {
+  const drawn = battle.getRandomTarget.bind(battle);
+  battle.getRandomTarget = (pokemon, move) => {
+    const aim = typeof move === 'string' ? battle.dex.moves.get(move).target : move.target;
+    if (aim === DRAWN_AT_RANDOM) return drawn(pokemon, move);
+    return pokemon.side.foe.active.find(foe => foe !== null && !foe.fainted) ?? drawn(pokemon, move);
+  };
+}
+
 function formatOf(scenario: OracleScenario): {formatid: ID; format?: Format} {
-  const formatid = toID(scenario.formatid ?? DEFAULT_FORMAT);
+  const formatid = toID(scenario.formatid ?? (scenario.gameType === 'doubles' ? DOUBLES_FORMAT : DEFAULT_FORMAT));
   if (scenario.mod === undefined) return {formatid};
   const mod = toID(scenario.mod);
   if (Dex.dexes[mod] === undefined) {
@@ -224,13 +273,18 @@ function formatOf(scenario: OracleScenario): {formatid: ID; format?: Format} {
 }
 
 export function buildBattle(scenario: OracleScenario): Battle {
+  const doubles = scenario.gameType === 'doubles';
+  const p1 = doubles ? withPartner(scenario.p1.team, SLOWEST_PARTNER) : scenario.p1.team;
+  const p2 = doubles ? withPartner(scenario.p2.team, SLOWER_PARTNER) : scenario.p2.team;
   const battle = new Battle({
     ...formatOf(scenario),
     seed: SEED,
     strictChoices: true,
-    p1: {name: 'p1', team: scenario.p1.team.map(toPokemonSet)},
-    p2: {name: 'p2', team: scenario.p2.team.map(toPokemonSet)},
+    p1: {name: 'p1', team: p1.map(toPokemonSet)},
+    p2: {name: 'p2', team: p2.map(toPokemonSet)},
   });
+  if (doubles && battle.gameType !== 'doubles') throw new Error(`oracle setup: "${battle.format.id}" is not a doubles format`);
+  if (doubles) placeholderTargetsWithoutChance(battle);
 
   if (battle.requestState === 'teampreview') battle.makeChoices('default', 'default');
   if (battle.requestState !== 'move') {

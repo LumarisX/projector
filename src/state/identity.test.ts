@@ -39,6 +39,7 @@ function build(species: string, ability: Ability, moves: readonly string[]): Pok
       const move = need(gen.moves.get(name), name);
       return {move, maxpp: Math.floor((move.pp * 8) / 5)};
     }),
+    mega: null,
   };
 }
 
@@ -52,6 +53,7 @@ function vitals(member: PokemonBuild, ability: Ability, item: Item | null): Poke
     lastItem: null,
     types: member.species.types,
     terastallized: null,
+    megaEvolved: false,
     volatiles: NO_CONDITIONS,
     pp: member.moves.map(slot => slot.maxpp),
   };
@@ -61,6 +63,7 @@ const BLISSEY = build('Blissey', NATURAL_CURE, ['Seismic Toss', 'Soft-Boiled']);
 
 const BUILD: BattleBuild = {
   gen,
+  gameType: 'singles',
   sides: [
     {id: 'p1', team: [BLISSEY]},
     {id: 'p2', team: [BLISSEY]},

@@ -108,7 +108,7 @@ export function takesVolatile(view: Engagement, move: Move, volatile: ID): boole
 
 export function volatileStates(battle: Battle, volatile: ID): readonly State[] {
   const opened = fresh(battle.build.gen, volatile).state;
-  return openingStates(volatile).map(state => ({...opened, ...state}));
+  return openingStates(battle.build.gen, volatile).map(state => ({...opened, ...state}));
 }
 
 type Arm = {
@@ -118,7 +118,7 @@ type Arm = {
 
 function armsOf(battle: Battle, view: Engagement, target: Participant, move: Move, secondary: Secondary): readonly Arm[] {
   const arms: Arm[] = secondary.statuses.map(status => ({
-    states: takesStatus(view, move, status) ? statusStates(status) : null,
+    states: takesStatus(view, move, status) ? statusStates(battle.build.gen, status) : null,
     apply: (next, state) => afflicted(next, target, status, state, view.attacker),
   }));
   const volatile = secondary.volatile;
@@ -147,7 +147,7 @@ function reflected(battle: Battle, holder: Participant, source: Participant, sta
   const view = engagement(battle, source, holder);
   const reflects = consultedIn(view, 'status').some(({role, entry}) => role === 'target' && (entry.reflectsStatus?.(view, status) ?? false));
   if (!reflects || !takesStatus(engagement(battle, holder, source), null, status)) return battle;
-  const states = statusStates(status);
+  const states = statusStates(battle.build.gen, status);
   const only = states[0];
   if (states.length !== 1 || only === undefined) refuse(`a reflected "${status}" would branch over its length, which this does not model`);
   return writeAt(battle, borneAt('status', source), condition(status, only), 'a reflected status');
@@ -177,9 +177,16 @@ function withAdded(view: Engagement, move: Move, declared: readonly Declared[]):
   return carried;
 }
 
+function shielded(view: Engagement, move: Move): boolean {
+  return consultedIn(view, 'status')
+    .filter(({role}) => role === 'target')
+    .some(({entry}) => entry.shieldsSecondary?.(view, move) ?? false);
+}
+
 function carriedBy(view: Engagement, move: Move): Secondary | null {
   const declared = suppressed(view, move) ? [] : ((move.secondaries ?? []) as unknown as readonly Declared[]);
-  const carried = withAdded(view, move, declared);
+  const added = withAdded(view, move, declared);
+  const carried = shielded(view, move) ? added.filter(secondary => secondary['self'] !== undefined) : added;
   const only = carried[0];
   if (only === undefined) return null;
   if (carried.length > 1) refuse(`the move "${move.name}" has ${carried.length} secondary effects, which this does not model`);

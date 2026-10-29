@@ -1,5 +1,5 @@
 import type {BoostsTable, GenderName, Generation, StatsTable} from '@pkmn/data';
-import type {ConditionScalar, SideIndex} from '../state';
+import type {ConditionScalar, GameType, SideIndex} from '../state';
 
 export type ConditionSpec = string | {readonly id: string; readonly state?: {readonly [key: string]: ConditionScalar}};
 
@@ -32,6 +32,7 @@ export type TargetSpec = {
 export type ActionSpec = {
   readonly move: string;
   readonly target?: TargetSpec;
+  readonly mega?: boolean;
 };
 
 export type SideSpec = {
@@ -49,6 +50,7 @@ export type FieldSpec = {
 
 export type BattleSpec = {
   readonly gen: Generation;
+  readonly gameType?: GameType;
   readonly p1: SideSpec;
   readonly p2: SideSpec;
   readonly field?: FieldSpec;

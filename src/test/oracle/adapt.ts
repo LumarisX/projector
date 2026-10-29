@@ -88,11 +88,19 @@ function oracleField(field: BattleVitals['field']): OracleField | undefined {
   return Object.keys(spec).length > 0 ? spec : undefined;
 }
 
+const AIMED_IN_DOUBLES: readonly string[] = ['normal', 'any', 'adjacentFoe'];
+
+const FOE_IN_FRONT = 1;
+
 function choice(battle: Battle, side: 0 | 1): string {
   const action = battle.commitment[side][0];
   if (action === undefined) unsupported(`side ${side} with no action`);
   if (battle.commitment[side].length > 1) unsupported('more than one action a side');
-  return `move ${action.slot + 1}`;
+  const evolving = action.mega ? ' mega' : '';
+  if (battle.build.gameType !== 'doubles') return `move ${action.slot + 1}${evolving}`;
+  const move = battle.build.sides[side].team[0]!.moves[action.slot]!.move;
+  const aimed = AIMED_IN_DOUBLES.includes(move.target) ? ` ${FOE_IN_FRONT}` : '';
+  return `move ${action.slot + 1}${aimed}${evolving}`;
 }
 
 export function oracleScenario(battle: Battle, mod?: string): OracleScenario {
@@ -103,6 +111,7 @@ export function oracleScenario(battle: Battle, mod?: string): OracleScenario {
     p2: oracleSide(battle, 1),
     choices: [choice(battle, 0), choice(battle, 1)] as [string, string],
     ...(mod === undefined ? {} : {mod}),
+    ...(battle.build.gameType === 'doubles' ? {gameType: 'doubles' as const} : {}),
   };
   return field === undefined ? scenario : {...scenario, field};
 }

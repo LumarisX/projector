@@ -1,4 +1,4 @@
-import type {BoostID, BoostsTable, ID, Move} from '@pkmn/data';
+import type {BoostID, BoostsTable, Generation, ID, Move} from '@pkmn/data';
 import type {Distribution} from '../probability';
 import {refuse} from '../refuse';
 import type {ConditionScalar} from '../state';
@@ -83,6 +83,12 @@ export type TurnsAwayHook = (view: Engagement, move: Move) => boolean;
 
 export type BlocksMoveHook = (view: Engagement, move: Move, priority: number) => boolean;
 
+export type ShieldsHook = (view: Engagement, move: Move) => boolean;
+
+export type Breach = 'whole' | 'quarter';
+
+export type PiercesProtectHook = (view: Engagement, move: Move) => Breach | null;
+
 export type Absorption =
   | {readonly kind: 'heal'; readonly amount: number}
   | {readonly kind: 'boost'; readonly boosts: Partial<BoostsTable>}
@@ -149,6 +155,10 @@ export type ReflectsStatusHook = (view: Engagement, status: ID) => boolean;
 
 export type SuppressesSecondaryHook = (view: Engagement, move: Move) => boolean;
 
+export type ShieldsSecondaryHook = (view: Engagement, move: Move) => boolean;
+
+export type StealsHook = (view: Engagement, move: Move) => boolean;
+
 export type AddedSecondary = {
   readonly chance: number;
   readonly volatileStatus: ID;
@@ -177,6 +187,8 @@ export type BlocksBacklashHook = (view: Scope, move: Move, cause: Backlash) => b
 export type SuppressesBacklashHook = (view: Scope, move: Move) => boolean;
 
 export type RestoresHook = (view: Scope, move: Move, dealt: number) => number | null;
+
+export type KnocksOutHook = (view: Scope, move: Move) => BoostTable | null;
 
 export type ConditionFields = {readonly [key: string]: ConditionScalar};
 
@@ -263,15 +275,21 @@ export type Participation = {
   readonly modifySTAB?: StabHook;
   readonly damageOrder?: number;
   readonly blocksMove?: BlocksMoveHook;
+  readonly shields?: ShieldsHook;
+  readonly piercesProtect?: PiercesProtectHook;
   readonly absorbs?: AbsorbsHook;
   readonly damageTaken?: DamageTakenHook;
   readonly hitOrder?: number;
   readonly damagingHit?: DamagingHitHook;
+  readonly sourceDamagingHit?: DamagingHitHook;
   readonly damagingHitOrder?: number;
+  readonly stealsWhenHit?: StealsHook;
+  readonly stealsOnHit?: StealsHook;
   readonly blocksStatus?: BlocksStatusHook;
   readonly blocksVolatile?: BlocksVolatileHook;
   readonly reflectsStatus?: ReflectsStatusHook;
   readonly suppressesSecondary?: SuppressesSecondaryHook;
+  readonly shieldsSecondary?: ShieldsSecondaryHook;
   readonly addsSecondary?: AddsSecondaryHook;
   readonly changesBoost?: ChangesBoostHook;
   readonly blocksBoost?: BlocksBoostHook;
@@ -280,6 +298,7 @@ export type Participation = {
   readonly blocksBacklash?: BlocksBacklashHook;
   readonly suppressesBacklash?: SuppressesBacklashHook;
   readonly restores?: RestoresHook;
+  readonly knocksOut?: KnocksOutHook;
   readonly residual?: ResidualHook;
   readonly upkeep?: ResidualHook;
   readonly blocksResidual?: BlocksResidualHook;
@@ -293,7 +312,13 @@ export type Table = {readonly [id: string]: Participation};
 
 export const INERT: Participation = {};
 
-export function participation(table: Table, kind: string, id: ID, hook: Hook): Participation {
+export function heldOnlyToEvolve(gen: Generation, kind: string, id: ID): boolean {
+  if (kind !== 'item') return false;
+  return (gen.items.get(id) as unknown as {readonly megaStone?: unknown} | undefined)?.megaStone !== undefined;
+}
+
+export function participation(table: Table, kind: string, id: ID, hook: Hook, gen?: Generation): Participation {
+  if (gen !== undefined && heldOnlyToEvolve(gen, kind, id)) return INERT;
   const entry = table[id];
   if (entry === undefined) refuse(`the ${kind} "${id}" is not supported`);
   if (entry.unreviewed?.includes(hook)) refuse(`the ${kind} "${id}" has not been reviewed for ${hook}`);
@@ -327,17 +352,21 @@ export function declaredHooks(entry: Participation): readonly Hook[] {
     entry.modifyDamage !== undefined ||
     entry.foeModifyDamage !== undefined ||
     entry.weatherModifyDamage !== undefined ||
-    entry.modifySTAB !== undefined
+    entry.modifySTAB !== undefined ||
+    entry.piercesProtect !== undefined
   ) {
     declared.push('damage');
   }
-  if (entry.damageTaken !== undefined || entry.blocksMove !== undefined || entry.absorbs !== undefined) declared.push('hit');
-  if (entry.damagingHit !== undefined) declared.push('damagingHit');
+  if (entry.damageTaken !== undefined || entry.blocksMove !== undefined || entry.absorbs !== undefined || entry.shields !== undefined) {
+    declared.push('hit');
+  }
+  if (entry.damagingHit !== undefined || entry.sourceDamagingHit !== undefined || entry.stealsWhenHit !== undefined) declared.push('damagingHit');
   if (
     entry.blocksStatus !== undefined ||
     entry.blocksVolatile !== undefined ||
     entry.reflectsStatus !== undefined ||
     entry.suppressesSecondary !== undefined ||
+    entry.shieldsSecondary !== undefined ||
     entry.addsSecondary !== undefined
   ) {
     declared.push('status');
@@ -347,7 +376,9 @@ export function declaredHooks(entry: Participation): readonly Hook[] {
     entry.backlash !== undefined ||
     entry.blocksBacklash !== undefined ||
     entry.suppressesBacklash !== undefined ||
-    entry.restores !== undefined
+    entry.restores !== undefined ||
+    entry.stealsOnHit !== undefined ||
+    entry.knocksOut !== undefined
   ) {
     declared.push('self');
   }

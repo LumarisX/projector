@@ -97,7 +97,7 @@ export function gathered(battle: Battle): readonly Residual[] {
 
   const add = (where: Where, id: ID, role: Role, state: ConditionState | null, at: Participant | null): void => {
     const {table, kind} = tableFor(where);
-    const entry = participation(table, kind, id, 'residual');
+    const entry = participation(table, kind, id, 'residual', battle.build.gen);
     const hook = role === 'upkeep' ? entry.upkeep : entry.residual;
     const lasting = role !== 'ambient' && (counter(state, 'duration') ?? 0) > 0;
     if (hook === undefined && !lasting) return;
@@ -183,7 +183,7 @@ function settledResidue(battle: Battle, place: Participant, source: ID, residue:
 
 function inflictedOn(battle: Battle, place: Participant, status: ID): Battle {
   if (!takesStatus(engagement(battle, place, place), null, status)) return battle;
-  const states = statusStates(status);
+  const states = statusStates(battle.build.gen, status);
   const only = states[0];
   if (states.length !== 1 || only === undefined) refuse(`a residual that inflicts "${status}" would branch over its length, which this does not model`);
   return afflicted(battle, place, status, only, null, 'a residual');
@@ -221,6 +221,7 @@ function reached(battle: Battle, residual: Residual): readonly Participant[] {
 }
 
 export function wipedOut(battle: Battle): boolean {
+  if (battle.build.gameType === 'doubles') return false;
   return ([0, 1] as const).some(side => sideVitals(battle, side).pokemon.every(vitals => fainted(vitals)));
 }
 
@@ -277,8 +278,14 @@ export function residualOrder(battle: Battle): Distribution<readonly Residual[]>
   return distribution;
 }
 
+function replaceable(battle: Battle, place: Participant): boolean {
+  const side = sideVitals(battle, place.side);
+  return side.pokemon.some((vitals, index) => !side.active.includes(index) && !fainted(vitals));
+}
+
 export function awaitingReplacement(battle: Battle): boolean {
-  return places(battle).some(place => fainted(vitalsAt(battle, place)));
+  const doubles = battle.build.gameType === 'doubles';
+  return places(battle).some(place => fainted(vitalsAt(battle, place)) && (!doubles || replaceable(battle, place)));
 }
 
 function advanced(battle: Battle): Battle {
@@ -287,6 +294,6 @@ function advanced(battle: Battle): Battle {
 }
 
 export function residuals(battle: Battle): Distribution<Battle> {
-  if (awaitingReplacement(battle)) return certain(battle, battleKey);
+  if (awaitingReplacement(battle) && battle.build.gameType !== 'doubles') return certain(battle, battleKey);
   return map(residualOrder(battle), battleKey, sequence => advanced(sequence.reduce(applied, battle)));
 }

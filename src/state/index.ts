@@ -28,7 +28,17 @@ export {
   type ResolvedBattle,
 } from './battle';
 
-export {computeStats, maxhp, moveBuild, teamMember, type BattleBuild, type MoveBuild, type PokemonBuild, type SideBuild} from './build';
+export {
+  computeStats,
+  maxhp,
+  moveBuild,
+  teamMember,
+  type BattleBuild,
+  type GameType,
+  type MoveBuild,
+  type PokemonBuild,
+  type SideBuild,
+} from './build';
 
 export {
   NO_CONDITIONS,

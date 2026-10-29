@@ -38,12 +38,43 @@ flexibility rather than hardcoding a generation**. The requirement is testable a
 *a mod that changes a move's base power changes the answer with no code change.* Without a test in
 that shape, "flexible" is an intention.
 
+### Champions rules (added 2026-10-27)
+
+A mod that changes *data* changes the answer for free. A mod that changes a *handler* cannot, because
+`@pkmn/data` strips handlers, so those changes are hand-modelled once per ruleset. Champions is the first:
+a generation whose dex mod id starts with `champions` (the server registers `champions`, `championsrega`,
+`championsregb` and `championsnatdex`) plays Champions rules, read by `rulesOf` in
+`src/mechanics/rules.ts`:
+
+- stats are `base + points + 20` (HP `base + points + 75`), the spec's `evs` being stat points, with the
+  nature applied after; level does not enter the stat;
+- level defaults to 50, the level the game plays at;
+- full paralysis is 1 in 8;
+- sleep lasts 2 or 3 turns, drawn from `[2, 3, 3]`;
+- freeze starts at 3 turns, counts down on every attempt to move, thaws 1 time in 4, and always thaws
+  when it reaches zero;
+- max PP is `(pp / 5 + 1) × 4`, with `pp` first capped at 20;
+- Unseen Fist reaches through protection for a quarter, as Piercing Drill does;
+- nothing can terastallize.
+
+`src/test/champions.test.ts` runs every rule against the sim with `@pkmn/mods/champions` registered.
+
+### Mega evolution (added 2026-10-27)
+
+A Pokémon can start as its mega forme (name the forme as the species), or evolve during the turn
+(`{move, mega: true}` on its action, holding the stone for its species). Evolving happens before the turn
+is ordered, in speed order, so the new speed decides who moves first, as the sim does from gen 8 on. The
+old ability's end and the new one's start are consulted, so a mega whose ability acts on entry refuses.
+The forme's build is worked out at resolve time; `megaEvolved` on the vitals switches every read of
+species, stats and ability to it. A mega stone is inert to every hook: it does nothing in battle but
+refuse to be taken.
+
 ## Not in v1
 
 | | |
 | --- | --- |
 | switching, hazards, on-entry abilities | a battle is two actives plus the teams behind them; nothing leaves the field yet |
-| doubles | spread damage, redirection, position. Index by participant anyway — cheap now, expensive to retrofit |
+| doubles beyond one Pokémon a side | redirection, ally effects, position. `gameType: 'doubles'` (added 2026-10-27) projects two Pokémon of a doubles battle facing each other, assuming every other slot is filled by a Pokémon outside the projection: spread moves take 0.75, screens take 2732/4096, a knockout does not end the battle, and anything whose answer depends on the unseen Pokémon refuses (a foe picked at random, hits split between foes, a Protect that moves last) |
 | move-calling moves | Metronome, Sleep Talk, Assist, Copycat, Mirror Move, Me First, Nature Power. Refused by name, permanently: the move that resolves is drawn from a pool at runtime, so the input model stops applying |
 | uncertainty over sets | see below — this is the one that gets misread |
 | product queries over a projection | a debug renderer is in; KO chance, damage ranges and survival curves are the layer above and come later |
@@ -74,7 +105,8 @@ and are not revisited.
 
 | field | default | |
 | --- | --- | --- |
-| level | 100 | |
+| game type | singles | |
+| level | 100 | 50 under Champions rules |
 | nature | Serious | † Hardy is equally neutral; Serious was picked and is never revisited |
 | EVs | 0 | † matches `@smogon/calc`, and the only fully-specified option — "competitive 252/252" needs a per-species spread rule no data source supplies |
 | IVs | 31 | |

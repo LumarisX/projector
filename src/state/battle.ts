@@ -64,7 +64,8 @@ export function slotAt(state: BattleState, place: Participant): TeamSlot {
 }
 
 export function buildOf(state: BattleState, slot: TeamSlot): PokemonBuild {
-  return teamMember(sideBuild(state, slot.side), slot.index);
+  const build = teamMember(sideBuild(state, slot.side), slot.index);
+  return build.mega !== null && vitalsOf(state, slot).megaEvolved ? build.mega : build;
 }
 
 export function vitalsOf(state: BattleState, slot: TeamSlot): PokemonVitals {

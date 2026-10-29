@@ -1,7 +1,7 @@
 import {toID} from '@pkmn/data';
 import type {BattleSpec, ConditionSpec, FieldSpec, PokemonSpec, SideSpec} from '../spec';
 import {CONTROL_MOD, CONTROL_SPECIES, controlGen} from './control';
-import {gen} from './dex';
+import {futureGen, gen} from './dex';
 
 const NEUTRAL = 'Natural Cure';
 
@@ -153,7 +153,15 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   magnetpull: {spec: attacks('Tackle', {ability: 'Magnet Pull'}), inert: 'traps a foe, and nothing switches'},
   merciless: {spec: attacks('Tackle', {ability: 'Merciless'}, {status: 'psn'})},
   mindseye: {spec: attacked('Sand Attack', {ability: "Mind's Eye"})},
-  moxie: {spec: attacks('Tackle', {ability: 'Moxie'}), inert: 'boosts on a knockout, which this scenario does not reach'},
+  moxie: {
+    spec: battle(side(FAST, 'Tackle', {ability: 'Moxie'}), {
+      team: [
+        {species: SLOW, ability: NEUTRAL, hp: 1},
+        {species: MID, ability: NEUTRAL, moves: ['Splash']},
+      ],
+      action: 'Splash',
+    }),
+  },
   multiscale: {spec: attacked('Dragon Claw', {ability: 'Multiscale'}, {hp: 100})},
   naturalcure: {spec: attacks('Tackle', {ability: 'Natural Cure', status: 'brn'}), inert: 'cures on switch-out, and nothing switches'},
   noability: {
@@ -200,7 +208,8 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   torrent: {spec: attacks('Surf', {ability: 'Torrent', hp: 30})},
   triage: {spec: jumps('Giga Drain', {ability: 'Triage'})},
   unaware: {spec: attacked('Tackle', {ability: 'Unaware'}, {boosts: {atk: 2}})},
-  unseenfist: {spec: attacks('Tackle', {ability: 'Unseen Fist'}), inert: 'reaches through Protect, and nothing here is protected'},
+  unseenfist: {spec: battle(side(FAST, 'Tackle', {ability: 'Unseen Fist'}), side(SLOW, 'Protect'))},
+  piercingdrill: {spec: {gen: futureGen, p1: side(FAST, 'Tackle', {ability: 'Piercing Drill'}), p2: side(SLOW, 'Protect')}},
   victorystar: {spec: attacks('Megahorn', {ability: 'Victory Star'})},
   voltabsorb: {spec: attacked('Thunderbolt', {ability: 'Volt Absorb', hp: 100})},
   waterabsorb: {spec: attacked('Surf', {ability: 'Water Absorb', hp: 100})},
@@ -222,6 +231,12 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   leafguard: {spec: attacked('Will-O-Wisp', {ability: 'Leaf Guard'}, {}, {weather: 'sunnyday'})},
   purifyingsalt: {spec: battle(side(FAST, 'Shadow Ball'), side(MID, 'Splash', {ability: 'Purifying Salt'}))},
   poisonpoint: {spec: attacked('Tackle', {ability: 'Poison Point'})},
+  poisontouch: {spec: attacks('Tackle', {ability: 'Poison Touch'})},
+  shielddust: {spec: attacked('Poison Jab', {ability: 'Shield Dust'})},
+  pickpocket: {spec: attacked('Tackle', {ability: 'Pickpocket'}, {item: 'Leftovers', hp: 100})},
+  magician: {spec: attacks('Tackle', {ability: 'Magician'}, {item: 'Leftovers', hp: 300})},
+  frisk: {spec: attacks('Tackle', {ability: 'Frisk'}, {item: 'Leftovers'}), inert: "reveals the foe's item on entry, which changes nothing"},
+  snowwarning: {awaits: 'the oracle cannot build a battle in which an entry ability has not already fired'},
   stench: {spec: attacks('Tackle', {ability: 'Stench'})},
   moldbreaker: {spec: attacks('Dragon Claw', {ability: 'Mold Breaker'}, {ability: 'Multiscale'})},
   teravolt: {spec: attacks('Dragon Claw', {ability: 'Teravolt'}, {ability: 'Multiscale'})},
@@ -433,7 +448,8 @@ const CONDITION_SCENARIOS: {readonly [id: string]: Coverage} = {
   mist: {spec: shielded('Growl', ['mist'])},
   mistyterrain: {spec: attacks('Dragon Claw', {}, {}, {terrain: 'mistyterrain'})},
   par: {spec: attacks('Tackle', {status: 'par'})},
-  protect: {spec: attacks('Tackle', {volatiles: ['protect']}), inert: 'refuses hit, so only an unhit holder can appear'},
+  protect: {spec: attacks('Tackle', {}, {volatiles: ['protect']})},
+  stall: {spec: battle(side(FAST, 'Tackle'), side(SLOW, 'Protect', {volatiles: [{id: 'stall', state: {counter: 3}}]}))},
   psn: {spec: attacks('Tackle', {status: 'psn', hp: 100})},
   psychicterrain: {spec: attacks('Quick Attack', {}, {}, {terrain: 'psychicterrain'})},
   raindance: {spec: attacks('Surf', {}, {}, {weather: 'raindance'})},

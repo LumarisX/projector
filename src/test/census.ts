@@ -79,6 +79,8 @@ export const SIGNATURES: {readonly [K in Hook]: readonly Signature[]} = {
       ],
     },
     {names: ['onPrepareHit', 'onModifyMove', 'onSourceModifyMove'], reads: /setType|addType|infiltrates|move\.type\s*=/},
+    {names: ['onHitProtect']},
+    {names: ['onModifyMove'], reads: /flags\['protect'\]/},
   ],
   hit: [
     {names: ['onDamage', 'onAnyDamage', 'onSourceDamage']},
@@ -101,8 +103,9 @@ export const SIGNATURES: {readonly [K in Hook]: readonly Signature[]} = {
     {names: ['onAfterSetStatus', 'onAnyAfterSetStatus', 'onSourceAfterSetStatus']},
     {names: ['onTryAddVolatile', 'onAnyTryAddVolatile', 'onFoeTryAddVolatile', 'onSourceTryAddVolatile']},
     {names: ['onModifyMove', 'onAnyModifyMove', 'onSourceModifyMove'], reads: /secondar/},
+    {names: ['onModifySecondaries']},
   ],
-  damagingHit: [{names: ['onDamagingHit', 'onSourceDamagingHit', 'onAnyDamagingHit']}],
+  damagingHit: [{names: ['onDamagingHit', 'onSourceDamagingHit', 'onAnyDamagingHit']}, {names: ['onAfterMoveSecondary'], reads: /takeItem|setItem/}],
   boost: [
     {
       names: [
@@ -143,6 +146,7 @@ export const SIGNATURES: {readonly [K in Hook]: readonly Signature[]} = {
         'onAnyAfterMoveSecondarySelf',
       ],
     },
+    {names: ['onSourceAfterFaint']},
   ],
 };
 
@@ -165,6 +169,7 @@ export function onlyLogs(handler: unknown): boolean {
   const left = body
     .replace(/this\.add\([^;]*\);/g, '')
     .replace(/if\s*\([^{]*\)\s*\{/g, '')
+    .replace(/for\s*\([^{]*\)\s*\{/g, '')
     .replace(/[\s{}]/g, '');
   return left === '';
 }
@@ -239,7 +244,10 @@ let placed: Map<string, Set<Site>> | null = null;
 function placements(): Map<string, Set<Site>> {
   if (placed !== null) return placed;
   const found = new Map<string, Set<Site>>();
-  for (const move of sim.moves.all()) place(found, move);
+  for (const move of sim.moves.all()) {
+    place(found, move);
+    placeAdded(found, move);
+  }
   for (const ability of sim.abilities.all()) {
     place(found, ability);
     placeAdded(found, ability);

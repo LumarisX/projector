@@ -1,4 +1,5 @@
 import type {Battle, Pokemon, Side} from '@pkmn/sim';
+import {PARTNER} from './scenario';
 
 export type Scalar = string | number | boolean;
 
@@ -121,7 +122,7 @@ function pokemonSnapshot(pokemon: Pokemon): PokemonSnapshot {
 function sideSnapshot(side: Side): SideSnapshot {
   return {
     id: side.id,
-    pokemon: side.pokemon.map(pokemonSnapshot),
+    pokemon: side.pokemon.filter(pokemon => pokemon.name !== PARTNER).map(pokemonSnapshot),
     conditions: Object.keys(side.sideConditions)
       .sort()
       .map(id => effectSnapshot(id, side.sideConditions[id] ?? {})),

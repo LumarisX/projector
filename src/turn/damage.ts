@@ -7,10 +7,11 @@ import {evenly, flatMap, label} from '../probability';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
 import {vitalsAt} from '../state';
-import {attacked} from './target';
+import {attacked, spreads} from './target';
 import {critKey, critical} from './crit';
 import {POWERS} from './power';
 import {boosted} from './speed';
+import {piercedForAQuarter} from './protect';
 
 const ROLLS = 16;
 
@@ -258,6 +259,7 @@ type Charge = {
   readonly typeMod: number;
   readonly stab: number | null;
   readonly burned: boolean;
+  readonly pierced: boolean;
   readonly base: number;
 };
 
@@ -275,6 +277,7 @@ function charged(battle: Battle, place: Participant, move: Move, crit: boolean, 
   const level = selfBuild(attacking(view)).level;
 
   let damage = truncate(truncate(truncate(truncate((2 * level) / 5 + 2) * power * attack) / defense) / 50) + 2;
+  if (spreads(battle, move)) damage = modify(damage, 3, 4);
 
   const consulted = borneByBoth(view, 'damage');
   const landing: Landing = {crit, typeMod};
@@ -293,6 +296,7 @@ function charged(battle: Battle, place: Participant, move: Move, crit: boolean, 
     typeMod,
     stab: move.type === NEUTRAL_TYPE ? null : stabFor(view, move),
     burned: attacker.status?.id === BURN && physical && !hasAbility(attacking(view), GUTS) && !(POWERS[move.id]?.ignoresBurn?.(view) ?? false),
+    pierced: piercedForAQuarter(view, move),
     base: damage,
   };
 }
@@ -311,6 +315,7 @@ function rolled(charge: Charge, roll: number): number {
       return hook?.(view, move, landing, damage) ?? null;
     })
   );
+  if (charge.pierced) damage = modify(damage, 1, 4);
   return damage === 0 ? 1 : truncate(damage, 16);
 }
 

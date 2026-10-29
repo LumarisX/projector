@@ -23,6 +23,40 @@ a type chart as a gap.
 Nothing in the "not yet" column answers wrongly — all of it refuses with a reason. That is the property
 this document exists to keep true.
 
+## A Champions VGC matchup's abilities, Protect, doubles and megas landed (2026-10-27)
+
+Driven by one real matchup (Champions M-B, VGC, level 50): every ability on both teams, including the base
+formes behind the megas, now answers or refuses for a stated reason.
+
+- **New entries:** Shield Dust (`shieldsSecondary`, the target strips every secondary without `self`, Stench
+  and King's Rock flinches included), Poison Touch (`sourceDamagingHit`, so `damagingHit` is now consulted
+  across the engagement), Pickpocket and Magician (`stealsWhenHit`, `stealsOnHit`, in `src/turn/steal.ts`),
+  Snow Warning (acts on entry, like Sand Stream), Frisk (inert: it only reveals), Moxie, Piercing Drill and
+  Unseen Fist. An item guarded against removal (a mega stone, Z-crystal, plate, drive, memory, Booster
+  Energy, Mail) refuses rather than being stolen.
+- **Moxie was answering wrongly.** It sat in `NEUTRAL` with an inert claim its scenario never tested,
+  because a team of one ends the battle before after-faint effects run. With a bench the sim gives +1
+  Attack and this gave nothing. It is now `knocksOut`, in `src/turn/faint.ts`, run only when the battle
+  carries on, as the sim's `AfterFaint` is.
+- **The steal order:** recoil, then Pickpocket, then Life Orb and Shell Bell, then Magician. Pickpocket
+  taking a Life Orb spares the thief its recoil; `interactions.test.ts` pins it.
+- **When both sides answer a hit at the same point** (Poison Touch against Static), the sim orders them by
+  speed. That refuses rather than guessing.
+- **Protect and Detect** are hand-modelled in `src/turn/protect.ts`: +4, fails when nothing moves after it,
+  the `stall` counter (1 in 3, then 1 in 9, to the data's `counterMax`), and `shields` on the `protect`
+  volatile. `piercesProtect` answers `whole` (gen 9 Unseen Fist) or `quarter` (Piercing Drill, and Unseen
+  Fist under Champions), the quarter applied after every other final modifier. The rest of the protect
+  family still refuses.
+- **Doubles, two Pokémon at a time:** see `SCOPE.md`. The oracle builds a real doubles battle, giving each
+  side a partner that uses Protect and leaving the partners out of the snapshot; a spread move still counts
+  them as targets, since the sim decides `spreadHit` before Protect is checked.
+- **Champions rules and mega evolution:** see `SCOPE.md`.
+
+**Gluttony and Unnerve remain unsupported.** Both only change when a berry is eaten, and no berry is
+modelled (Sitrus Berry refuses `update`), so a battle with either always refuses. Berries are the next
+piece of work for this matchup: Sitrus Berry is the commonest VGC item, and Gluttony and Unnerve should land
+with it.
+
 ## Boosts landed, and what came with them
 
 The mechanism this document ranked first is built: a move can move a stat. **214 moves to 330 on the same

@@ -30,8 +30,10 @@ against rational. What you can call today:
 | ✅ `projectTurn(battle)` | a whole two-sided turn — ordering, both moves, then the residual step, ending where the sim's turn ends |
 | ✅ `residuals(battle)` | the end-of-turn step on its own: weather damage, the status chip, Leftovers and every duration ticking down |
 
-Gen 9 only. Singles only. No switching or on-entry abilities — hazards and screens can be set, but
-nothing switches into them. A move whose behaviour lives in a handler `@pkmn/data` strips is refused
+Gen 9 only, standard or Champions rules (a generation whose mod id starts with `champions`). One
+Pokémon a side: a singles battle, or two Pokémon of a doubles battle facing each other with
+`gameType: 'doubles'`. Mega evolution, at the start or during the turn. No switching or on-entry
+abilities — hazards and screens can be set, but nothing switches into them. A move whose behaviour lives in a handler `@pkmn/data` strips is refused
 rather than answered, which is most of the dex; see
 [`docs/SCOPE.md`](docs/SCOPE.md) for the full boundary.
 
@@ -156,6 +158,7 @@ resolve({
 | field | | |
 | --- | --- | --- |
 | `gen` | **required** | a `@pkmn/data` `Generation` |
+| `gameType` | `'singles'` | `'doubles'` assumes every slot outside the projection is filled: spread moves take 0.75 and screens 2732/4096 |
 | `p1`, `p2` | **required** | `SideSpec` |
 | `field` | `FieldSpec` | no weather, terrain, screens or room |
 | `turn` | `number` | 1 |
@@ -169,17 +172,19 @@ resolve({
 | `active` | `number[]` | `[0]` — which team indices are out |
 | `conditions` | `ConditionSpec[]` | none |
 
-An `ActionSpec` is `{move: string, target?: {side, position?}}`. Targeting defaults to the opposing
-Pokémon in the mirrored position, so in singles you can just write the move name.
+An `ActionSpec` is `{move: string, target?: {side, position?}, mega?: boolean}`. Targeting defaults to
+the opposing Pokémon in the mirrored position, so in singles you can just write the move name. `mega`
+evolves the Pokémon before the turn is ordered; it needs the stone for its species as its `item`. To start
+already evolved, name the mega forme as the species.
 
 ### `PokemonSpec`
 
 | field | default | |
 | --- | --- | --- |
 | `species` | **required** | |
-| `level` | 100 | |
+| `level` | 100 | 50 under Champions rules |
 | `nature` | Serious | |
-| `evs` / `ivs` | 0 / 31 | partial tables, filled per stat |
+| `evs` / `ivs` | 0 / 31 | partial tables, filled per stat; under Champions rules `evs` are stat points and IVs do not count |
 | `ability` | the species' first listed ability | Showdown's own default |
 | `item` / `lastItem` | none | an unspecified item is **no item**, not a distribution over items |
 | `gender` | the species' fixed gender, else male | Attract, Rivalry and Cute Charm read it |

@@ -88,6 +88,7 @@ export {
   type Action,
   type Battle,
   type BattleBuild,
+  type GameType,
   type BattleState,
   type BattleVitals,
   type Commitment,

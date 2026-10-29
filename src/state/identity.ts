@@ -51,6 +51,7 @@ const POKEMON: Classification<PokemonVitals> = {
   lastItem: keyed(item => item?.id ?? ABSENT),
   types: keyed(encodeTypes),
   terastallized: keyed(type => type ?? ABSENT),
+  megaEvolved: keyed(String),
   volatiles: keyed(encodeConditions),
   pp: keyed(remaining => remaining.join(',')),
 };

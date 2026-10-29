@@ -9,7 +9,7 @@ type Home<V> = keyof V | 'build' | 'derived' | 'elsewhere';
 type Origin<T, V> = {readonly [K in keyof T]-?: Home<V>};
 
 const POKEMON: Origin<PokemonSnapshot, PokemonVitals> = {
-  species: 'build',
+  species: 'megaEvolved',
   maxhp: 'build',
   fainted: 'derived',
   active: 'elsewhere',
@@ -62,6 +62,7 @@ const POKEMON_VITALS: {readonly [K in keyof PokemonVitals]-?: true} = {
   lastItem: true,
   types: true,
   terastallized: true,
+  megaEvolved: true,
   volatiles: true,
   pp: true,
 };

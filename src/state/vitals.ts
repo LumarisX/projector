@@ -15,6 +15,7 @@ export type PokemonVitals = {
   readonly lastItem: Item | null;
   readonly types: readonly TypeName[];
   readonly terastallized: TypeName | null;
+  readonly megaEvolved: boolean;
   readonly volatiles: ConditionSet;
   readonly pp: readonly number[];
 };

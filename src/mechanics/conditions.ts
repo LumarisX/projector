@@ -13,12 +13,14 @@ import {
   fixed,
   heals,
   type Chance,
+  type Interference,
   type Participation,
   type Residue,
   type Table,
 } from './hooks';
 import {acrossSides, attacking, defending, grounded, hasAbility, ownConditions, selfBuild, selfDirected, selfVitals, type Scope} from './scope';
 import {CONFUSION, FREEZE, HAIL, SANDSTORM, SLEEP, typeBlocks} from './status';
+import {CHAMPIONS_FULL_PARALYSIS, CHAMPIONS_STAYS_FROZEN, playsChampions} from './rules';
 
 const WEAKENED_BY_GRASS: readonly string[] = ['earthquake', 'bulldoze', 'magnitude'];
 
@@ -28,8 +30,14 @@ const LIGHT_SCREEN = 'lightscreen' as ID;
 
 const HYDRO_STEAM = 'hydrosteam' as ID;
 
+const DOUBLES_SCREEN = 0xaac;
+
+function screened(view: {readonly state: Scope['state']}) {
+  return chained(view.state.build.gameType === 'doubles' ? DOUBLES_SCREEN : 0x800);
+}
+
 function SCREEN(category: 'Physical' | 'Special'): Participation {
-  return {foeModifyDamage: (_view, move, landing) => (move.category === category && !landing.crit && !move.infiltrates ? chained(0x800) : null)};
+  return {foeModifyDamage: (view, move, landing) => (move.category === category && !landing.crit && !move.infiltrates ? screened(view) : null)};
 }
 
 const QUICK_FEET = 'quickfeet' as ID;
@@ -49,7 +57,7 @@ const CONFUSION_POWER = 40;
 const PARALYSIS: Participation = {
   speedOrder: -101,
   speed: view => (hasAbility(view, QUICK_FEET) ? null : afterwards(speed => Math.floor((speed * 50) / 100))),
-  prevents: () => ({stops: FULL_PARALYSIS}),
+  prevents: view => ({stops: playsChampions(view.state.build.gen) ? CHAMPIONS_FULL_PARALYSIS : FULL_PARALYSIS}),
 };
 
 function countdown(view: Scope, entry: ConditionState | null | undefined, what: string): number {
@@ -68,8 +76,17 @@ const ASLEEP: Participation = {
 
 const POLAR_FLARE = 'polarflare' as ID;
 
+function thawing(view: Scope): Interference {
+  const left = countdown(view, selfVitals(view).status, 'frz') - 1;
+  if (left <= 0) return {stops: NEVER, ends: true};
+  return {stops: CHAMPIONS_STAYS_FROZEN, ends: true, state: {time: left}};
+}
+
 const FROZEN: Participation = {
-  prevents: (_view, move) => ({stops: move.flags['defrost'] === 1 ? NEVER : THAW, ends: true}),
+  prevents: (view, move) => {
+    if (move.flags['defrost'] === 1) return {stops: NEVER, ends: true};
+    return playsChampions(view.state.build.gen) ? thawing(view) : {stops: THAW, ends: true};
+  },
   damagingHit: (_view, move) => (move.type === 'Fire' && move.category !== 'Status' && move.id !== POLAR_FLARE ? {kind: 'cure'} : null),
 };
 
@@ -101,7 +118,7 @@ function stung(view: Scope): Residue {
   return damages(Math.max(1, Math.floor(maxhp(selfBuild(view)) / 16)) * stage, {stage});
 }
 
-const NEUTRAL = ['trickroom', 'stealthrock', 'spikes', 'toxicspikes', 'stickyweb', 'gastroacid'];
+const NEUTRAL = ['trickroom', 'stealthrock', 'spikes', 'toxicspikes', 'stickyweb', 'gastroacid', 'stall'];
 
 const neutral: {[id: string]: Participation} = {};
 for (const id of NEUTRAL) neutral[id] = INERT;
@@ -155,7 +172,7 @@ export const CONDITIONS: Table = {
     blocksStatus: (view, _move, status) => status === SLEEP && grounded(defending(view)),
   },
   substitute: {unreviewed: ['hit', 'boost']},
-  protect: {unreviewed: ['hit', 'boost']},
+  protect: {shields: (_view, move) => move.flags['protect'] === 1},
   psychicterrain: {
     blocksMove: (view, move, priority) => acrossSides(view) && priority > 0 && move.target !== 'self' && grounded(defending(view)),
     damageOrder: 6,
@@ -182,7 +199,7 @@ export const CONDITIONS: Table = {
       if (landing.crit || move.infiltrates) return null;
       const covering = ownConditions(defending(view));
       if (covering.some(condition => condition.id === (move.category === 'Physical' ? REFLECT : LIGHT_SCREEN))) return null;
-      return chained(0x800);
+      return screened(view);
     },
   },
   flashfire: {

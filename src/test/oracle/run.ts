@@ -1,4 +1,4 @@
-import {buildBattle, type OracleScenario} from './scenario';
+import {PARTNER_CHOICE, buildBattle, type OracleScenario} from './scenario';
 import {ScriptedRng, installScriptedRng, type Decision, type TiePolicy} from './rng';
 import {snapshotBattle, snapshotKey, type BattleSnapshot} from './snapshot';
 import {ONE, add, equals, multiply, reduce, toNumber, type Rational} from '../../probability';
@@ -27,7 +27,8 @@ export function runTurn(scenario: OracleScenario, path: readonly number[] = [], 
   const battle = buildBattle(scenario);
   const rng = new ScriptedRng(path);
   installScriptedRng(battle, rng, ties);
-  battle.makeChoices(scenario.choices[0], scenario.choices[1]);
+  const [p1, p2] = scenario.gameType === 'doubles' ? scenario.choices.map(choice => `${choice}, ${PARTNER_CHOICE}`) : scenario.choices;
+  battle.makeChoices(p1, p2);
   if (rng.unconsumed > 0) {
     throw new Error(`oracle: ${rng.unconsumed} of ${path.length} scripted decisions were never reached`);
   }

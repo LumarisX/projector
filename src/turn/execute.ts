@@ -40,7 +40,10 @@ import {declaredHits} from './hits';
 import {lands} from './accuracy';
 import {refuse} from '../refuse';
 import {punished} from './punish';
-import {backlashed, drained, selfDropped, selfEffects, selfRaised, type SelfEffects} from './self';
+import {backlashed, drained, recoiled, selfDropped, selfEffects, selfRaised, tolled, type SelfEffects} from './self';
+import {pickpocketed, pilfered} from './steal';
+import {knockedOut} from './faint';
+import {stalled, type Queued} from './protect';
 import {declaredMove, resolvedMoves} from './variant';
 import {attacked, targeting} from './target';
 import {boostingOf, carriedToTarget, declares, inflictingOf, opened, sets, settingOf, volatilingOf} from './conditions';
@@ -187,7 +190,7 @@ function inflictMove(battle: Battle, place: Participant, move: Move, status: ID)
   if (immuneByType(view, move) || immuneToPowder(view, move)) return settled(battle, false);
   return flatMap(lands(battle, place, move), executionKey, landed => {
     if (!landed || !takesStatus(view, move, status)) return settled(battle, false);
-    return flatMap(evenly(statusStates(status), stateKey), executionKey, state =>
+    return flatMap(evenly(statusStates(battle.build.gen, status), stateKey), executionKey, state =>
       settled(afflicted(battle, target, status, state, place, `the move "${move.name}"`), true)
     );
   });
@@ -208,7 +211,12 @@ function volatileMove(battle: Battle, place: Participant, move: Move, volatile: 
   });
 }
 
-function statusMove(battle: Battle, place: Participant, move: Move): Distribution<Execution> {
+function stallMove(battle: Battle, place: Participant, move: Move, queued: Queued): Distribution<Execution> {
+  return flatMap(stalled(battle, place, move, queued), executionKey, stalling => settled(stalling.battle, stalling.held));
+}
+
+function statusMove(battle: Battle, place: Participant, move: Move, queued: Queued): Distribution<Execution> {
+  if (move.stallingMove === true) return stallMove(battle, place, move, queued);
   const at = targeting(battle, place, move).at;
   const setting = settingOf(move);
   if (setting !== null) {
@@ -265,19 +273,19 @@ function ignoresAbility(battle: Battle, place: Participant, move: Move): boolean
   return consultedBy(view, 'breaks').some(({entry}) => entry.breaksAbilities?.(view, move) ?? false);
 }
 
-function used(battle: Battle, place: Participant): Distribution<Execution> {
+function used(battle: Battle, place: Participant, queued: Queued): Distribution<Execution> {
   return flatMap(resolvedMoves(battle, place), executionKey, move => {
     const active = withActive(battle, {user: place, ignoresAbility: ignoresAbility(battle, place, move), standing: []});
-    return map(performed(active, place, move), executionKey, execution => ({
+    return map(performed(active, place, move, queued), executionKey, execution => ({
       ...execution,
-      battle: restarted(withoutActive(execution.battle), 'action'),
+      battle: knockedOut(battle, restarted(withoutActive(execution.battle), 'action'), place, move),
     }));
   });
 }
 
-function performed(battle: Battle, place: Participant, move: Move): Distribution<Execution> {
+function performed(battle: Battle, place: Participant, move: Move, queued: Queued): Distribution<Execution> {
   if (disablesItself(move)) refuse(`the move "${move.name}" cannot be used twice in a row, and this models no disabled move slot`);
-  if (move.category === 'Status') return statusMove(battle, place, move);
+  if (move.category === 'Status') return statusMove(battle, place, move, queued);
   if (settingOf(move) !== null)
     refuse(`the move "${move.name}" sets something on a side or the field as well as dealing damage, which this does not model`);
   const target = attacked(battle, place, move);
@@ -290,18 +298,20 @@ function performed(battle: Battle, place: Participant, move: Move): Distribution
   return flatMap(lands(battle, place, move), executionKey, landed =>
     landed
       ? flatMap(declaredHits(battle, place, move), executionKey, declared =>
-          map(delivered(battle, place, target, move, declared, effects), executionKey, execution => ({
-            ...execution,
-            battle: selfRaised(backlashed(execution.battle, place, effects, true, dealtTo(battle, execution.battle, target)), place, effects),
-          }))
+          map(delivered(battle, place, target, move, declared, effects), executionKey, execution => {
+            const dealt = dealtTo(battle, execution.battle, target);
+            const picked = pickpocketed(recoiled(execution.battle, place, effects, dealt), place, target, move);
+            const after = pilfered(tolled(picked, place, effects, dealt), place, target, move);
+            return {...execution, battle: selfRaised(after, place, effects)};
+          })
         )
       : failed(battle, place, effects)
   );
 }
 
-export function executeMove(battle: Battle, place: Participant): Distribution<Execution> {
+export function executeMove(battle: Battle, place: Participant, queued: Queued = true): Distribution<Execution> {
   const declared = declaredMove(battle, place);
   return flatMap(attempted(battle, place, declared), executionKey, attempt =>
-    attempt.acts ? used(spend(attempt.battle, place), place) : settled(attempt.battle, false)
+    attempt.acts ? used(spend(attempt.battle, place), place, queued) : settled(attempt.battle, false)
   );
 }

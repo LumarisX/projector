@@ -17,6 +17,7 @@ export type PokemonBuild = {
   readonly teraType: TypeName;
   readonly stats: StatsTable;
   readonly moves: readonly MoveBuild[];
+  readonly mega: PokemonBuild | null;
 };
 
 export type SideBuild = {
@@ -24,8 +25,11 @@ export type SideBuild = {
   readonly team: readonly PokemonBuild[];
 };
 
+export type GameType = 'singles' | 'doubles';
+
 export type BattleBuild = {
   readonly gen: Generation;
+  readonly gameType: GameType;
   readonly sides: readonly [SideBuild, SideBuild];
 };
 

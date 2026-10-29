@@ -6,7 +6,11 @@ import {declaredHooks, participation, type Table} from './hooks';
 import {ITEMS} from './items';
 import {generations as built} from '../test/dex';
 
-const generations = built(data => (data.kind === 'Ability' && data.id === 'noability' ? true : Generations.DEFAULT_EXISTS(data)));
+const generations = built(data =>
+  (data.kind === 'Ability' && data.id === 'noability') || (data as {readonly isNonstandard?: string | null}).isNonstandard === 'Future'
+    ? true
+    : Generations.DEFAULT_EXISTS(data)
+);
 
 const anyGeneration = (read: (gen: Generation, id: string) => unknown) => (id: string) => {
   for (const gen of generations) if (read(gen, id) !== undefined) return true;

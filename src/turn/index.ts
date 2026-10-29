@@ -18,7 +18,9 @@ export {punished, punishers} from './punish';
 
 export {awaitingReplacement, gathered, residualOrder, residuals, type Residual} from './residual';
 
-export {backlashed, drained, hurt, selfDropped, selfEffects, selfRaised, type SelfEffects} from './self';
+export {backlashed, drained, hurt, recoiled, selfDropped, selfEffects, selfRaised, tolled, type SelfEffects} from './self';
+
+export {pickpocketed, pilfered, taken} from './steal';
 
 export {declaredHits, rolledHits} from './hits';
 

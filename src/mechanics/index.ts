@@ -65,6 +65,12 @@ export {
   type IgnoresEvasionHook,
   type TurnsAwayHook,
   type BlocksMoveHook,
+  type Breach,
+  type PiercesProtectHook,
+  type ShieldsHook,
+  type KnocksOutHook,
+  type StealsHook,
+  type ShieldsSecondaryHook,
   type Absorption,
   type AbsorbsHook,
   type CuresHook,
@@ -131,3 +137,5 @@ export {
   type Engagement,
   type Scope,
 } from './scope';
+
+export {CHAMPIONS_LEVEL, championsStat, maxPPFor, playsChampions, rulesOf, statsFor, type Rules} from './rules';

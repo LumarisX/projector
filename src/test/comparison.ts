@@ -90,7 +90,11 @@ function snapshotSide(state: BattleState, side: 0 | 1): SideSnapshot {
   const vitals = state.vitals.sides[side];
   return {
     id: build.id,
-    pokemon: build.team.map((member, index) => snapshotPokemon(member, vitals.pokemon[index]!, vitals.active.includes(index))),
+    pokemon: build.team.map((member, index) => {
+      const held = vitals.pokemon[index]!;
+      const shown = held.megaEvolved && member.mega !== null ? member.mega : member;
+      return snapshotPokemon(shown, held, vitals.active.includes(index));
+    }),
     conditions: effects(vitals.conditions),
   };
 }

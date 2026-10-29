@@ -57,7 +57,7 @@ export const CONSULTED: {readonly [K in Hook]: readonly Consultation[]} = {
   crit: ACROSS,
   damage: ACROSS,
   hit: AT_TARGET,
-  damagingHit: AT_TARGET,
+  damagingHit: ACROSS,
   status: [{role: 'attacker', sites: BORNE}, ...AT_TARGET],
   boost: AT_TARGET,
   self: [
@@ -116,7 +116,7 @@ function gathered(view: Scope, hook: Hook, consultation: Consultation): readonly
   for (const site of consultation.sites) {
     if (site === 'ability' && !DELIVERED_TO_AN_IGNORED_ABILITY.includes(hook) && (suppressed(view) || ignoringAbility(view))) continue;
     for (const id of present(view, site)) {
-      found.push({role: consultation.role, site, id, entry: participation(tableFor(site), site, id, hook)});
+      found.push({role: consultation.role, site, id, entry: participation(tableFor(site), site, id, hook, view.state.build.gen)});
     }
   }
   return found;

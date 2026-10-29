@@ -85,7 +85,9 @@ function spread(candidates: readonly Specie[]): readonly Specie[] {
 
 export const SPECIES: readonly Specie[] = spread([...gen.species].filter(usable).filter(species => answers(probe(species.name, 'Tackle'))));
 
-export const ABILITIES: readonly string[] = settledEntries('ability').filter(id => MECHANIC_ABILITIES[id]?.unreviewed === undefined);
+export const ABILITIES: readonly string[] = settledEntries('ability').filter(
+  id => MECHANIC_ABILITIES[id]?.unreviewed === undefined && gen.abilities.get(id) !== undefined
+);
 
 export const ITEMS: readonly string[] = settledEntries('item').filter(id => MECHANIC_ITEMS[id]?.unreviewed === undefined);
 

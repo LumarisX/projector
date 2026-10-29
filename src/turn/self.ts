@@ -100,11 +100,21 @@ export function drained(battle: Battle, place: Participant, effects: SelfEffects
 }
 
 export function backlashed(battle: Battle, place: Participant, effects: SelfEffects, landed: boolean, dealt: number): Battle {
-  const {move, recoil} = effects;
   if (vitalsAt(battle, place).hp === 0) return battle;
-  if (!landed) return effects.crashes ? hurt(battle, place, move, 'crash', maxhp(buildAt(battle, place)) / 2) : battle;
+  if (!landed) return effects.crashes ? hurt(battle, place, effects.move, 'crash', maxhp(buildAt(battle, place)) / 2) : battle;
+  return tolled(recoiled(battle, place, effects, dealt), place, effects, dealt);
+}
+
+export function recoiled(battle: Battle, place: Participant, effects: SelfEffects, dealt: number): Battle {
+  const {move, recoil} = effects;
+  if (vitalsAt(battle, place).hp === 0 || recoil === null || dealt <= 0) return battle;
+  return hurt(battle, place, move, 'recoil', Math.round((dealt * recoil[0]) / recoil[1]));
+}
+
+export function tolled(battle: Battle, place: Participant, effects: SelfEffects, dealt: number): Battle {
+  const {move} = effects;
+  if (vitalsAt(battle, place).hp === 0) return battle;
   let next = battle;
-  if (recoil !== null && dealt > 0) next = hurt(next, place, move, 'recoil', Math.round((dealt * recoil[0]) / recoil[1]));
   const borne = consulted(scope(next, place));
   if (borne.some(entry => entry.suppressesBacklash?.(scope(next, place), move) ?? false)) return next;
   for (const entry of borne) {

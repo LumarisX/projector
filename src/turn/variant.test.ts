@@ -20,6 +20,11 @@ type Handlers = {readonly [name: string]: unknown};
 
 const sim = SimDex.forGen(9);
 
+function stalls(id: string): boolean {
+  const move = sim.moves.get(id) as unknown as {readonly stallingMove?: boolean; readonly volatileStatus?: string};
+  return move.stallingMove === true && move.volatileStatus === 'protect';
+}
+
 function randomizes(move: object): boolean {
   const holder = move as {readonly [key: string]: unknown; readonly condition?: object};
   for (const value of Object.values(holder)) {
@@ -104,7 +109,8 @@ describe('the moves whose resolution is not modelled are derived, not remembered
       name =>
         (name === 'onBasePower' && POWERS[id]?.basePower !== undefined) ||
         (name === 'onTryHit' && OWN_TRY_HIT[id] !== undefined) ||
-        (name === 'onTryHit' && /volatiles\['dynamax'\]/.test(String(handlers[name])))
+        (name === 'onTryHit' && /volatiles\['dynamax'\]/.test(String(handlers[name]))) ||
+        ((name === 'onPrepareHit' || name === 'onHit') && stalls(id))
     );
   }
 

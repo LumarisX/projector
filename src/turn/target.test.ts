@@ -160,7 +160,7 @@ describe('targeting refuses what singles cannot answer', () => {
       },
       p2: {team: {level: 100, ...GARCHOMP}, action: 'Earthquake'},
     });
-    expect(() => targeting(doubles, P1, declaredMove(doubles, P1))).toThrow(/outside singles/);
+    expect(() => targeting(doubles, P1, declaredMove(doubles, P1))).toThrow(/more than one Pokemon a side/);
   });
 
   it('leaves a move whose target is gone to the steps that answer for it', () => {
