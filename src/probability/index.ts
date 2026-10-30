@@ -8,6 +8,7 @@ export {
   map,
   marginal,
   probabilityOf,
+  probabilityWhere,
   support,
   weightOfOutcomes,
   type Distribution,

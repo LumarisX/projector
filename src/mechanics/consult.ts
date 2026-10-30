@@ -3,12 +3,15 @@ import {ABILITIES} from './abilities';
 import {CONDITIONS} from './conditions';
 import {participation, type Hook, type Participation, type Table} from './hooks';
 import {ITEMS} from './items';
+import type {BattleState, Participant} from '../state';
+import {fainted, places, samePlace, vitalsAt} from '../state';
 import {
   attacking,
   defending,
   ignoringAbility,
   ownConditions,
   pseudoWeather,
+  scope,
   selfVitals,
   suppressed,
   terrain,
@@ -19,7 +22,7 @@ import {
 
 export type Site = 'ability' | 'item' | 'status' | 'volatile' | 'side condition' | 'weather' | 'terrain' | 'field condition';
 
-export type Role = 'self' | 'attacker' | 'target' | 'field';
+export type Role = 'self' | 'attacker' | 'target' | 'field' | 'attackerAlly' | 'targetAlly';
 
 export const BORNE: readonly Site[] = ['ability', 'item', 'status', 'volatile'];
 
@@ -57,6 +60,14 @@ export const CONSULTED: {readonly [K in Hook]: readonly Consultation[]} = {
   crit: ACROSS,
   damage: ACROSS,
   hit: AT_TARGET,
+  immunity: [{role: 'attacker', sites: BORNE}],
+  redirect: [{role: 'self', sites: BORNE}],
+  copy: [{role: 'self', sites: ['ability']}],
+  inherit: [{role: 'self', sites: ['ability']}],
+  allied: [
+    {role: 'attackerAlly', sites: ['ability']},
+    {role: 'targetAlly', sites: ['ability']},
+  ],
   damagingHit: ACROSS,
   status: [{role: 'attacker', sites: BORNE}, ...AT_TARGET],
   boost: AT_TARGET,
@@ -78,6 +89,7 @@ export type Consulted = {
   readonly site: Site;
   readonly id: ID;
   readonly entry: Participation;
+  readonly holder: Participant;
 };
 
 export function tableFor(site: Site): Table {
@@ -116,16 +128,18 @@ function gathered(view: Scope, hook: Hook, consultation: Consultation): readonly
   for (const site of consultation.sites) {
     if (site === 'ability' && !DELIVERED_TO_AN_IGNORED_ABILITY.includes(hook) && (suppressed(view) || ignoringAbility(view))) continue;
     for (const id of present(view, site)) {
-      found.push({role: consultation.role, site, id, entry: participation(tableFor(site), site, id, hook, view.state.build.gen)});
+      found.push({role: consultation.role, site, id, entry: participation(tableFor(site), site, id, hook, view.state.build.gen), holder: view.self});
     }
   }
   return found;
 }
 
+const ACROSS_ROLES: readonly Role[] = ['attacker', 'target', 'attackerAlly', 'targetAlly'];
+
 export function consultedBy(view: Scope, hook: Hook): readonly Consulted[] {
   const found: Consulted[] = [];
   for (const consultation of CONSULTED[hook]) {
-    if (consultation.role === 'attacker' || consultation.role === 'target') {
+    if (ACROSS_ROLES.includes(consultation.role)) {
       throw new Error(`${hook} is consulted across an engagement, which one side cannot answer on its own`);
     }
     found.push(...gathered(view, hook, consultation));
@@ -133,12 +147,30 @@ export function consultedBy(view: Scope, hook: Hook): readonly Consulted[] {
   return found;
 }
 
+function alliesOf(state: BattleState, place: Participant): readonly Scope[] {
+  return places(state)
+    .filter(held => held.side === place.side && !samePlace(held, place) && !fainted(vitalsAt(state, held)))
+    .map(held => scope(state, held));
+}
+
+function seenBy(view: Engagement, role: Role): readonly Scope[] {
+  switch (role) {
+    case 'target':
+      return [defending(view)];
+    case 'attackerAlly':
+      return alliesOf(view.state, view.attacker);
+    case 'targetAlly':
+      return alliesOf(view.state, view.target);
+    default:
+      return [attacking(view)];
+  }
+}
+
 export function consultedIn(view: Engagement, hook: Hook): readonly Consulted[] {
   const found: Consulted[] = [];
   for (const consultation of CONSULTED[hook]) {
     if (consultation.role === 'self') throw new Error(`${hook} is consulted from one side, which an engagement does not name`);
-    const seen = consultation.role === 'target' ? defending(view) : attacking(view);
-    found.push(...gathered(seen, hook, consultation));
+    for (const seen of seenBy(view, consultation.role)) found.push(...gathered(seen, hook, consultation));
   }
   return found;
 }

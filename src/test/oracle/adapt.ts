@@ -1,5 +1,5 @@
 import type {SparseBoostsTable} from '@pkmn/sim';
-import type {Battle, BattleVitals, ConditionSet, ConditionState, PokemonBuild, PokemonVitals} from '../../state';
+import type {Action, Battle, BattleVitals, ConditionSet, ConditionState, Participant, PokemonBuild, PokemonVitals} from '../../state';
 import {BOOST_IDS} from '../../state';
 import type {ActiveState, ConditionScalar, OracleCondition, OracleField, OracleScenario, OracleSet, OracleSide} from './scenario';
 
@@ -71,19 +71,32 @@ function untouched(build: PokemonBuild, vitals: PokemonVitals): boolean {
   return activeState(build, vitals, BENCH_TURNS) === undefined;
 }
 
+function leads(battle: Battle, side: 0 | 1): number {
+  const active = battle.vitals.sides[side].active;
+  const most = battle.build.gameType === 'doubles' ? 2 : 1;
+  if (active.length > most || active.some((index, position) => index !== position)) unsupported('an active that is not a lead');
+  return active.length;
+}
+
 function oracleSide(battle: Battle, side: 0 | 1): OracleSide {
   const build = battle.build.sides[side];
   const vitals = battle.vitals.sides[side];
-  if (vitals.active.length !== 1 || vitals.active[0] !== 0) unsupported('an active that is not the lead');
+  const fielded = leads(battle, side);
   const team = build.team.map((member, index) => {
     const memberVitals = vitals.pokemon[index]!;
-    if (index > 0 && !untouched(member, memberVitals)) unsupported(`${member.species.name} on the bench in a state of its own`);
+    if (index >= fielded && !untouched(member, memberVitals)) unsupported(`${member.species.name} on the bench in a state of its own`);
     return oracleSet(member, memberVitals);
   });
   const state = activeState(build.team[0]!, vitals.pokemon[0]!, LEAD_TURNS);
+  const allyState = fielded > 1 ? activeState(build.team[1]!, vitals.pokemon[1]!, LEAD_TURNS) : undefined;
   const conditions = oracleConditions(vitals.conditions);
-  const built = conditions.length > 0 ? {team, conditions} : {team};
-  return state === undefined ? built : {...built, state};
+  return {
+    team,
+    ...(conditions.length > 0 ? {conditions} : {}),
+    ...(state === undefined ? {} : {state}),
+    ...(allyState === undefined ? {} : {allyState}),
+    ...(fielded > 1 ? {paired: true} : {}),
+  };
 }
 
 function oracleField(field: BattleVitals['field']): OracleField | undefined {
@@ -94,19 +107,35 @@ function oracleField(field: BattleVitals['field']): OracleField | undefined {
   return Object.keys(spec).length > 0 ? spec : undefined;
 }
 
-const AIMED_IN_DOUBLES: readonly string[] = ['normal', 'any', 'adjacentFoe'];
+const AT_A_FOE: readonly string[] = ['normal', 'any', 'adjacentFoe'];
 
-const FOE_IN_FRONT = 1;
+const AT_AN_ALLY: readonly string[] = ['adjacentAlly'];
 
-function choice(battle: Battle, side: 0 | 1): string {
-  const action = battle.commitment[side][0];
-  if (action === undefined) unsupported(`side ${side} with no action`);
-  if (battle.commitment[side].length > 1) unsupported('more than one action a side');
+const AT_ITSELF: readonly string[] = ['adjacentAllyOrSelf'];
+
+function location(side: 0 | 1, place: Participant): number {
+  return place.side === side ? -(place.position + 1) : place.position + 1;
+}
+
+function defaultLocation(target: string, position: number): number | null {
+  if (AT_A_FOE.includes(target)) return 1;
+  if (AT_AN_ALLY.includes(target)) return -(2 - position);
+  return AT_ITSELF.includes(target) ? -(position + 1) : null;
+}
+
+function choiceAt(battle: Battle, side: 0 | 1, position: number, action: Action): string {
   const evolving = action.mega ? ' mega' : '';
   if (battle.build.gameType !== 'doubles') return `move ${action.slot + 1}${evolving}`;
-  const move = battle.build.sides[side].team[0]!.moves[action.slot]!.move;
-  const aimed = AIMED_IN_DOUBLES.includes(move.target) ? ` ${FOE_IN_FRONT}` : '';
+  const move = battle.build.sides[side].team[position]!.moves[action.slot]!.move;
+  const declared = action.declaredTarget === null ? defaultLocation(move.target, position) : location(side, action.declaredTarget);
+  const aimed = declared === null ? '' : ` ${declared}`;
   return `move ${action.slot + 1}${aimed}${evolving}`;
+}
+
+function choice(battle: Battle, side: 0 | 1): string {
+  const actions = battle.commitment[side];
+  if (actions.length === 0) unsupported(`side ${side} with no action`);
+  return actions.map((action, position) => choiceAt(battle, side, position, action)).join(', ');
 }
 
 export function oracleScenario(battle: Battle, mod?: string): OracleScenario {

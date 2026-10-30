@@ -36,11 +36,18 @@ export type ActionSpec = {
   readonly mega?: boolean;
 };
 
+export type SideActionSpec = ActionSpec | string | readonly (ActionSpec | string)[];
+
 export type SideSpec = {
   readonly team: PokemonSpec | readonly PokemonSpec[];
   readonly active?: readonly number[];
   readonly conditions?: readonly ConditionSpec[];
-  readonly action: ActionSpec | string | readonly (ActionSpec | string)[];
+  readonly action: SideActionSpec;
+};
+
+export type TurnSpec = {
+  readonly p1: SideActionSpec;
+  readonly p2: SideActionSpec;
 };
 
 export type FieldSpec = {

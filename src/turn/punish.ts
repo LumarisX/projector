@@ -9,6 +9,7 @@ import {borneAt, clearAt, fainted, vitalsAt, withVitalsAt} from '../state';
 import {shifted} from './boosts';
 import {afflicted, battleStateKey, takesStatus} from './secondary';
 import {hurt} from './self';
+import {symbiotic} from './symbiosis';
 
 export function punishers(view: Engagement): readonly Participation[] {
   return consultedIn(view, 'damagingHit')
@@ -86,7 +87,7 @@ function usedUp(battle: Battle, holder: Participant, move: Move): Battle {
   const boosts = (item as unknown as {readonly boosts?: BoostTable}).boosts;
   const boosted = boosts === undefined ? battle : shifted(battle, holder, holder, move, boosts).battle;
   const vitals = vitalsAt(boosted, holder);
-  return withVitalsAt(boosted, holder, {...vitals, item: null, lastItem: item});
+  return symbiotic(withVitalsAt(boosted, holder, {...vitals, item: null, lastItem: item}), holder);
 }
 
 function retorted(battle: Battle, holder: Participant, attacker: Participant, move: Move, retort: Retort): Distribution<Battle> {
@@ -107,14 +108,30 @@ function retorted(battle: Battle, holder: Participant, attacker: Participant, mo
   }
 }
 
-export function punished(battle: Battle, place: Participant, target: Participant, move: Move, dealt: number): Distribution<Battle> {
-  const view = engagement(battle, place, target);
-  const ordered = answering(view);
-  if (contested(ordered, punisher => punisher.answer(view, move, dealt) !== null)) {
-    refuse(`both sides answer the hit from "${move.name}" at the same point, and which goes first is decided by speed, which this does not model`);
+export type Dealt = {
+  readonly target: Participant;
+  readonly dealt: number;
+};
+
+type Placed = Punisher & Dealt & {readonly index: number};
+
+function placed(battle: Battle, place: Participant, move: Move, hits: readonly Dealt[]): readonly Placed[] {
+  const found: Placed[] = [];
+  for (const [index, {target, dealt}] of hits.entries()) {
+    const view = engagement(battle, place, target);
+    const ordered = answering(view);
+    if (contested(ordered, punisher => punisher.answer(view, move, dealt) !== null)) {
+      refuse(`both sides answer the hit from "${move.name}" at the same point, and which goes first is decided by speed, which this does not model`);
+    }
+    for (const punisher of ordered) found.push({...punisher, target, dealt, index});
   }
+  return found.sort((a, b) => a.order - b.order || a.index - b.index);
+}
+
+export function punishedAll(battle: Battle, place: Participant, move: Move, hits: readonly Dealt[]): Distribution<Battle> {
   let running = certain(battle, battleStateKey);
-  for (const punisher of ordered) {
+  for (const punisher of placed(battle, place, move, hits)) {
+    const {target, dealt} = punisher;
     running = flatMap(running, battleStateKey, next => {
       const retort = punisher.answer(engagement(next, place, target), move, dealt);
       if (retort === null) return certain(next, battleStateKey);
@@ -122,4 +139,8 @@ export function punished(battle: Battle, place: Participant, target: Participant
     });
   }
   return running;
+}
+
+export function punished(battle: Battle, place: Participant, target: Participant, move: Move, dealt: number): Distribution<Battle> {
+  return punishedAll(battle, place, move, [{target, dealt}]);
 }

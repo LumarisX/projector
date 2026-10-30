@@ -12,6 +12,7 @@ import {critKey, critical} from './crit';
 import {POWERS} from './power';
 import {boosted} from './speed';
 import {piercedForAQuarter} from './protect';
+import {immunityIgnored} from './immunity';
 
 const ROLLS = 16;
 
@@ -156,6 +157,7 @@ function refuseTeraFloor(view: Engagement, move: Move, power: number): void {
 type Powering = {
   readonly order: number;
   readonly adjust: (power: number) => Adjustment | null;
+  readonly allied?: boolean;
 };
 
 export function basePowerOf(view: Engagement, move: Move, typeMod: number): number {
@@ -167,13 +169,26 @@ export function basePowerOf(view: Engagement, move: Move, typeMod: number): numb
     const hook = role === 'target' ? entry.foeBasePower : entry.basePower;
     if (hook !== undefined) chainOrder.push({order: entry.damageOrder ?? 0, adjust: current => hook(view, move, current)});
   }
+  for (const {entry, role} of consultedIn(view, 'allied')) {
+    const hook = entry.allyBasePower;
+    if (role !== 'attackerAlly' || hook === undefined) continue;
+    chainOrder.push({order: entry.damageOrder ?? 0, adjust: current => hook(view, move, current), allied: true});
+  }
   chainOrder.sort((a, b) => b.order - a.order);
   let modifier = 1;
-  for (const {adjust} of chainOrder) {
+  let chains = 0;
+  let fromAnAlly = false;
+  for (const {adjust, allied} of chainOrder) {
     const adjustment = adjust(modify(power, modifier));
     if (adjustment === null) continue;
-    if (adjustment.kind === 'chain') modifier = chain(modifier, adjustment.modifier);
-    else power = adjustment.value;
+    if (adjustment.kind === 'chain') {
+      modifier = chain(modifier, adjustment.modifier);
+      chains++;
+      fromAnAlly = fromAnAlly || allied === true;
+    } else power = adjustment.value;
+  }
+  if (fromAnAlly && chains > UNORDERED_CHAIN) {
+    refuse(`an ally's base power modifier joins ${chains - 1} others on "${move.name}", and their order is decided by speed, which this does not model`);
   }
   return Math.max(1, modifier === 1 ? power : modify(power, modifier));
 }
@@ -245,6 +260,7 @@ export function effectiveness(view: Engagement, move: Move): number {
   let steps = 0;
   for (const defendingType of selfVitals(defending(view)).types) {
     const value = chart.effectiveness[defendingType];
+    if (value === 0 && immunityIgnored(view, move)) continue;
     if (value === 0) refuse(`${move.type} does not affect a ${defendingType} target, which the hit steps decide rather than the damage formula`);
     steps += value === 2 ? 1 : value === 0.5 ? -1 : 0;
   }
@@ -255,6 +271,7 @@ type Charge = {
   readonly view: Engagement;
   readonly move: Move;
   readonly consulted: readonly Consulted[];
+  readonly guarding: readonly Participation[];
   readonly landing: Landing;
   readonly typeMod: number;
   readonly stab: number | null;
@@ -263,8 +280,8 @@ type Charge = {
   readonly base: number;
 };
 
-function charged(battle: Battle, place: Participant, move: Move, crit: boolean, typeMod: number): Charge {
-  const view = engagement(battle, place, attacked(battle, place, move));
+function charged(battle: Battle, place: Participant, move: Move, crit: boolean, typeMod: number, target: Participant): Charge {
+  const view = engagement(battle, place, target);
   if (move.category === 'Status') refuse(`the move "${move.name}" deals no damage`);
   if (move.damage !== undefined) refuse(`the move "${move.name}" deals a fixed amount of damage, which this does not model`);
   if (move.ohko) refuse(`the move "${move.name}" wins by a one-hit KO rule this does not model`);
@@ -277,7 +294,7 @@ function charged(battle: Battle, place: Participant, move: Move, crit: boolean, 
   const level = selfBuild(attacking(view)).level;
 
   let damage = truncate(truncate(truncate(truncate((2 * level) / 5 + 2) * power * attack) / defense) / 50) + 2;
-  if (spreads(battle, move)) damage = modify(damage, 3, 4);
+  if (spreads(battle, place, move)) damage = modify(damage, 3, 4);
 
   const consulted = borneByBoth(view, 'damage');
   const landing: Landing = {crit, typeMod};
@@ -292,6 +309,9 @@ function charged(battle: Battle, place: Participant, move: Move, crit: boolean, 
     view,
     move,
     consulted,
+    guarding: consultedIn(view, 'allied')
+      .filter(({role}) => role === 'targetAlly')
+      .map(({entry}) => entry),
     landing,
     typeMod,
     stab: move.type === NEUTRAL_TYPE ? null : stabFor(view, move),
@@ -302,6 +322,8 @@ function charged(battle: Battle, place: Participant, move: Move, crit: boolean, 
 }
 
 const WEAKENED = 0x800;
+
+const UNORDERED_CHAIN = 2;
 
 function weakens(view: Engagement, entry: Participation, move: Move, landing: Landing): boolean {
   return (entry.weakens?.(view, move, landing) ?? false) && edible(defending(view));
@@ -318,31 +340,40 @@ function rolled(charge: Charge, roll: number): number {
   for (let step = 0; step < typeMod; step++) damage *= 2;
   for (let step = 0; step > typeMod; step--) damage = truncate(damage / 2);
   if (charge.burned) damage = modify(damage, 1, 2);
-  damage = applied(
-    damage,
-    consulted.map(({entry, role}) => {
-      if (role === 'target' && entry.weakens !== undefined) return weakens(view, entry, move, landing) ? chained(WEAKENED) : null;
-      const hook = role === 'target' ? entry.foeModifyDamage : entry.modifyDamage;
-      return hook?.(view, move, landing, damage) ?? null;
-    })
-  );
+  const own = consulted.map(({entry, role}) => {
+    if (role === 'target' && entry.weakens !== undefined) return weakens(view, entry, move, landing) ? chained(WEAKENED) : null;
+    const hook = role === 'target' ? entry.foeModifyDamage : entry.modifyDamage;
+    return hook?.(view, move, landing, damage) ?? null;
+  });
+  const guarded = charge.guarding.map(entry => entry.allyFoeModifyDamage?.(view, move, landing, damage) ?? null);
+  const chains = [...own, ...guarded].filter(adjustment => adjustment?.kind === 'chain').length;
+  if (guarded.some(adjustment => adjustment !== null) && chains > UNORDERED_CHAIN) {
+    refuse(`an ally's damage modifier joins ${chains - 1} others on "${move.name}", and their order is decided by speed, which this does not model`);
+  }
+  damage = applied(damage, [...own, ...guarded]);
   if (charge.pierced) damage = modify(damage, 1, 4);
   return damage === 0 ? 1 : truncate(damage, 16);
 }
 
 export function damageAt(battle: Battle, place: Participant, move: Move, hit: Hit): number {
-  return rolled(charged(battle, place, move, hit.crit, hit.typeMod), hit.roll);
+  return rolled(charged(battle, place, move, hit.crit, hit.typeMod, attacked(battle, place, move)), hit.roll);
 }
 
-export function damagesAt(battle: Battle, place: Participant, move: Move, landing: Landing): Distribution<number> {
-  const charge = charged(battle, place, move, landing.crit, landing.typeMod);
+export function damagesAt(
+  battle: Battle,
+  place: Participant,
+  move: Move,
+  landing: Landing,
+  target: Participant = attacked(battle, place, move)
+): Distribution<number> {
+  const charge = charged(battle, place, move, landing.crit, landing.typeMod, target);
   const damages: number[] = [];
   for (let roll = 0; roll < ROLLS; roll++) damages.push(rolled(charge, roll));
   return evenly(damages, damageKey);
 }
 
-export function typeModOf(battle: Battle, place: Participant, move: Move): number {
-  return effectiveness(engagement(battle, place, attacked(battle, place, move)), move);
+export function typeModOf(battle: Battle, place: Participant, move: Move, target: Participant = attacked(battle, place, move)): number {
+  return effectiveness(engagement(battle, place, target), move);
 }
 
 export function damageRoll(battle: Battle, place: Participant, move: Move): Distribution<number> {

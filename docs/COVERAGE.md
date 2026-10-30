@@ -23,6 +23,291 @@ a type chart as a gap.
 Nothing in the "not yet" column answers wrongly — all of it refuses with a reason. That is the property
 this document exists to keep true.
 
+## Spread moves into two seen Pokémon landed (2026-10-29)
+
+Phase 2 of real doubles: a damaging spread move (`allAdjacentFoes`, `allAdjacent`) that reaches more than one
+seen Pokémon now answers, in the order the sim's `trySpreadMoveHit` and `spreadMoveHit` run it.
+
+- **Targets are the sim's `getMoveTargets` order:** the user's standing ally first for `allAdjacent`, then the
+  standing foes by position (`struckBy` in `src/turn/target.ts`). Pressure counts every one of them.
+- **Each target is tried, then rolled, on its own.** Protect, absorbing abilities and the rest of `tryHit` run
+  per target and thread the battle; accuracy is rolled per target, and the move fails only when every target
+  dropped out.
+- **Crit and roll are drawn per target against the battle as the hit starts**, then applied in target order
+  with Focus Sash, Sturdy and resist berries per holder. Drain heals per target; a self drop happens once;
+  secondaries run per target in order; recoil and Life Orb read the total dealt.
+- **Answers to the hit run left to right** (`punishedAll` in `src/turn/punish.ts`): the sim sorts
+  `DamagingHit` handlers by order, then by the target's place in the list, not by speed.
+- **A side with both Pokémon seen can be wiped out.** `wipedOut` used to say never in doubles. A double
+  knockout now ends the battle mid-turn as the sim does: no later action, no residuals, no turn advance.
+- **Refused for now:** a status move reaching more than one Pokémon (Growl, Sweet Scent), an item changing
+  hands (Pickpocket, Magician) from a spread hit, and a spread move with more than one hit.
+- `pairs.test.ts` adds seven sim comparisons: Hyper Voice into both foes, Air Cutter's per-target accuracy,
+  Earthquake into the ally and both foes, a protected foe, a double knockout, Absorb Bulb on both foes, and
+  Life Orb's single toll.
+- **The oracle cannot check a spread move with a secondary in a 2v2.** Each secondary rolls `random(100)` per
+  target, a 100-way branch, so Rock Slide into two seen foes went past 400,000 runs. Keep secondaries out of
+  pair scenarios until the oracle can group that roll. *Grouped the same day; see the section above.*
+- **The oracle no longer branches on the placeholder target in a full 2v2.** The sim draws a random foe for
+  every action's nominal target; for anything but `randomNormal` it never matters, and it multiplied every
+  pair scenario by 16. `placeholderTargetsWithoutChance` now covers every doubles battle.
+
+Next: the type-immunity hit step (landed the same day, below), then Helping Hand, Follow Me and Rage Powder
+with Lightning Rod and Storm Drain's redirection, then Wide Guard and the ally abilities.
+
+## Abilities change mid-turn (2026-10-29)
+
+- **`abilitySet` in `src/turn/abilitychange.ts` follows the sim's `setAbility`**: nothing for a fainted
+  Pokémon, nothing when the old or new ability is `cantsuppress`, nothing behind an Ability Shield (the only
+  `onSetAbility` handler there is). The old ability ends through the `end` consult, so any ability whose ending
+  is unmodelled refuses (the census already holds every `onEnd` ability to `unreviewed: ['end']`); the new one
+  starts through `started`, which brings weather and refuses any unreviewed `start`. `abilitiesSwapped` is the
+  sim's `skillSwap`: `failskillswap` on either side or an Ability Shield on either fails it, both end, both
+  swap, the target's new ability starts before the user's.
+- **The moves**, hand-modelled in `ABILITY_MOVES` with their own `onTryHit`/`onTryImmunity` checks run before
+  accuracy, as the sim's hit steps do: **Worry Seed** (Insomnia, and wakes a sleeper; fails into Truant or
+  Insomnia), **Simple Beam** (Simple; fails into Simple or Truant), **Entrainment** (the user's ability onto the
+  target; fails on a shared ability, Truant, or a `noentrain` ability), **Role Play** (the target's onto the user;
+  fails on a shared ability or a `failroleplay` one), **Skill Swap**, and **Doodle** (the target's onto the user
+  and its partner, each skipped if it already has it).
+- **Receiver and Power of Alchemy** take a fainted partner's ability when the faint is processed at the end of the
+  move (an `inherit` hook), unless it is `noreceiver` or No Ability. A faint outside a move beside one refuses.
+- `abilitychange.test.ts` compares ten turns against the sim, among them Simple Beam doubling the target's own
+  Swords Dance that turn and Skill Swap starting the sun a swapped-in Drought brings. Dropping Worry Seed's
+  wake-up, and switching Receiver off, each failed its case. Entrainment of Intimidate refuses at its start.
+
+## After You, Quash, Instruct and Opportunist landed (2026-10-29)
+
+- **Queue entries carry an `order`** (200 for a move), which the sim sorts by before priority and speed. A move
+  asks for a change by writing a `Reorder` on the battle (`withReorder`, keyed, so two outcomes that differ only
+  in the queue never merge); the turn loop applies it to the waiting queue and clears it before re-sorting.
+  - **After You** sets its target's order to 3 and **Quash** to 201, as `prioritizeAction` and Quash's own
+    `action.order = 201` do, so the gen 8+ re-sort keeps them first and last. Both fail in singles and when
+    the target is not still to act.
+  - **Instruct** queues a repeat of its target's move at order 3. The battle now records who used a move this
+    turn (`moved`, keyed, cleared before residuals); a target that has not used one this turn last moved before
+    the projection, which refuses. A move flagged `failinstruct`, `charge` or `recharge`, or a slot with no pp,
+    fails.
+- **Opportunist** queues every positive boost a foe gains (`copying` on the battle, through a `copy` hook read at
+  every standing foe) and applies it when the move that caused it ends, after a knockout reward, as the sim's
+  `onAnyAfterMove` does. A copy still waiting once an action is over, or one raised at the end of the turn (a
+  foe's Speed Boost), refuses: the sim applies those at points of its residual order this does not model.
+- `pairs.test.ts` and `allies.test.ts` compare five more turns; neutralising After You and Quash, and dropping
+  Instruct's repeat, failed theirs, and switching Opportunist's copying off failed all four of its checks.
+
+## The queue re-sorts after every action, and healing moves landed (2026-10-29)
+
+- **Fixed: the order of a doubles turn ignored speed changes made during it.** From gen 8 the sim re-sorts the
+  queue after every action whose successor is a move: `updateSpeed`, a fresh `getActionSpeed` for each
+  queued action (priority recomputed, the fractional priority drawn at the start kept), then `queue.sort()`.
+  The projector fixed the order at the start of the turn, so Icy Wind slowing a foe, Tailwind or paralysis
+  landing mid-turn, or Gale Wings lost to a hit, left the rest of the turn in the old order. In the
+  `pairs.test.ts` case Icy Wind drops a Salamence below Arcanine; the sim then runs Arcanine's Howl before
+  Salamence's Taunt, and the projector had the Howl fail 95% of the time. `following` in `src/turn/turn.ts`
+  now carries the waiting queue (each mover with its fraction) and re-ranks it with `rankedOrder` after every
+  action, ties shuffled again as the sim shuffles them. Turning the re-sort off fails both cases.
+- **Fixed: Taunt read "anything still to move" as "its target still to move".** That is the same thing in
+  singles and not in doubles; Taunt's extra turn now reads the target in the move's `pending` list.
+- **Moves that heal by a share of maximum hp** (`healingOf`): Recover, Slack Off, Soft-Boiled, Milk Drink,
+  Heal Order, Life Dew; the share rounds as the sim rounds it and fails at full hp. Moves whose heal carries
+  more (Roost, the weather heals, Heal Pulse) still refuse. `healing.test.ts`.
+- **Moves aimed at the user and its partner** (`allies`): Howl, Life Dew, and Jungle Healing (heal a quarter
+  and cure, hand-modelled) through the multi-target status path, each target tried on its own, so a Soundproof
+  partner keeps out of Howl.
+- **Plus and Minus** raise Special Attack beside a partner with either; **Magnetic Flux** raises every Plus and
+  Minus on its side.
+
+## Ally Switch, Symbiosis, Flower Veil, and what doubles cannot reach (2026-10-29)
+
+- **Ally Switch** swaps its user with its partner (`src/turn/allyswitch.ts`). It carries the sim's counter: the
+  first use starts `allyswitch` at 3; one inside its two turns holds one time in the counter and triples it,
+  otherwise the volatile clears and the move fails. The counter is raised before the swap is tried, so in
+  singles, or beside a fainted partner, it still moves. The swap exchanges the two `active` entries and the
+  two committed actions, so each Pokémon keeps its own move and its declared target stays a position, as in
+  the sim: a foe's move aimed at the user's old place hits the partner.
+  - **The turn now orders by team member, not position** (`following` in `src/turn/turn.ts` keeps
+    `TeamSlot`s and finds each one's place when it acts), so the order survives a swap.
+  - **The comparison snapshot lists a side as the sim does**: the actives by position, then the bench. That
+    is team order until something swaps.
+  - Swapping with a partner outside the projection refuses.
+- **Symbiosis** hands its holder's item to a partner that has just used one up (`symbiotic` in
+  `src/turn/symbiosis.ts`), at each of the three places an item is used up: a berry eaten, a Focus Sash or other
+  enduring item spent, and a used-up item such as Weakness Policy. Consulted entries now carry their
+  `holder`, which the hand-over reads.
+- **Flower Veil** keeps stat drops and status caused by another Pokémon off a Grass-type holder or partner
+  (`allyBlocksBoost` in `shifted`, `allyBlocksStatus`).
+- **Flower Gift is inert here, provably**: it does anything only for a Cherrim, and neither gen 9 nor Champions
+  has one. A census test fails if either ever does.
+- **Mat Block and Crafty Shield do not exist** in the gen 9 or Champions dex, so nothing here can use them.
+- `pairs.test.ts` and `allies.test.ts` compare eight more turns; disabling the swap failed both Ally Switch
+  turns, and disabling the hand-over failed both Symbiosis turns.
+
+## Status moves into several Pokémon, a powder fix, and more ally abilities (2026-10-29)
+
+- **A status move aimed at every adjacent Pokémon now answers** (`spreadStatus` in `src/turn/execute.ts`):
+  Growl, Leer, Tail Whip, String Shot, Sweet Scent, Cotton Spore, Poison Gas and Teeter Dance. Each target is
+  tried (Protect, absorbing abilities), checked for type and powder immunity, and rolled for accuracy on its
+  own, then its stat change, status or volatile lands in target order. A spread status move with any other
+  effect still refuses. Teeter Dance into Pokémon that act after it is costly to enumerate, since each
+  confused Pokémon then rolls its confusion; `pairs.test.ts` keeps the dancer slowest.
+- **Fixed: a powder move that changes a stat or sets a volatile ignored powder immunity.** Cotton Spore lowered
+  a Grass type's Speed; the sim's `hitStepTryImmunity` stops it. `boostMove` and `volatileMove` now check
+  powder as `inflictMove` always had. `immunity.test.ts` holds the singles case, which failed before the fix.
+- **Battery, Power Spot and Steely Spirit** raise a partner's base power (`allyBasePower`, order 22); Steely
+  Spirit raises its holder's Steel moves too. **Sweet Veil** keeps sleep off its holder and partner; **Aroma
+  Veil** keeps Taunt, Encore, Disable, Attract, Heal Block and Torment off both (`allyBlocksVolatile`, read in
+  `takesVolatile`). A third chained base power modifier alongside an ally's refuses, as with Friend Guard.
+- Flower Veil (a Grass partner's stat drops and status, with a Synchronize special case) and Flower Gift
+  (Cherrim's sun forme) stay unsupported.
+
+## The oracle draws a secondary as one chance (2026-10-29)
+
+The sim rolls every secondary as `random(100)` and compares it to the chance, so the oracle enumerated a
+hundred values where two outcomes exist; a spread move with a secondary into two seen Pokémon went past
+400,000 runs. `rolledAsChances` in `src/test/oracle/scenario.ts` replaces the battle's `secondaries` step
+with one that draws `randomChance(chance, 100)` instead. That is the same draw: the sim's own `randomChance`
+is `random(denominator) < numerator`, so the same value is consumed and the same branch taken, with a
+certain secondary drawn as a 100-in-100 chance.
+
+- **It stands in only for the stock step.** A mod that overrides `secondaries` keeps its own, and
+  `secondaries.test.ts` pins a hash of the sim's source, so a `@pkmn/sim` update that changes the step fails
+  loudly rather than drifting.
+- **It is checked, not assumed.** `secondaries.test.ts` enumerates four scenarios both ways (a status
+  secondary, a flinch that matters, a certain stat drop, a chance Serene Grace doubles) and asserts the same
+  outcomes at the same exact odds, in fewer runs: Body Slam 3,236 runs to 100, Air Slash 3,237 to 101, Snarl
+  3,237 to 69.
+- Rock Slide into two seen foes and Breaking Swipe into two Rocky Helmets now compare against the sim in
+  `pairs.test.ts`, in seconds; Rock Slide had run seven minutes before passing the budget.
+- `enumerateTurn` takes `rolls: 'rolled'` to enumerate the sim's own step, which only that test uses.
+
+## Wide Guard, Quick Guard and the ally abilities landed (2026-10-29)
+
+Phase 4 of real doubles.
+
+- **Wide Guard and Quick Guard** set a one-turn side condition through `guardMove` in `src/turn/execute.ts`:
+  they fail when nothing acts after them (refusing while a partner outside the projection might), refuse when
+  their side already has one, and raise their user's `stall` counter exactly as Protect does
+  (`stallRaised`, split out of Protect's own raise). The conditions use `shields`, which now receives the
+  move's resolved priority: Wide Guard stops a move aimed at `allAdjacent`/`allAdjacentFoes` whatever it would
+  hit (so its own side's Earthquake too), Quick Guard a move above priority 0. Unseen Fist passes both, as it
+  does Protect; Piercing Drill's quarter through a guard refuses.
+- **An `allied` hook, read from the attacker's partner and the target's partner** (`attackerAlly` and
+  `targetAlly` roles in `consultedIn`). It is a hook of its own rather than new roles on existing hooks,
+  because several consumers filter those by "not the target" or "not the attacker" and would have read an
+  ally as one side or the other.
+  - **Victory Star** raises the accuracy of its partner's moves (`allyAccuracy`) as well as its own.
+  - **Friend Guard** takes 0.75 off a hit on its partner, from any attacker, its own side included
+    (`allyFoeModifyDamage`). Mold Breaker passes it.
+  - **Pastel Veil** keeps poison off its partner (`allyBlocksStatus`, read in `takesStatus`), so Toxic, Poison
+    Touch and Toxic Orb all meet it. Mold Breaker passes it.
+  - **Sap Sipper** no longer refuses beside a partner: its ally handler answers only a Grass move aimed at its
+    own side, and the only such moves aim at the party, which targeting refuses.
+- **Chained modifiers from an ally refuse past two.** Two chained modifiers multiply to the same value in either
+  order; three can round differently, and the sim orders them by speed. A Friend Guard or Victory Star that would
+  make a third refuses rather than guess.
+- The census accepts a reaching handler only when the entry declares the hook that reads it (`redirect` or
+  `allied`), or it is `onAnySwitchIn` (nothing switches within a turn). No table entry declares `reaches`
+  any more; the gate stays for the next ally effect that is not modelled.
+- `allies.test.ts` compares twelve turns against the sim; taking Friend Guard's 0.75 away failed it.
+
+Next: the ally effects still unsupported (Battery, Power Spot, Steely Spirit, Flower Gift, Flower Veil, Sweet
+Veil, Aroma Veil) and status moves that reach more than one Pokémon.
+
+## Redirection and Helping Hand landed (2026-10-29)
+
+Phase 3 of real doubles: a single-target move can be drawn to a Pokémon other than the one it was aimed at,
+as the sim's `getMoveTargets` runs its `RedirectTarget` event.
+
+- **A `redirect` hook, read at every standing Pokémon's ability, item and conditions** (`drawnTo` in
+  `src/turn/target.ts`). Each answer names a priority and the aim it validates against, checked as the sim's
+  `validTarget` does. The highest priority wins, then the faster holder; a tie on both refuses. It runs after
+  a fainted foe is turned away from, and only for moves aimed at one Pokémon (spread and side moves never
+  redirect) that do not track their target (`tracksTarget`). The attacker's move context is in place while
+  it runs, so Mold Breaker passes Lightning Rod by.
+- **Follow Me and Rage Powder** are volatiles on their user (priority 1), drawing every single-target move
+  from the other side, including one aimed at the attacker's own partner, as the sim does. Rage Powder lets a
+  Grass type through. Both fail in singles (`TRIES`).
+- **Lightning Rod and Storm Drain** draw at priority 0 from anyone but their holder, the holder's own
+  partner included, and absorb as before. They no longer refuse for reaching across the field; the census
+  accepts a reaching handler only when it is a `RedirectTarget` handler and the entry declares `redirect`.
+- **Helping Hand** is a volatile on the partner, a base power chain at order 10 that reads its `multiplier`
+  (1.5 unless a spec says otherwise). It fails when the partner is not still to act this turn, which the turn
+  now passes down as `pending` on the active move. A second Helping Hand onto a holder refuses, since the sim
+  multiplies the boost again. A failed Helping Hand on a partner that has already moved leaves no trace in the
+  end state, so only the succeeding case discriminates.
+- `redirect.test.ts` compares fourteen turns against the sim. Lowering Follow Me's priority below Lightning
+  Rod's, and inverting Helping Hand's still-to-act check, each failed it.
+- Follow Me and Rage Powder sit in the registry as `awaits`: only their holder's own move sets them, which a
+  starting state cannot say. Helping Hand's registry scenario starts from a 2.25 multiplier.
+
+Next: Wide Guard, then the ally abilities (Friend Guard, Victory Star, Pastel Veil, Sap Sipper still refuse
+with a seen partner).
+
+## The type-immunity hit step landed (2026-10-29)
+
+A damaging move into a type immunity used to refuse at the damage step. It now stops at the sim's
+`hitStepTypeImmunity`: after `tryHit` (Protect, the absorbing abilities) and before accuracy, per target, in
+`src/turn/immunity.ts`.
+
+- **Ground reads grounding, everything else reads the chart.** As `runImmunity` does: Ground is stopped by a
+  target that is not `grounded` (Flying, Levitate unless suppressed by Mold Breaker, Air Balloon; Gravity
+  grounds), any other type by a zero in the chart. Status moves share the same check; most declare that they
+  ignore immunity, and Thunder Wave into a Ground type stops exactly as before.
+- **An immunity can be ignored.** The move's own `ignoreImmunity`, or the new `immunity` hook, consulted from
+  the attacker's ability, item and conditions only. Scrappy and Mind's Eye declare it for Normal and Fighting
+  moves, and `effectiveness` counts an ignored immunity as neutral instead of refusing. The census reads
+  `ignoreImmunity` in `onModifyMove` and every `onNegateImmunity`, so a supported entry that ignores an
+  immunity in the sim without declaring it here fails the sweep.
+- **A single-target move into an immunity fails**, so High Jump Kick crashes; **a spread move drops the immune
+  target** and hits the rest, so Earthquake passes over a Flying or Levitate ally.
+- Everything that changes grounding beyond those (Smack Down, Ingrain, Magnet Rise, Telekinesis, Iron Ball,
+  Roost) and everything that negates an immunity from the target's side (Ring Target, Foresight, Odor Sleuth,
+  Miracle Eye) is unsupported, so `tryHit`'s consult refuses it before this step is reached.
+- `immunity.test.ts` compares ten turns against the sim: Normal into a Ghost, Ground into a Flying type and into
+  Levitate, Mold Breaker through Levitate, Scrappy and Mind's Eye into a Ghost, High Jump Kick's crash, and in
+  doubles Earthquake over a Flying ally, under a Levitate foe, and a spread Normal move past a Ghost foe.
+  Taking Mind's Eye's declaration away failed both its sim comparison and the census.
+- Wonder Guard still refuses a move that is super effective on one type and meets an immunity on the other; that
+  can now be answered, since whether the attacker ignores the immunity is modelled.
+
+## Two Pokémon a side landed, for single-target moves (2026-10-29)
+
+The first piece of real doubles: a doubles spec may now field two Pokémon a side (`active: [0, 1]`, one action
+each), and the turn runs with all four seen. A side with one active still stands for a doubles side whose
+partner is outside the projection, so the two shapes mix.
+
+- **Targeting reads the declared target.** A move aimed at one Pokémon (`normal`, `adjacentFoe`, `any`) must name
+  it when two foes are in front; `normal` and `any` may name the user's ally, never the user. A move aimed at an
+  ally (`adjacentAlly`) takes the user's ally, and `adjacentAllyOrSelf` defaults to the user and falls back to it
+  when the named ally has fainted. All in `src/turn/target.ts`.
+- **A fainted target is handled as the sim's `getTarget` and `getMoveTargets` do:** a fainted foe turns the move
+  to the one foe still standing; a fainted ally stays the target and the move fails. Turning to a foe drawn at
+  random, or to one outside the projection, refuses.
+- **The spread modifier counts targets** as the move starts: the standing seen foes (and the ally for
+  `allAdjacent`), plus one for each side whose partner is outside the projection. A spread move left with one
+  foe hits it whole. A spread move that would hit two seen Pokémon refuses; that is the next piece.
+- **Protect asks whether anything still moves after it,** skipping a Pokémon that has fainted, since the sim
+  cancels its action. It refuses only while a partner outside the projection might still move.
+- **Pressure** counts every Pokémon a field-wide move reaches, and the foes still standing for `mustpressure`.
+- **Bystanders are gated** (`src/turn/bystanders.ts`). With more than two Pokémon on the field, every ability,
+  item and condition on a standing Pokémon must be in the tables, since one that is never attacker or target is
+  never consulted, and an entry whose handlers reach past its holder declares `reaches` (`ally` or `field`) and
+  refuses while there is someone to reach: Friend Guard, Victory Star, Pastel Veil and Sap Sipper with a seen
+  ally, Lightning Rod and Storm Drain with anyone else on the field. A census test fails on any supported entry
+  with an `onAlly`, `onAny` or `onFoe` handler that neither declares `reaches` nor is listed as kept to its holder.
+- **The oracle builds a real 2v2** for a side with two actives, with no Shuckle partner there, and sends each
+  Pokémon's target as the sim's location (`+n` a foe, `-n` its own side).
+- `pairs.test.ts` compares eight turns against the sim: moves at different foes, at an ally, turned to the other
+  foe, at a fainted ally, a spread move left with one foe, four Protects, a Protect with a move still to come, and
+  Leftovers ordered across four. Counting the spread move's lone foe as a spread hit, and leaving a move on its
+  fainted foe, were each perturbed and watched to fail.
+- **Rock Slide makes the oracle slow.** Accuracy, flinch, crit and roll on top of a second damaging move went
+  past 400,000 sim runs; keep a pair scenario to two damaging moves with few branches each.
+
+Next, in order: spread moves hitting two seen Pokémon (one accuracy, crit and roll per target, applied
+together), then Helping Hand, Follow Me and Rage Powder with Lightning Rod and Storm Drain's redirection, then
+Wide Guard and the ally abilities.
+
 ## The weather-reading moves and Speed Boost landed (2026-10-29)
 
 Next on the queue after the weather setters: the moves that read the weather, and Speed Boost.
@@ -203,7 +488,8 @@ from the attacker.
 
 **Mind's Eye answers half of what it does.** Its other half lets Normal and Fighting moves hit a Ghost, and
 that still refuses through the type-chart-zero clause in `effectiveness`, exactly as Scrappy does. Both
-become answerable together once an immunity can be ignored rather than only refused.
+become answerable together once an immunity can be ignored rather than only refused. *Both answer as of
+2026-10-29, through the `immunity` hook; see the type immunity section.*
 
 ## Added flinches and the status orbs landed
 
@@ -839,13 +1125,14 @@ In order, by return over effort:
 4. ~~Variable base power~~ — the state-derived formulas landed 2026-09-27; what is left reads history.
 5. ~~An "ability ignored" rule~~ — landed 2026-10-08, see the section above. The gas ending answers rather
    than refusing wholesale, except where a woken ability does something unmodelled.
-6. **The moves that replace an ability.** Gastro Acid landed 2026-10-08, see the volatile status moves above.
-   Worry Seed, Simple Beam, Entrainment, Skill Swap and Role Play are left. Each is hand-modelled, because the
-   data layer strips its handler. Each ends the old ability through `end` and starts the new one through
-   `start`, both of which exist now. They also need the state to hold an ability other than the set's: the
-   oracle adapter refuses `an ability changed away from the set`, so that comes first. Not started.
+6. ~~The moves that replace an ability~~ — landed 2026-10-29 with Doodle, Receiver and Power of Alchemy; see
+   the section at the top. The state already held an ability apart from the set's; the oracle adapter's
+   refusal only bites a battle that starts from a changed ability, which no spec can describe.
 7. ~~Synchronize~~ — landed 2026-10-09. **Taunt** is next: the commonest volatile move left, and its length
    reads whether the target has moved this turn.
+8. ~~Carry PP across a multi-turn line~~ — landed 2026-10-29 as `nextTurn` and `projectLine`, see
+   `SCOPE.md`. A move with no PP is now refused when it is chosen, not partway through the turn.
+   **Struggle** is what is left: a line that runs every move dry still stops rather than ending.
 
 Everything after that waits on a subsystem, and the subsystem order is switching first (69 abilities, 11
 items, the selfSwitch moves, hazards finally mattering), then doubles.

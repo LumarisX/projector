@@ -3,7 +3,7 @@ import {ABILITIES, CONDITIONS, ITEMS, consultedBy, engagement, ignoringAbility, 
 import type {ConditionFields, Participation, Residue, Scope, Table} from '../mechanics';
 import type {Distribution} from '../probability';
 import {certain, evenly, flatMap, map} from '../probability';
-import type {Battle, ConditionState, Participant, Where} from '../state';
+import type {Battle, BattleState, ConditionState, Participant, Where} from '../state';
 import {
   SIDE_INDICES,
   battleKey,
@@ -30,6 +30,7 @@ import {updated} from './update';
 import {released} from './release';
 import {actionSpeed} from './speed';
 import {shifted} from './boosts';
+import {unseen} from './target';
 
 const UNORDERED = 4294967296;
 
@@ -216,8 +217,7 @@ function reached(battle: Battle, residual: Residual): readonly Participant[] {
 }
 
 export function wipedOut(battle: Battle): boolean {
-  if (battle.build.gameType === 'doubles') return false;
-  return ([0, 1] as const).some(side => sideVitals(battle, side).pokemon.every(vitals => fainted(vitals)));
+  return ([0, 1] as const).some(side => !unseen(battle, side) && sideVitals(battle, side).pokemon.every(vitals => fainted(vitals)));
 }
 
 function applied(battle: Battle, residual: Residual): Battle {
@@ -283,12 +283,12 @@ export function residualOrder(battle: Battle): Distribution<readonly Residual[]>
   return distribution;
 }
 
-function replaceable(battle: Battle, place: Participant): boolean {
+function replaceable(battle: BattleState, place: Participant): boolean {
   const side = sideVitals(battle, place.side);
   return side.pokemon.some((vitals, index) => !side.active.includes(index) && !fainted(vitals));
 }
 
-export function awaitingReplacement(battle: Battle): boolean {
+export function awaitingReplacement(battle: BattleState): boolean {
   const doubles = battle.build.gameType === 'doubles';
   return places(battle).some(place => fainted(vitalsAt(battle, place)) && (!doubles || replaceable(battle, place)));
 }
@@ -306,6 +306,7 @@ function advanced(battle: Battle): Battle {
 }
 
 export function residuals(battle: Battle): Distribution<Battle> {
+  if (wipedOut(battle)) return certain(battle, battleKey);
   if (awaitingReplacement(battle) && battle.build.gameType !== 'doubles') return certain(battle, battleKey);
   return map(residualOrder(battle), battleKey, sequence => advanced(settledUpdate(sequence.reduce(applied, battle))));
 }

@@ -44,12 +44,19 @@ function answers(spec: BattleSpec): boolean {
   }
 }
 
+const PROBED = 'Blissey';
+
 function probe(species: string, move: string): BattleSpec {
   return {
     gen,
     p1: {team: {species, ability: NEUTRAL}, action: move},
-    p2: {team: {species: 'Blissey', ability: NEUTRAL}, action: 'Splash'},
+    p2: {team: {species: PROBED, ability: NEUTRAL}, action: 'Splash'},
   };
+}
+
+function reachesProbe(move: Move): boolean {
+  const probed = gen.species.get(PROBED);
+  return probed !== undefined && hits(move, probed);
 }
 
 function plainly(move: Move): boolean {
@@ -71,7 +78,7 @@ function plainly(move: Move): boolean {
   );
 }
 
-export const MOVES: readonly Move[] = [...gen.moves].filter(move => plainly(move) && answers(probe('Mew', move.name)));
+export const MOVES: readonly Move[] = [...gen.moves].filter(move => plainly(move) && reachesProbe(move) && answers(probe('Mew', move.name)));
 
 function usable(species: Specie): boolean {
   return species.num > 0 && !species.isNonstandard && species.nfe === false && !species.name.includes('-');

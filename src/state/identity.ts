@@ -89,11 +89,19 @@ function encodeActive(active: ActiveMove | undefined): string {
   return `${active.user.side}.${active.user.position}${active.ignoresAbility ? '!' : ''}[${standing}]`;
 }
 
+function encodeReordering(reordering: Battle['reordering']): string {
+  if (reordering === undefined) return ABSENT;
+  return reordering.map(change => `${change.slot.side}.${change.slot.index}@${change.order}${change.repeat ? '+' : ''}`).join(',');
+}
+
 const BATTLE: Classification<Battle> = {
   build: INVARIANT,
   vitals: keyed(vitalsKey),
   commitment: TELEMETRY,
   active: keyed(encodeActive),
+  reordering: keyed(encodeReordering),
+  moved: keyed(moved => (moved === undefined ? ABSENT : moved.map(slot => `${slot.side}.${slot.index}`).join(','))),
+  copying: keyed(copying => (copying === undefined ? ABSENT : copying.map(copy => `${copy.holder.side}.${copy.holder.index}${copy.stat}${copy.stages}`).join(','))),
 };
 
 export const battleKey = keyEncoder(BATTLE);

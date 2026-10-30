@@ -20,7 +20,7 @@ import type {
   SideVitals,
 } from '../state';
 import {NO_BOOSTS, NO_CONDITIONS, SIDE_IDS, condition, conditionSet, fresh, moveAction} from '../state';
-import type {ActionSpec, BattleSpec, ConditionSpec, FieldSpec, PokemonSpec, SideSpec} from './types';
+import type {ActionSpec, BattleSpec, ConditionSpec, FieldSpec, PokemonSpec, SideActionSpec, SideSpec} from './types';
 
 const LEVEL = 100;
 const NATURE = 'Serious';
@@ -56,8 +56,8 @@ function conditions(gen: Generation, specs: readonly ConditionSpec[] | undefined
   return conditionSet(specs.map(spec => conditionState(gen, spec, what)));
 }
 
-function actionSpecs(side: SideSpec): readonly ActionSpec[] {
-  const declared = Array.isArray(side.action) ? side.action : [side.action as ActionSpec | string];
+function actionSpecs(side: SideActionSpec): readonly ActionSpec[] {
+  const declared = Array.isArray(side) ? side : [side as ActionSpec | string];
   return declared.map(entry => (typeof entry === 'string' ? {move: entry} : entry));
 }
 
@@ -167,7 +167,7 @@ function activeIndices(side: SideSpec, team: readonly PokemonSpec[]): readonly n
 }
 
 function movesNamedAt(side: SideSpec, active: readonly number[], index: number): readonly string[] {
-  const declared = actionSpecs(side);
+  const declared = actionSpecs(side.action);
   const named: string[] = [];
   for (let position = 0; position < active.length; position++) {
     if (active[position] !== index) continue;
@@ -183,11 +183,38 @@ function target(spec: ActionSpec): Participant | null {
   return {side: spec.target.side, position: spec.target.position ?? 0};
 }
 
-function slotOf(build: PokemonBuild, name: string): number {
+export function slotOf(build: PokemonBuild, name: string): number {
   const wanted = toID(name);
   const slot = build.moves.findIndex(entry => entry.move.id === wanted);
   if (slot < 0) refuse(`${build.species.name} has no move "${name}" to use`);
   return slot;
+}
+
+export function sideActions(spec: SideActionSpec, side: SideIndex, builds: readonly PokemonBuild[], vitals: SideVitals): readonly Action[] {
+  const declared = actionSpecs(spec);
+  if (declared.length !== vitals.active.length) refuse(`side ${SIDE_IDS[side]} has ${vitals.active.length} active and ${declared.length} actions`);
+  const evolved = vitals.pokemon.some(member => member.megaEvolved);
+  return declared.map((action, position) => {
+    const index = vitals.active[position];
+    const build = index === undefined ? undefined : builds[index];
+    if (build === undefined) refuse(`side ${SIDE_IDS[side]} has no active in position ${position}`);
+    const mega = action.mega === true;
+    if (mega && build.mega === null) refuse(`${build.species.name} holds no mega stone it can evolve with`);
+    if (mega && evolved) refuse(`side ${SIDE_IDS[side]} has already mega evolved, which a side does once a battle`);
+    return moveAction(slotOf(build, action.move), target(action), mega);
+  });
+}
+
+export function targetsFilled(vitals: BattleVitals, commitment: Commitment): void {
+  for (const actions of commitment) {
+    for (const action of actions) {
+      const place = action.declaredTarget;
+      if (place === null) continue;
+      if (vitals.sides[place.side].active[place.position] === undefined) {
+        refuse(`an action targets side ${SIDE_IDS[place.side]} position ${place.position}, which is empty`);
+      }
+    }
+  }
 }
 
 type ResolvedSide = {
@@ -206,20 +233,11 @@ function resolveSide(gen: Generation, spec: SideSpec, side: SideIndex, turn: num
     if (build === undefined) refuse(`side ${SIDE_IDS[side]} lost its build at index ${index}`);
     return pokemonVitals(gen, member, build, activeTurnsOf(member, build, active.includes(index), turn));
   });
-  const declared = actionSpecs(spec);
-  if (declared.length !== active.length) refuse(`side ${SIDE_IDS[side]} has ${active.length} active and ${declared.length} actions`);
-  const actions = declared.map((action, position) => {
-    const index = active[position];
-    const build = index === undefined ? undefined : builds[index];
-    if (build === undefined) refuse(`side ${SIDE_IDS[side]} has no active in position ${position}`);
-    const mega = action.mega === true;
-    if (mega && build.mega === null) refuse(`${build.species.name} holds no mega stone it can evolve with`);
-    return moveAction(slotOf(build, action.move), target(action), mega);
-  });
+  const sideVitals: SideVitals = {active, pokemon: vitals, conditions: conditions(gen, spec.conditions, 'side condition')};
   return {
     build: {id: SIDE_IDS[side] as SideID, team: builds},
-    vitals: {active, pokemon: vitals, conditions: conditions(gen, spec.conditions, 'side condition')},
-    actions,
+    vitals: sideVitals,
+    actions: sideActions(spec.action, side, builds, sideVitals),
   };
 }
 
@@ -243,14 +261,6 @@ export function resolve(spec: BattleSpec): Battle {
     sides: [p1.vitals, p2.vitals],
   };
   const commitment: Commitment = [p1.actions, p2.actions];
-  for (const side of [p1, p2]) {
-    for (const action of side.actions) {
-      const place = action.declaredTarget;
-      if (place === null) continue;
-      if (vitals.sides[place.side].active[place.position] === undefined) {
-        refuse(`an action targets side ${SIDE_IDS[place.side]} position ${place.position}, which is empty`);
-      }
-    }
-  }
+  targetsFilled(vitals, commitment);
   return {build, vitals, commitment};
 }

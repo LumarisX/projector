@@ -3,6 +3,7 @@ import {consultedIn} from '../mechanics';
 import type {Endurance, Engagement, Participation} from '../mechanics';
 import type {Battle, Participant} from '../state';
 import {vitalsAt, withHp, withVitalsAt} from '../state';
+import {symbiotic} from './symbiosis';
 
 export function interceptors(view: Engagement): readonly Participation[] {
   return consultedIn(view, 'hit')
@@ -30,5 +31,6 @@ export function struck(battle: Battle, target: Participant, endurance: Endurance
   const before = vitalsAt(battle, target);
   const after = withHp(before, Math.max(0, before.hp - endurance.damage));
   const consumed = endurance.consumesItem && after.item !== null ? {...after, item: null, lastItem: after.item} : after;
-  return withVitalsAt(battle, target, consumed);
+  const next = withVitalsAt(battle, target, consumed);
+  return consumed === after ? next : symbiotic(next, target);
 }

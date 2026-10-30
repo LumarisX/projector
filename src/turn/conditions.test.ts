@@ -136,8 +136,8 @@ describe('the setting step refuses what it does not model', () => {
   });
 
   it('refuses a setting move that carries behaviour the data layer strips', () => {
-    expect(using('Quick Guard')).toThrow(/the data layer strips/);
-    expect(using('Wide Guard')).toThrow(/the data layer strips/);
+    expect(using('Aurora Veil')).toThrow(/the data layer strips/);
+    expect(using('Healing Wish')).toThrow(/the data layer strips/);
   });
 
   it('refuses a condition the tables have never been shown', () => {

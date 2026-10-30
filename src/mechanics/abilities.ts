@@ -15,6 +15,10 @@ import {
   type AccuracyEffect,
   type Adjustment,
   type Affliction,
+  type BasePowerHook,
+  type BlocksBoostHook,
+  type BlocksStatusHook,
+  type BlocksVolatileHook,
   type BoostTable,
   type Chance,
   type Retort,
@@ -23,7 +27,7 @@ import {
   type Participation,
   type Table,
 } from './hooks';
-import {hasCondition} from '../state';
+import {fainted, hasCondition, places, samePlace, vitalsAt} from '../state';
 import {refuse} from '../refuse';
 import {
   acrossSides,
@@ -31,6 +35,8 @@ import {
   defending,
   grounded,
   hasAbility,
+  plusOrMinus,
+  scope,
   selfBuild,
   selfDirected,
   selfVitals,
@@ -173,12 +179,48 @@ function guards(guarded: BoostID): Participation {
 
 const CLEAR_SIGHTED: Participation = {...guards('accuracy'), ignoresEvasion: () => true};
 
+const SEES_GHOSTS: Participation = {ignoresImmunity: (_view, move) => move.type === 'Normal' || move.type === 'Fighting'};
+
 function RETALIATES(stat: 'atk' | 'spa'): Participation {
   return {answersBoost: (view, _move, _boosted, stages) => (stages < 0 && acrossSides(view) ? {[stat]: 2} : null)};
 }
 
 function absorbing(type: string, absorption: (view: Engagement) => Absorption): Participation {
   return {absorbs: (view, move) => (move.type === type ? absorption(view) : null)};
+}
+
+const STEELED: BasePowerHook = (_view, move) => (move.type === 'Steel' ? chained(0x1800) : null);
+
+const KEEPS_AWAKE: BlocksStatusHook = (_view, _move, status) => status === SLEEP;
+
+const SOOTHED: readonly string[] = ['attract', 'disable', 'encore', 'healblock', 'taunt', 'torment'];
+
+const SOOTHES: BlocksVolatileHook = (_view, _move, volatile) => SOOTHED.includes(volatile);
+
+function partneredByCharge(view: Engagement): boolean {
+  const {state, attacker} = view;
+  return places(state).some(
+    held => held.side === attacker.side && !samePlace(held, attacker) && !fainted(vitalsAt(state, held)) && plusOrMinus(scope(state, held))
+  );
+}
+
+const CHARGED: Participation = {damageOrder: 5, modifyStat: (view, _move, stat) => (stat === 'spa' && partneredByCharge(view) ? chained(0x1800) : null)};
+
+function veiled(view: Engagement): boolean {
+  return !selfDirected(view) && selfVitals(defending(view)).types.includes('Grass');
+}
+
+const VEILS_DROPS: BlocksBoostHook = (view, _move, _stat, stages) => stages < 0 && veiled(view);
+
+const VEILS_STATUS: BlocksStatusHook = view => veiled(view);
+
+const DRAWN_AS_NORMAL: readonly string[] = ['randomNormal', 'adjacentFoe'];
+
+function drawing(type: string): Participation {
+  return {
+    redirects: (_view, _user, move) =>
+      move.type === type && move.flags['pledgecombo'] !== 1 ? {priority: 0, aim: DRAWN_AS_NORMAL.includes(move.target) ? 'normal' : move.target} : null,
+  };
 }
 
 function quarterHeal(view: Engagement): Absorption {
@@ -229,6 +271,7 @@ const BLOCKS_WEATHER = (source: ID): Participation => ({blocksResidual: (_view, 
 export const ABILITIES: Table = {
   ...neutral,
   ...intimidated,
+  scrappy: {unreviewed: ['boost'], ...SEES_GHOSTS},
   sandstream: bringsWeather('sandstorm'),
   drizzle: bringsWeather('raindance'),
   drought: bringsWeather('sunnyday'),
@@ -244,7 +287,7 @@ export const ABILITIES: Table = {
   bigpecks: guards('def'),
   keeneye: CLEAR_SIGHTED,
   illuminate: CLEAR_SIGHTED,
-  mindseye: CLEAR_SIGHTED,
+  mindseye: {...CLEAR_SIGHTED, ...SEES_GHOSTS},
   contrary: {changesBoost: (_view, _move, _stat, stages) => -stages},
   simple: {changesBoost: (_view, _move, _stat, stages) => stages * 2},
   defiant: RETALIATES('atk'),
@@ -255,9 +298,22 @@ export const ABILITIES: Table = {
   voltabsorb: absorbing('Electric', quarterHeal),
   eartheater: absorbing('Ground', quarterHeal),
   motordrive: absorbing('Electric', raising({spe: 1})),
-  lightningrod: absorbing('Electric', raising({spa: 1})),
-  stormdrain: absorbing('Water', raising({spa: 1})),
+  lightningrod: {...absorbing('Electric', raising({spa: 1})), ...drawing('Electric')},
+  stormdrain: {...absorbing('Water', raising({spa: 1})), ...drawing('Water')},
   sapsipper: absorbing('Grass', raising({atk: 1})),
+  battery: {damageOrder: 22, basePower: () => null, allyBasePower: (_view, move) => (move.category === 'Special' ? chained(5325) : null)},
+  powerspot: {damageOrder: 22, basePower: () => null, allyBasePower: () => chained(5325)},
+  steelyspirit: {damageOrder: 22, basePower: STEELED, allyBasePower: STEELED},
+  sweetveil: {blocksStatus: KEEPS_AWAKE, allyBlocksStatus: KEEPS_AWAKE},
+  aromaveil: {blocksVolatile: SOOTHES, allyBlocksVolatile: SOOTHES},
+  flowergift: {modifyStat: () => null, unreviewed: ['start']},
+  receiver: {inheritsAbility: true},
+  powerofalchemy: {inheritsAbility: true},
+  opportunist: {copiesBoosts: true, residual: () => null, answersBoost: () => null, unreviewed: ['end']},
+  plus: CHARGED,
+  minus: CHARGED,
+  symbiosis: {givesItem: () => true},
+  flowerveil: {blocksBoost: VEILS_DROPS, allyBlocksBoost: VEILS_DROPS, blocksStatus: VEILS_STATUS, allyBlocksStatus: VEILS_STATUS},
   wellbakedbody: absorbing('Fire', raising({def: 2})),
   flashfire: {...absorbing('Fire', () => ({kind: 'volatile', id: FLASH_FIRE})), unreviewed: ['end']},
   bulletproof: flagBlocks('bullet'),
@@ -305,7 +361,7 @@ export const ABILITIES: Table = {
     damageOrder: 5,
     modifyStat: (_view, _move, stat, value) => (stat === 'atk' ? fixed(modify(value, 3, 2)) : null),
   },
-  victorystar: {accuracyOrder: -1, sourceAccuracy: () => chained(0x119a)},
+  victorystar: {accuracyOrder: -1, sourceAccuracy: () => chained(0x119a), allyAccuracy: () => chained(0x119a)},
   sandveil: {accuracyOrder: -1, accuracy: evasiveInWeather(SAND), ...BLOCKS_WEATHER(SANDSTORM)},
   snowcloak: {accuracyOrder: -1, accuracy: evasiveInWeather(SNOW), ...BLOCKS_WEATHER(HAIL)},
   tangledfeet: {accuracyOrder: -1, accuracy: view => (hasCondition(selfVitals(defending(view)).volatiles, CONFUSION) ? chained(0x800) : null)},
@@ -399,7 +455,7 @@ export const ABILITIES: Table = {
     ...immuneTo(BURN),
   },
   immunity: immuneTo(POISON, TOXIC),
-  pastelveil: {...immuneTo(POISON, TOXIC), unreviewed: ['start']},
+  pastelveil: {...immuneTo(POISON, TOXIC), allyBlocksStatus: (_view, _move, status) => status === POISON || status === TOXIC, unreviewed: ['start']},
   insomnia: immuneTo(SLEEP),
   vitalspirit: immuneTo(SLEEP),
   limber: immuneTo(PARALYSIS),
@@ -437,7 +493,7 @@ export const ABILITIES: Table = {
     damageOrder: 6,
     foeModifyStat: (_view, move, stat) => ((stat === 'atk' || stat === 'spa') && move.type === 'Ghost' ? chained(0x800) : null),
   },
-  friendguard: {foeModifyDamage: () => null},
+  friendguard: {foeModifyDamage: () => null, allyFoeModifyDamage: () => chained(0xc00)},
   adaptability: {modifySTAB: (view, move, stab) => (selfVitals(attacking(view)).types.includes(move.type) ? (stab === 2 ? 2.25 : 2) : null)},
   roughskin: {damagingHitOrder: 1, damagingHit: barbed(8)},
   ironbarbs: {damagingHitOrder: 1, damagingHit: barbed(8)},

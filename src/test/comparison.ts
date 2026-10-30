@@ -6,7 +6,7 @@ import {consultedBy, scope, unselectableByRule} from '../mechanics';
 import {BOOST_IDS, participant, vitalsAt} from '../state';
 import type {BattleState, ConditionSet, ConditionState, Participant, PokemonBuild, PokemonVitals} from '../state';
 import {executeMove, projectTurn} from '../turn';
-import {enumerateTurn, oracleScenario, stableStringify} from './oracle';
+import {cachedEnumeration, oracleScenario, stableStringify} from './oracle';
 import type {BattleSnapshot, BoostsSnapshot, EffectSnapshot, PokemonSnapshot, SideSnapshot} from './oracle';
 
 export const ATTACKER = participant(0, 0);
@@ -42,7 +42,7 @@ export function projected(spec: BattleSpec): string {
 }
 
 export function simulated(spec: BattleSpec, mod?: string): string {
-  const distribution = enumerateTurn(oracleScenario(resolve(spec), mod), {maxRuns: MAX_RUNS});
+  const distribution = cachedEnumeration(oracleScenario(resolve(spec), mod), {maxRuns: MAX_RUNS});
   return tallied(
     distribution.outcomes.map(outcome => {
       const attacker = outcome.snapshot.sides[0]!.pokemon[0]!;
@@ -102,9 +102,11 @@ function snapshotPokemon(build: PokemonBuild, vitals: PokemonVitals, active: boo
 function snapshotSide(state: BattleState, side: 0 | 1, requested: boolean): SideSnapshot {
   const build = state.build.sides[side];
   const vitals = state.vitals.sides[side];
+  const order = [...vitals.active, ...build.team.map((_member, index) => index).filter(index => !vitals.active.includes(index))];
   return {
     id: build.id,
-    pokemon: build.team.map((member, index) => {
+    pokemon: order.map(index => {
+      const member = build.team[index]!;
       const held = vitals.pokemon[index]!;
       const shown = held.megaEvolved && member.mega !== null ? member.mega : member;
       const position = vitals.active.indexOf(index);
@@ -157,7 +159,7 @@ function projectedTally(spec: BattleSpec): Tally {
 }
 
 function simulatedTally(spec: BattleSpec, mod?: string): Tally {
-  const distribution = enumerateTurn(oracleScenario(resolve(spec), mod), {maxRuns: MAX_RUNS});
+  const distribution = cachedEnumeration(oracleScenario(resolve(spec), mod), {maxRuns: MAX_RUNS});
   return tallyOf(distribution.outcomes.map(outcome => [comparable(outcome.snapshot), outcome.probability] as const));
 }
 

@@ -58,6 +58,8 @@ a generation whose dex mod id starts with `champions` (the server registers `cha
 - nothing can terastallize.
 
 `src/test/champions.test.ts` runs every rule against the sim with `@pkmn/mods/champions` registered.
+`moddedGeneration(Dex, 'champions', Champions)` builds such a generation from any dex with a `mod`
+method, so a caller needs no `@pkmn` type casts; the test helper builds its own through it.
 
 ### Mega evolution (added 2026-10-27)
 
@@ -78,15 +80,25 @@ refuse to be taken.
 | | |
 | --- | --- |
 | switching, hazards, on-entry abilities | a battle is two actives plus the teams behind them; nothing leaves the field yet |
-| doubles beyond one Pokémon a side | redirection, ally effects, position. `gameType: 'doubles'` (added 2026-10-27) projects two Pokémon of a doubles battle facing each other, assuming every other slot is filled by a Pokémon outside the projection: spread moves take 0.75, screens take 2732/4096, a knockout does not end the battle, and anything whose answer depends on the unseen Pokémon refuses (a foe picked at random, hits split between foes, a Protect that moves last) |
+| the rest of doubles | Commander, and anything that needs a replacement sent in; both wait on switching. `gameType: 'doubles'` (added 2026-10-27) fields one or two Pokémon a side. A side with one stands for a doubles side whose partner is outside the projection: spread moves count that partner, screens take 2732/4096, a knockout does not end the battle, and anything whose answer depends on the unseen Pokémon refuses (a foe picked at random, hits split between foes, a Protect that moves last). A side with two (added 2026-10-29) is all seen: single-target moves name their target and turn to the other foe as the sim does, and a bystander's ability or item must be supported and must not reach past its holder. A damaging spread move into two or three seen Pokémon (added 2026-10-29) tries, rolls and hits each in the sim's order, and a side with both Pokémon seen and none left ends the battle. Follow Me, Rage Powder, Lightning Rod and Storm Drain draw single-target moves, and Helping Hand boosts a partner still to act (added 2026-10-29). Wide Guard and Quick Guard guard a side, and Victory Star, Friend Guard and Pastel Veil answer for a partner (added 2026-10-29). Status moves into several Pokémon, Battery, Power Spot, Steely Spirit, Sweet Veil and Aroma Veil (added 2026-10-29). Ally Switch, Symbiosis and Flower Veil (added 2026-10-29); Flower Gift is inert, since no Cherrim exists here |
 | move-calling moves | Metronome, Sleep Talk, Assist, Copycat, Mirror Move, Me First, Nature Power. Refused by name, permanently: the move that resolves is drawn from a pool at runtime, so the input model stops applying |
 | uncertainty over sets | see below — this is the one that gets misread |
-| product queries over a projection | a debug renderer is in; KO chance, damage ranges and survival curves are the layer above and come later |
+| product queries over a projection | a debug renderer is in, and `probabilityWhere` with `over`/`fallen` over a line (2026-10-29). KO chance, damage ranges and survival curves as named answers are the layer above and come later |
+| Struggle | a Pokémon whose chosen move has no PP left is refused when the turn starts; the sim would have it Struggle |
 
-Chaining past one turn works — select a battle out of a projection and project it again — but only as
-far as no line needs a replacement sent in. A faint ends the useful part of that line in v1. What a turn
-leaves behind carries into the next: a choice item's lock rules out every other move, an eaten berry is
-gone with `lastItem` set, and a screen set with Light Clay counts down from eight.
+Chaining past one turn works — `nextTurn(state, {p1, p2})` names the next turn's moves on a projected
+state, and `projectLine(battle, plan, turns)` runs a whole line (both added 2026-10-29) — but only as far
+as no line needs a replacement sent in. A faint ends the useful part of that line in v1: `nextTurn`
+refuses a state waiting on one, and `projectLine` carries such an outcome forward as ended. What a turn
+leaves behind carries into the next: PP spent, a mega evolution (a second one from the same side is
+refused), a choice item's lock rules out every other move, an eaten berry is gone with `lastItem` set,
+and a screen set with Light Clay counts down from eight. `nextTurn` translates move names through the
+same `sideActions` that `resolve` uses, so the two cannot disagree on what a name means.
+
+Before `nextTurn`, a caller naming the next turn's moves had to respec the battle through `resolve`,
+which refilled PP; a Klefki stalling Mega Staraptor ran forever on Close Combat until its 8 PP were capped
+by hand. `src/spec/next.test.ts` checks a chained turn against a respec into the same state and that
+respec against the sim.
 
 ## Defaults are completion, not uncertainty
 
@@ -149,7 +161,9 @@ from each are in `MILESTONE-1.md`.
 
 - **The analysis layer.** Raw distribution plus a debug renderer, no product queries. A renderer earns
   its keep *during* correctness work in a way a product query does not, and `dmg`'s `result.ts` is the
-  cautionary case for baking an answer shape in early.
+  cautionary case for baking an answer shape in early. Loosened 2026-10-29 at the owner's ask, after
+  hand-driving a multi-turn Champions line: `projectLine` returns raw per-turn distributions, and the
+  only queries are `probabilityWhere` and the `over`/`fallen` predicates. No answer shape is baked in.
 - **What a battle inside a projection carries** where the input's action was — the action that
   produced it, as telemetry. It must not key the merge, and the merge key is a mapped type over
   fields classified keyed or telemetry so that this is a compile error rather than a discipline.

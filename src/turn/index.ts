@@ -38,7 +38,7 @@ export {
 
 export {actionSpeed, boosted, consultedForSpeed} from './speed';
 
-export {AIMS, UNAIMED, attacked, targeting, type Aim, type Targeting} from './target';
+export {AIMS, UNAIMED, alliesOf, attacked, foesOf, targeting, unseen, type Aim, type Targeting} from './target';
 
 export {projectTurn} from './turn';
 

@@ -181,6 +181,12 @@ export function probabilityOf<T>(distribution: Distribution<T>, outcome: Outcome
   return rational(outcome.weight, distribution.total);
 }
 
+export function probabilityWhere<T>(distribution: Distribution<T>, test: (value: T) => boolean): Rational {
+  let carried = 0n;
+  for (const outcome of distribution.outcomes.values()) if (test(outcome.value)) carried += outcome.weight;
+  return rational(carried, distribution.total);
+}
+
 export function weightOfOutcomes<T>(distribution: Distribution<T>): bigint {
   let carried = 0n;
   for (const outcome of distribution.outcomes.values()) carried += outcome.weight;

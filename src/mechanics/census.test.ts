@@ -1,7 +1,8 @@
 import {SIGNATURES, TABLES, entryFor, onlyLogs, participatesIn, sitesOf} from '../test/census';
 import {gen} from '../test/dex';
+import {championsGen} from '../test/champions';
 import {CONSULTED} from './consult';
-import {HOOKS, declaredHooks, type Hook} from './hooks';
+import {HOOKS, declaredHooks, type Hook, type Participation} from './hooks';
 import {ITEMS} from './items';
 import {resolve} from '../spec';
 import {participant} from '../state';
@@ -19,6 +20,58 @@ function readsAbility(kind: string, id: string, ability: string): boolean {
 const READ_BY_ITEMS: {readonly [entry: string]: {readonly ability: string; readonly hooks: readonly Hook[]}} = {
   'ability "gluttony"': {ability: 'gluttony', hooks: ['hit', 'residual', 'self']},
 };
+
+const KEPT_TO_ITS_HOLDER: {readonly [entry: string]: string} = {
+  'ability "magnetpull"': 'traps, and nothing switches within a turn',
+  'ability "noguard"': 'answers only a move used by or aimed at its holder',
+  'ability "unaware"': 'answers only a move used by or aimed at its holder',
+  'ability "unnerve"': 'is read off every standing foe wherever eating is asked',
+  'ability "flowergift"': 'does anything only for a Cherrim, and neither gen 9 nor Champions has one',
+  'ability "sapsipper"': "answers an ally's Grass move aimed at its side, and the only such moves aim at the party, which targeting refuses",
+  'condition "reflect"': 'is consulted as the target side condition',
+  'condition "lightscreen"': 'is consulted as the target side condition',
+  'condition "auroraveil"': 'is consulted as the target side condition',
+};
+
+const REACHING = /^on(Ally|Any|Foe)/;
+
+const REDIRECTING = /RedirectTarget(Priority)?$/;
+
+const ALLIED = new Set(SIGNATURES.allied.flatMap(signature => signature.names));
+
+const SWITCHING_IN = 'onAnySwitchIn';
+
+const COPYING = /^on(FoeAfterBoost|AnyAfterMove|AnyAfterMega|AnyAfterTerastallization)$/;
+
+function accountedFor(participation: Participation, name: string): boolean {
+  const declared = declaredHooks(participation);
+  if (declared.includes('redirect') && REDIRECTING.test(name)) return true;
+  if (declared.includes('copy') && COPYING.test(name)) return true;
+  if (declared.includes('inherit') && name === 'onAllyFaint') return true;
+  if (declared.includes('allied') && ALLIED.has(name.replace(/Priority$/, ''))) return true;
+  return name.replace(/Priority$/, '') === SWITCHING_IN;
+}
+
+function reachingHandlers(kind: string, id: string): readonly string[] {
+  const entry = entryFor(kind, id) as {readonly [name: string]: unknown} | undefined;
+  return Object.keys(entry ?? {}).filter(name => REACHING.test(name) && !onlyLogs(entry?.[name]));
+}
+
+function reachesPastItsHolder(kind: string, id: string): boolean {
+  return reachingHandlers(kind, id).length > 0;
+}
+
+function undeclaredReach(): readonly string[] {
+  const offenders: string[] = [];
+  for (const {kind, table} of TABLES) {
+    for (const [id, participation] of Object.entries(table)) {
+      const named = `${kind} "${id}"`;
+      if (participation.reaches !== undefined || KEPT_TO_ITS_HOLDER[named] !== undefined) continue;
+      if (reachingHandlers(kind, id).some(name => !accountedFor(participation, name))) offenders.push(named);
+    }
+  }
+  return offenders.sort();
+}
 
 function refuses(move: string): boolean {
   try {
@@ -62,6 +115,13 @@ describe('nothing in the tables is called inert for a hook the dex says it parti
     expect(participatesIn(entryFor('ability', 'chlorophyll')!, SIGNATURES.speed)).toBe(true);
     expect(participatesIn(entryFor('item', 'loadeddice')!, SIGNATURES.hits)).toBe(true);
     expect(participatesIn(entryFor('ability', 'sandstream')!, SIGNATURES.start)).toBe(true);
+    expect(participatesIn(entryFor('ability', 'scrappy')!, SIGNATURES.immunity)).toBe(true);
+    expect(participatesIn(entryFor('ability', 'mindseye')!, SIGNATURES.immunity)).toBe(true);
+    expect(participatesIn(entryFor('item', 'ringtarget')!, SIGNATURES.immunity)).toBe(true);
+    expect(participatesIn(entryFor('ability', 'lightningrod')!, SIGNATURES.redirect)).toBe(true);
+    expect(participatesIn(entryFor('condition', 'followme')!, SIGNATURES.redirect)).toBe(true);
+    expect(participatesIn(entryFor('ability', 'friendguard')!, SIGNATURES.allied)).toBe(true);
+    expect(participatesIn(entryFor('ability', 'pastelveil')!, SIGNATURES.allied)).toBe(true);
   });
 
   it('does not mistake an unrelated handler of the same name for participation', () => {
@@ -111,6 +171,19 @@ describe('nothing in the tables is called inert for a hook the dex says it parti
   it('finds the items that read such a flag, so a gate that never opens is not mistaken for one that is shut', () => {
     expect(readsAbility('item', 'figyberry', 'gluttony')).toBe(true);
     expect(readsAbility('item', 'sitrusberry', 'gluttony')).toBe(false);
+  });
+
+  it('declares every entry whose handlers reach a Pokemon other than its holder', () => {
+    expect(undeclaredReach()).toEqual([]);
+  });
+
+  it('has no Cherrim in any generation it answers for, so Flower Gift stays inert', () => {
+    expect([gen.species.get('Cherrim'), championsGen.species.get('Cherrim')]).toEqual([undefined, undefined]);
+  });
+
+  it('finds handlers that reach past their holder, so a clean sweep is not an empty one', () => {
+    expect(reachesPastItsHolder('ability', 'friendguard')).toBe(true);
+    expect(reachesPastItsHolder('ability', 'pressure')).toBe(false);
   });
 
   it('finds the moves the exemptions are gated on, so an empty gate is not mistaken for a closed one', () => {

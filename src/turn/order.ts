@@ -34,10 +34,13 @@ export function priorityOf(battle: Battle, place: Participant, move: Move): numb
 
 export type Rank = {
   readonly place: Participant;
+  readonly order: number;
   readonly priority: number;
   readonly fraction: number;
   readonly speed: number;
 };
+
+export const MOVE_ORDER = 200;
 
 function fractionKey(fraction: number): string {
   return String(fraction);
@@ -84,18 +87,18 @@ export function ranks(battle: Battle): Distribution<readonly Rank[]> {
     const priority = movePriority(battle, place);
     const speed = actionSpeed(battle, place);
     ranked = flatMap(ranked, ranksKey, prefix =>
-      map(fractionalPriority(battle, place), ranksKey, fraction => [...prefix, {place, priority, fraction, speed}])
+      map(fractionalPriority(battle, place), ranksKey, fraction => [...prefix, {place, order: MOVE_ORDER, priority, fraction, speed}])
     );
   }
   return ranked;
 }
 
 function tiedWith(a: Rank, b: Rank): boolean {
-  return a.priority === b.priority && a.fraction === b.fraction && a.speed === b.speed;
+  return a.order === b.order && a.priority === b.priority && a.fraction === b.fraction && a.speed === b.speed;
 }
 
 function tiedGroups(ranked: readonly Rank[]): readonly (readonly Rank[])[] {
-  const sorted = [...ranked].sort((a, b) => b.priority - a.priority || b.fraction - a.fraction || b.speed - a.speed);
+  const sorted = [...ranked].sort((a, b) => a.order - b.order || b.priority - a.priority || b.fraction - a.fraction || b.speed - a.speed);
   const groups: Rank[][] = [];
   for (const rank of sorted) {
     const last = groups[groups.length - 1];
@@ -118,13 +121,17 @@ export function permutations<T>(items: readonly T[]): readonly (readonly T[])[] 
   return all;
 }
 
-function ordered(ranked: readonly Rank[]): Distribution<Ordering> {
-  let distribution = certain<Ordering>([], orderingKey);
+function rankedKey(ranked: readonly Rank[]): string {
+  return orderingKey(ranked.map(rank => rank.place));
+}
+
+export function rankedOrder(ranked: readonly Rank[]): Distribution<readonly Rank[]> {
+  let distribution = certain<readonly Rank[]>([], rankedKey);
   for (const group of tiedGroups(ranked)) {
-    distribution = flatMap(distribution, orderingKey, prefix =>
+    distribution = flatMap(distribution, rankedKey, prefix =>
       evenly(
-        permutations(group.map(rank => rank.place)).map(order => [...prefix, ...order]),
-        orderingKey
+        permutations(group).map(order => [...prefix, ...order]),
+        rankedKey
       )
     );
   }
@@ -132,5 +139,9 @@ function ordered(ranked: readonly Rank[]): Distribution<Ordering> {
 }
 
 export function actionOrder(battle: Battle): Distribution<Ordering> {
-  return flatMap(ranks(battle), orderingKey, ordered);
+  return flatMap(ranks(battle), orderingKey, ranked => map(rankedOrder(ranked), orderingKey, order => order.map(rank => rank.place)));
+}
+
+export function rankedActions(battle: Battle): Distribution<readonly Rank[]> {
+  return flatMap(ranks(battle), rankedKey, rankedOrder);
 }

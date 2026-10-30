@@ -38,18 +38,21 @@ function counterMax(battle: Battle): number {
   return declared;
 }
 
-function raised(battle: Battle, place: Participant, move: Move): Battle {
+export function stallRaised(battle: Battle, place: Participant, move: Move): Battle {
   const gen = battle.build.gen;
   const cause = `the move "${move.name}"`;
   const stall = getCondition(vitalsAt(battle, place).volatiles, STALL);
-  const shielded = writeAt(battle, borneAt('volatile', place), fresh(gen, PROTECTION), cause);
   if (stall === undefined) {
-    return writeAt(shielded, borneAt('volatile', place), condition(STALL, {...fresh(gen, STALL).state, counter: FIRST_COUNTER}), cause);
+    return writeAt(battle, borneAt('volatile', place), condition(STALL, {...fresh(gen, STALL).state, counter: FIRST_COUNTER}), cause);
   }
   const current = counter(stall, 'counter') ?? 1;
   const next = current < counterMax(battle) ? current * COUNTER_STEP : current;
   const duration = fresh(gen, STALL).state['duration'];
-  return writeAt(shielded, borneAt('volatile', place), condition(STALL, {...stall.state, counter: next, ...(duration === undefined ? {} : {duration})}), cause);
+  return writeAt(battle, borneAt('volatile', place), condition(STALL, {...stall.state, counter: next, ...(duration === undefined ? {} : {duration})}), cause);
+}
+
+function raised(battle: Battle, place: Participant, move: Move): Battle {
+  return stallRaised(writeAt(battle, borneAt('volatile', place), fresh(battle.build.gen, PROTECTION), `the move "${move.name}"`), place, move);
 }
 
 export type Stalling = {

@@ -1,5 +1,7 @@
 export {oracleScenario} from './adapt';
 
+export {cachedEnumeration, registerMod} from './cache';
+
 export {
   MAX_SHUFFLE_LENGTH,
   ScriptedRng,

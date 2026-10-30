@@ -1,4 +1,4 @@
-import {PARTNER_CHOICE, buildBattle, type OracleScenario} from './scenario';
+import {PARTNER_CHOICE, buildBattle, partnered, type OracleScenario, type SecondaryRolls} from './scenario';
 import {ScriptedRng, installScriptedRng, type Decision, type TiePolicy} from './rng';
 import {snapshotBattle, snapshotKey, type BattleSnapshot} from './snapshot';
 import {ONE, add, equals, multiply, reduce, toNumber, type Rational} from '../../probability';
@@ -16,6 +16,10 @@ export function pathWeight(decisions: readonly Decision[]): Rational {
   return weight;
 }
 
+function withPartnerChoice(scenario: OracleScenario, side: 'p1' | 'p2', choice: string): string {
+  return partnered(scenario, side) ? `${choice}, ${PARTNER_CHOICE}` : choice;
+}
+
 export type TurnRun = {
   readonly snapshot: BattleSnapshot;
   readonly decisions: readonly Decision[];
@@ -23,12 +27,12 @@ export type TurnRun = {
   readonly protocol: readonly string[];
 };
 
-export function runTurn(scenario: OracleScenario, path: readonly number[] = [], ties: TiePolicy = 'branch'): TurnRun {
-  const battle = buildBattle(scenario);
+export function runTurn(scenario: OracleScenario, path: readonly number[] = [], ties: TiePolicy = 'branch', rolls: SecondaryRolls = 'grouped'): TurnRun {
+  const battle = buildBattle(scenario, rolls);
   const rng = new ScriptedRng(path);
   installScriptedRng(battle, rng, ties);
-  const [p1, p2] = scenario.gameType === 'doubles' ? scenario.choices.map(choice => `${choice}, ${PARTNER_CHOICE}`) : scenario.choices;
-  battle.makeChoices(p1, p2);
+  const [p1, p2] = scenario.choices;
+  battle.makeChoices(withPartnerChoice(scenario, 'p1', p1), withPartnerChoice(scenario, 'p2', p2));
   if (rng.unconsumed > 0) {
     throw new Error(`oracle: ${rng.unconsumed} of ${path.length} scripted decisions were never reached`);
   }
@@ -57,11 +61,13 @@ export type OracleDistribution = {
 export type EnumerateOptions = {
   readonly maxRuns?: number;
   readonly ties?: TiePolicy;
+  readonly rolls?: SecondaryRolls;
 };
 
 export function enumerateTurn(scenario: OracleScenario, options: EnumerateOptions = {}): OracleDistribution {
   const maxRuns = options.maxRuns ?? 50_000;
   const ties = options.ties ?? 'branch';
+  const rolls = options.rolls ?? 'grouped';
   const merged = new Map<string, {snapshot: BattleSnapshot; probability: Rational; paths: number}>();
   let runs = 0;
   let leaves = 0;
@@ -69,7 +75,7 @@ export function enumerateTurn(scenario: OracleScenario, options: EnumerateOption
   const explore = (prefix: readonly number[]): void => {
     runs++;
     if (runs > maxRuns) throw new Error(`oracle: enumeration exceeded ${maxRuns} runs`);
-    const run = runTurn(scenario, prefix, ties);
+    const run = runTurn(scenario, prefix, ties, rolls);
     const frontier = run.decisions[prefix.length];
     if (frontier === undefined) {
       leaves++;

@@ -1,3 +1,4 @@
+import type {BoostID} from '@pkmn/data';
 import type {Commitment} from './action';
 import type {BattleBuild, MoveBuild, PokemonBuild, SideBuild} from './build';
 import {moveBuild, teamMember} from './build';
@@ -9,6 +10,7 @@ export type ActiveMove = {
   readonly user: Participant;
   readonly ignoresAbility: boolean;
   readonly standing: readonly Participant[];
+  readonly pending: readonly Participant[];
 };
 
 export type BattleState = {
@@ -33,9 +35,54 @@ export function withoutActive<T extends BattleState>(state: T): T {
   return rest as T;
 }
 
+export type Reorder = {
+  readonly slot: TeamSlot;
+  readonly order: number;
+  readonly repeat: boolean;
+};
+
+export type Copy = {
+  readonly holder: TeamSlot;
+  readonly stat: BoostID;
+  readonly stages: number;
+};
+
 export type Battle = BattleState & {
   readonly commitment: Commitment;
+  readonly reordering?: readonly Reorder[];
+  readonly moved?: readonly TeamSlot[];
+  readonly copying?: readonly Copy[];
 };
+
+export function withCopy(battle: Battle, copy: Copy): Battle {
+  return {...battle, copying: [...(battle.copying ?? []), copy]};
+}
+
+export function withoutCopying(battle: Battle): Battle {
+  if (battle.copying === undefined) return battle;
+  const {copying: _cleared, ...rest} = battle;
+  return rest;
+}
+
+export function withMoved(battle: Battle, slot: TeamSlot): Battle {
+  return {...battle, moved: [...(battle.moved ?? []), slot]};
+}
+
+export function withoutMoved(battle: Battle): Battle {
+  if (battle.moved === undefined) return battle;
+  const {moved: _cleared, ...rest} = battle;
+  return rest;
+}
+
+export function withReorder(battle: Battle, change: Reorder): Battle {
+  return {...battle, reordering: [...(battle.reordering ?? []), change]};
+}
+
+export function withoutReordering(battle: Battle): Battle {
+  if (battle.reordering === undefined) return battle;
+  const {reordering: _cleared, ...rest} = battle;
+  return rest;
+}
 
 export type ResolvedBattle = BattleState & {
   readonly producedBy: Commitment;

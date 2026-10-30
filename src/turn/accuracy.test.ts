@@ -21,7 +21,7 @@ function projected(spec: BattleSpec): number | true {
 }
 
 function asked(spec: BattleSpec): number | null {
-  const run = runTurn(oracleScenario(resolve(spec)));
+  const run = runTurn(oracleScenario(resolve(spec)), [], 'branch', 'rolled');
   for (const decision of run.decisions) {
     if (decision.point.kind === 'chance' && decision.point.denominator === 100) return decision.point.numerator;
   }

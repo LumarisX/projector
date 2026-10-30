@@ -5,6 +5,7 @@ import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
 import {fainted, places, vitalsAt, withVitalsAt} from '../state';
 import {mended} from './heal';
+import {symbiotic} from './symbiosis';
 
 function heldBy(battle: Battle, place: Participant): readonly ID[] {
   const vitals = vitalsAt(battle, place);
@@ -25,7 +26,7 @@ function refuseCures(battle: Battle, place: Participant): void {
 export function eatenAt(battle: Battle, place: Participant): Battle {
   const vitals = vitalsAt(battle, place);
   if (vitals.item === null) return battle;
-  return withVitalsAt(battle, place, {...vitals, item: null, lastItem: vitals.item});
+  return symbiotic(withVitalsAt(battle, place, {...vitals, item: null, lastItem: vitals.item}), place);
 }
 
 function eating(battle: Battle, place: Participant, entry: Participation): Battle {

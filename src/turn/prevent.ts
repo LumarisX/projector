@@ -5,7 +5,7 @@ import type {Distribution} from '../probability';
 import {branch, certain, evenly, flatMap, map} from '../probability';
 import {refuse} from '../refuse';
 import type {Battle, Participant, Where} from '../state';
-import {borneAt, buildAt, clearAt, condition, readAt, vitalsAt, vitalsKey, writeAt} from '../state';
+import {actionAt, borneAt, buildAt, clearAt, condition, pp, readAt, vitalsAt, vitalsKey, writeAt} from '../state';
 import {damageKey} from './damage';
 import {endured, struck} from './endure';
 import {boosted} from './speed';
@@ -121,6 +121,9 @@ function interfered(battle: Battle, place: Participant, interferer: Interferer, 
 }
 
 export function chosen(battle: Battle, place: Participant, move: Move): void {
+  if (pp(vitalsAt(battle, place), actionAt(battle.commitment, place).slot) === 0) {
+    refuse(`the move "${move.name}" has no pp left, so it could not have been chosen; a Pokemon out of pp Struggles, which this does not model`);
+  }
   if (unselectableByRule(battle.build.gen, move, vitalsAt(battle, place).activeTurns)) {
     refuse(`"${move.name}" can be chosen only on its user's first turn out under these rules, which this refuses rather than answering anyway`);
   }

@@ -1,5 +1,5 @@
 import type {ID} from '@pkmn/data';
-import {counter, getCondition, maxhp, type ConditionState} from '../state';
+import {counter, getCondition, maxhp, vitalsAt, type ConditionState} from '../state';
 import {refuse} from '../refuse';
 import {modify} from './arithmetic';
 import {
@@ -18,11 +18,20 @@ import {
   type Residue,
   type Table,
 } from './hooks';
-import {acrossSides, attacking, defending, grounded, hasAbility, ownConditions, selfBuild, selfDirected, selfVitals, type Scope} from './scope';
-import {CONFUSION, FREEZE, HAIL, SANDSTORM, SLEEP, typeBlocks} from './status';
+import {acrossSides, attacking, defending, grounded, hasAbility, ownConditions, selfBuild, selfDirected, selfVitals, type Engagement, type Scope} from './scope';
+import {CONFUSION, FREEZE, HAIL, POWDER, SANDSTORM, SLEEP, typeBlocks} from './status';
 import {CHAMPIONS_FULL_PARALYSIS, CHAMPIONS_STAYS_FROZEN, playsChampions} from './rules';
 
 const WEAKENED_BY_GRASS: readonly string[] = ['earthquake', 'bulldoze', 'magnitude'];
+
+const SPREAD_AIMS: readonly string[] = ['allAdjacent', 'allAdjacentFoes'];
+const HELPING_HAND = 'helpinghand' as ID;
+
+const HELPED = 1.5;
+
+function helped(view: Engagement): number {
+  return counter(getCondition(selfVitals(attacking(view)).volatiles, HELPING_HAND), 'multiplier') ?? HELPED;
+}
 
 const REFLECT = 'reflect' as ID;
 
@@ -140,7 +149,7 @@ function lockedOut(view: Scope, wanted: string): boolean {
   return wanted !== locked;
 }
 
-const NEUTRAL = ['trickroom', 'stealthrock', 'spikes', 'toxicspikes', 'stickyweb', 'gastroacid', 'stall'];
+const NEUTRAL = ['trickroom', 'stealthrock', 'spikes', 'toxicspikes', 'stickyweb', 'gastroacid', 'stall', 'allyswitch'];
 
 const neutral: {[id: string]: Participation} = {};
 for (const id of NEUTRAL) neutral[id] = INERT;
@@ -156,6 +165,14 @@ export const CONDITIONS: Table = {
   slp: ASLEEP,
   confusion: CONFUSED,
   flinch: {prevents: () => ({stops: ALWAYS})},
+  followme: {redirects: (view, user, move) => (user.side !== view.self.side ? {priority: 1, aim: move.target} : null)},
+  ragepowder: {
+    redirects: (view, user, move) =>
+      user.side !== view.self.side && !typeBlocks(view.state.build.gen.num, POWDER, vitalsAt(view.state, user).types)
+        ? {priority: 1, aim: move.target}
+        : null,
+  },
+  helpinghand: {damageOrder: 10, basePower: view => chained(Math.trunc(helped(view) * 4096))},
   taunt: {
     disables: (_view, move) => tauntedOut(move),
     prevents: (_view, move) => (tauntedOut(move) ? {stops: ALWAYS} : null),
@@ -201,7 +218,8 @@ export const CONDITIONS: Table = {
   },
   substitute: {unreviewed: ['hit', 'boost']},
   protect: {shields: (_view, move) => move.flags['protect'] === 1},
-  psychicterrain: {
+  wideguard: {shields: (_view, move) => move.flags['protect'] === 1 && SPREAD_AIMS.includes(move.target)},
+  quickguard: {shields: (_view, move, priority) => move.flags['protect'] === 1 && priority > 0},  psychicterrain: {
     blocksMove: (view, move, priority) => acrossSides(view) && priority > 0 && move.target !== 'self' && grounded(defending(view)),
     damageOrder: 6,
     basePower: (view, move) => (move.type === 'Psychic' && grounded(attacking(view)) ? chained(0x14cd) : null),

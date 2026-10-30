@@ -1,3 +1,4 @@
+export * from './line';
 export * from './mechanics';
 export * from './spec';
 export * from './turn';
@@ -20,6 +21,7 @@ export {
   marginal,
   multiply,
   probabilityOf,
+  probabilityWhere,
   rational,
   reduce,
   support,

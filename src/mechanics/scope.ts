@@ -104,6 +104,14 @@ export function hasAbility(view: Scope, id: ID): boolean {
   return selfVitals(view).ability.id === id && !ignoringAbility(view);
 }
 
+const PLUS = 'plus' as ID;
+
+const MINUS = 'minus' as ID;
+
+export function plusOrMinus(view: Scope): boolean {
+  return hasAbility(view, PLUS) || hasAbility(view, MINUS);
+}
+
 export function holds(view: Scope, id: ID): boolean {
   return selfVitals(view).item?.id === id;
 }

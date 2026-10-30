@@ -54,8 +54,7 @@ export function blocksCrit(battle: Battle, place: Participant, target: Participa
   return blockedBy(view).some(entry => entry.blocksCrit?.(view, move) ?? false);
 }
 
-export function critical(battle: Battle, place: Participant, move: Move): Distribution<boolean> {
-  const target = attacked(battle, place, move);
+export function critical(battle: Battle, place: Participant, move: Move, target: Participant = attacked(battle, place, move)): Distribution<boolean> {
   if (blocksCrit(battle, place, target, move)) return certain(false, critKey);
   if (move.willCrit === true) return certain(true, critKey);
   if (move.willCrit === false) return certain(false, critKey);

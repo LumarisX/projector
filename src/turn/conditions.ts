@@ -79,6 +79,19 @@ export function settingOf(move: Move): Setting | null {
   return {kind, id: toID(String(declared[kind]))};
 }
 
+export type Share = readonly [number, number];
+
+export function healingOf(move: Move): Share | null {
+  const declared = move as unknown as Declared;
+  const share = declared['heal'];
+  if (share === undefined || move.category !== 'Status') return null;
+  for (const field of EFFECT_FIELDS) {
+    if (field === 'heal' || declared[field] === undefined) continue;
+    refuse(`the move "${move.name}" also sets "${field}", which this does not model`);
+  }
+  return share as Share;
+}
+
 export function boostingOf(move: Move): BoostTable | null {
   const declared = move as unknown as Declared;
   if (declared['boosts'] === undefined) return null;
@@ -101,7 +114,7 @@ export function inflictingOf(move: Move): ID | null {
   return toID(status);
 }
 
-export const PRIMARY_VOLATILES: readonly string[] = ['confusion', 'focusenergy', 'gastroacid', 'taunt'];
+export const PRIMARY_VOLATILES: readonly string[] = ['confusion', 'focusenergy', 'gastroacid', 'taunt', 'followme', 'ragepowder', 'helpinghand'];
 
 const ENDS_ABILITY: readonly string[] = ['gastroacid'];
 

@@ -1,6 +1,6 @@
 import type {ID, Move} from '@pkmn/data';
 import {chain, consultedIn, engagement, modify, truncate} from '../mechanics';
-import type {Consulted, Engagement, Participation, Role} from '../mechanics';
+import type {AccuracyHook, Consulted, Engagement, Participation, Role} from '../mechanics';
 import type {Distribution} from '../probability';
 import {branch, certain} from '../probability';
 import {refuse} from '../refuse';
@@ -26,14 +26,42 @@ function watchedBy(view: Engagement, role: Role): readonly Participation[] {
     .map(({entry}) => entry);
 }
 
+type Sharpening = {
+  readonly order: number;
+  readonly hook: AccuracyHook | undefined;
+  readonly allied: boolean;
+};
+
+const UNORDERED_CHAIN = 2;
+
+function sharpening(view: Engagement): readonly Sharpening[] {
+  const own = consultedForAccuracy(view).map(({entry, role}) => ({
+    order: entry.accuracyOrder ?? 0,
+    hook: role === 'attacker' ? entry.sourceAccuracy : entry.accuracy,
+    allied: false,
+  }));
+  const allied = consultedIn(view, 'allied')
+    .filter(({role}) => role === 'attackerAlly')
+    .map(({entry}) => ({order: entry.accuracyOrder ?? 0, hook: entry.allyAccuracy, allied: true}));
+  return [...own, ...allied].sort((a, b) => b.order - a.order);
+}
+
 function modified(view: Engagement, move: Move, accuracy: number): number {
   let modifier = 1;
   let value = accuracy;
-  for (const {entry, role} of consultedForAccuracy(view)) {
-    const effect = (role === 'attacker' ? entry.sourceAccuracy : entry.accuracy)?.(view, move, value) ?? null;
+  let chained = 0;
+  let fromAnAlly = false;
+  for (const {hook, allied} of sharpening(view)) {
+    const effect = hook?.(view, move, value) ?? null;
     if (effect === null) continue;
-    if (effect.kind === 'chain') modifier = chain(modifier, effect.modifier);
-    else value = effect.value;
+    if (effect.kind === 'chain') {
+      modifier = chain(modifier, effect.modifier);
+      chained++;
+      fromAnAlly = fromAnAlly || allied;
+    } else value = effect.value;
+  }
+  if (fromAnAlly && chained > UNORDERED_CHAIN) {
+    refuse(`an ally's accuracy modifier joins ${chained - 1} others on "${move.name}", and their order is decided by speed, which this does not model`);
   }
   return modifier === 1 ? value : modify(value, modifier);
 }
@@ -85,8 +113,7 @@ function turnedAway(view: Engagement, move: Move): boolean {
   return watchedBy(view, 'attacker').some(entry => entry.turnsAway?.(view, move) ?? false);
 }
 
-export function lands(battle: Battle, place: Participant, move: Move): Distribution<boolean> {
-  const target = attacked(battle, place, move);
+export function lands(battle: Battle, place: Participant, move: Move, target: Participant = attacked(battle, place, move)): Distribution<boolean> {
   const view = engagement(battle, place, target);
   if (turnedAway(view, move)) return certain(false, String);
   const accuracy = moveAccuracy(battle, place, target, move);

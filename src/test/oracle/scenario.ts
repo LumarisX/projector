@@ -1,5 +1,5 @@
 import {Battle, Dex, toID} from '@pkmn/sim';
-import type {Format, ID, PokemonSet, SparseBoostsTable, StatsTable} from '@pkmn/sim';
+import type {BattleActions, Format, ID, Pokemon, PokemonSet, SparseBoostsTable, StatsTable} from '@pkmn/sim';
 
 export type OracleSet = {
   readonly name: string;
@@ -59,6 +59,8 @@ export const SOURCE_DEPENDENT: readonly string[] = [
 export type OracleSide = {
   readonly team: readonly OracleSet[];
   readonly state?: ActiveState;
+  readonly allyState?: ActiveState;
+  readonly paired?: boolean;
   readonly conditions?: readonly OracleCondition[];
 };
 
@@ -139,9 +141,9 @@ function toPokemonSet(set: OracleSet): PokemonSet {
   };
 }
 
-function applyActiveState(battle: Battle, side: 'p1' | 'p2', state: ActiveState): void {
-  const pokemon = battle[side].active[0];
-  if (!pokemon) throw new Error(`oracle setup: ${side} has no active Pokemon`);
+function applyActiveState(battle: Battle, side: 'p1' | 'p2', position: number, state: ActiveState): void {
+  const pokemon = battle[side].active[position];
+  if (!pokemon) throw new Error(`oracle setup: ${side} has no active Pokemon in position ${position}`);
 
   if (state.hp !== undefined) {
     pokemon.hp = state.hp;
@@ -175,7 +177,7 @@ function applyActiveState(battle: Battle, side: 'p1' | 'p2', state: ActiveState)
     pokemon.activeMoveActions = state.activeTurns - 1;
   }
 
-  if (state.volatiles !== undefined) applyVolatiles(battle, side, state.volatiles);
+  if (state.volatiles !== undefined) applyVolatiles(battle, pokemon, side, state.volatiles);
 
   if (state.boosts !== undefined) {
     pokemon.setBoost(state.boosts);
@@ -203,9 +205,7 @@ function readBack(applied: {[key: string]: unknown} | undefined, wanted: OracleC
   }
 }
 
-function applyVolatiles(battle: Battle, side: 'p1' | 'p2', volatiles: readonly OracleCondition[]): void {
-  const pokemon = battle[side].active[0];
-  if (!pokemon) throw new Error(`oracle setup: ${side} has no active Pokemon`);
+function applyVolatiles(battle: Battle, pokemon: Pokemon, side: 'p1' | 'p2', volatiles: readonly OracleCondition[]): void {
   for (const volatile of volatiles) {
     const id = toID(volatile.id);
     if (!battle.dex.conditions.get(id).exists) {
@@ -273,6 +273,35 @@ function placeholderTargetsWithoutChance(battle: Battle): void {
   };
 }
 
+export type SecondaryRolls = 'grouped' | 'rolled';
+
+type Secondaries = BattleActions['secondaries'];
+
+type SecondaryEffect = NonNullable<Parameters<Secondaries>[3]['secondaries']>[number];
+
+const CERTAIN = 100;
+
+export function simSecondaries(battle: Battle): Secondaries {
+  return (Object.getPrototypeOf(battle.actions) as BattleActions).secondaries;
+}
+
+function rolledAsChances(battle: Battle): void {
+  const actions = battle.actions;
+  if (Object.prototype.hasOwnProperty.call(actions, 'secondaries')) return;
+  actions.secondaries = function (this: BattleActions, targets, source, move, moveData, isSelf) {
+    if (!moveData.secondaries) return;
+    for (const target of targets) {
+      if (target === false) continue;
+      const secondaries = this.battle.runEvent('ModifySecondaries', target, source, moveData, moveData.secondaries.slice()) as SecondaryEffect[];
+      for (const secondary of secondaries) {
+        const overflow = (secondary.boosts || secondary.self) && this.battle.gen <= 8;
+        const chance = secondary.chance === undefined ? CERTAIN : overflow ? secondary.chance % 256 : secondary.chance;
+        if (this.battle.randomChance(Math.min(chance, CERTAIN), CERTAIN)) this.moveHit(target, source, move, secondary, true, isSelf);
+      }
+    }
+  } as Secondaries;
+}
+
 function formatOf(scenario: OracleScenario): {formatid: ID; format?: Format} {
   const formatid = toID(scenario.formatid ?? (scenario.gameType === 'doubles' ? DOUBLES_FORMAT : DEFAULT_FORMAT));
   if (scenario.mod === undefined) return {formatid};
@@ -283,10 +312,19 @@ function formatOf(scenario: OracleScenario): {formatid: ID; format?: Format} {
   return {formatid, format: {...Dex.formats.get(formatid), mod} as Format};
 }
 
-export function buildBattle(scenario: OracleScenario): Battle {
+export function partnered(scenario: OracleScenario, side: 'p1' | 'p2'): boolean {
+  return scenario.gameType === 'doubles' && scenario[side].paired !== true;
+}
+
+function applySideState(battle: Battle, side: 'p1' | 'p2', spec: OracleSide): void {
+  if (spec.state) applyActiveState(battle, side, 0, spec.state);
+  if (spec.allyState) applyActiveState(battle, side, 1, spec.allyState);
+}
+
+export function buildBattle(scenario: OracleScenario, rolls: SecondaryRolls = 'grouped'): Battle {
   const doubles = scenario.gameType === 'doubles';
-  const p1 = doubles ? withPartner(scenario.p1.team, SLOWEST_PARTNER) : scenario.p1.team;
-  const p2 = doubles ? withPartner(scenario.p2.team, SLOWER_PARTNER) : scenario.p2.team;
+  const p1 = partnered(scenario, 'p1') ? withPartner(scenario.p1.team, SLOWEST_PARTNER) : scenario.p1.team;
+  const p2 = partnered(scenario, 'p2') ? withPartner(scenario.p2.team, SLOWER_PARTNER) : scenario.p2.team;
   const battle = new Battle({
     ...formatOf(scenario),
     seed: SEED,
@@ -296,14 +334,15 @@ export function buildBattle(scenario: OracleScenario): Battle {
   });
   if (doubles && battle.gameType !== 'doubles') throw new Error(`oracle setup: "${battle.format.id}" is not a doubles format`);
   if (doubles) placeholderTargetsWithoutChance(battle);
+  if (rolls === 'grouped') rolledAsChances(battle);
 
   if (battle.requestState === 'teampreview') battle.makeChoices('default', 'default');
   if (battle.requestState !== 'move') {
     throw new Error(`oracle setup: battle is awaiting "${battle.requestState}" rather than a move`);
   }
 
-  if (scenario.p1.state) applyActiveState(battle, 'p1', scenario.p1.state);
-  if (scenario.p2.state) applyActiveState(battle, 'p2', scenario.p2.state);
+  applySideState(battle, 'p1', scenario.p1);
+  applySideState(battle, 'p2', scenario.p2);
   if (scenario.p1.conditions) applySideConditions(battle, 'p1', scenario.p1.conditions);
   if (scenario.p2.conditions) applySideConditions(battle, 'p2', scenario.p2.conditions);
   if (scenario.field) applyField(battle, scenario.field);

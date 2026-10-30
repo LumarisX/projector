@@ -96,14 +96,16 @@ export function takesStatus(view: Engagement, move: Move | null, status: ID): bo
   const vitals = selfVitals(defending(view));
   if (fainted(vitals) || vitals.status !== null) return false;
   if (typeBlocks(view.state.build.gen.num, status, vitals.types)) return false;
-  return !consulted(view).some(entry => entry.blocksStatus?.(view, move, status) ?? false);
+  if (consulted(view).some(entry => entry.blocksStatus?.(view, move, status) ?? false)) return false;
+  return !consultedIn(view, 'allied').some(({role, entry}) => role === 'targetAlly' && (entry.allyBlocksStatus?.(view, move, status) ?? false));
 }
 
 export function takesVolatile(view: Engagement, move: Move, volatile: ID): boolean {
   const vitals = selfVitals(defending(view));
   if (fainted(vitals) || hasCondition(vitals.volatiles, volatile)) return false;
   if (typeBlocks(view.state.build.gen.num, volatile, vitals.types)) return false;
-  return !consulted(view).some(entry => entry.blocksVolatile?.(view, move, volatile) ?? false);
+  if (consulted(view).some(entry => entry.blocksVolatile?.(view, move, volatile) ?? false)) return false;
+  return !consultedIn(view, 'allied').some(({role, entry}) => role === 'targetAlly' && (entry.allyBlocksVolatile?.(view, move, volatile) ?? false));
 }
 
 export function volatileStates(battle: Battle, volatile: ID): readonly State[] {

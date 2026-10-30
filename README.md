@@ -29,6 +29,8 @@ against rational. What you can call today:
 | ✅ `actionOrder(battle)` | the distribution of orders the declared actions resolve in, including speed ties |
 | ✅ `projectTurn(battle)` | a whole two-sided turn — ordering, both moves, then the residual step, ending where the sim's turn ends |
 | ✅ `residuals(battle)` | the end-of-turn step on its own: weather damage, the status chip, Leftovers and every duration ticking down |
+| ✅ `nextTurn(state, {p1, p2})` | the next turn of a projected state, its moves named the way a spec names them; PP, boosts, a mega evolution and everything else the turn left behind carry |
+| ✅ `projectLine(battle, plan, turns)` | a run of turns, one distribution per turn, a plan naming each turn's moves from the state it starts in; an outcome that has ended rides along unchanged |
 
 Gen 9 only, standard or Champions rules (a generation whose mod id starts with `champions`). One
 Pokémon a side: a singles battle, or two Pokémon of a doubles battle facing each other with
@@ -57,6 +59,17 @@ npm install @pkmn/dex
 ```
 
 Node 20+. Ships both ESM and CJS builds.
+
+For Champions rules, add `@pkmn/mods` and build the generation from its `champions` mod. Any mod id
+starting with `champions` plays Champions rules:
+
+```ts
+import {Dex} from '@pkmn/dex';
+import * as Champions from '@pkmn/mods/champions';
+import {moddedGeneration} from '@pdz/projector';
+
+const gen = moddedGeneration(Dex, 'champions', Champions);
+```
 
 ## Quick start
 
@@ -212,6 +225,38 @@ projection is exact for *that* battle — a different claim from exact for the m
 An unknown set is a mixture you assemble outside, by projecting each candidate and weighting the
 results.
 
+## Several turns
+
+A projected state is projectable again. `nextTurn` names its next moves, and `projectLine` runs that
+for as many turns as you ask, calling your plan once per state still going:
+
+```ts
+import {resolve, projectLine, ppLeft, fallen, over, probabilityWhere, participant, toNumber} from '@pdz/projector';
+
+const staraptor = participant(1, 0);
+
+const line = projectLine(
+  resolve({
+    gen,
+    p1: {team: {species: 'Klefki', ability: 'Prankster', item: 'Leftovers', moves: ['Iron Defense', 'Draining Kiss']}, action: 'Iron Defense'},
+    p2: {team: {species: 'Staraptor', item: 'Staraptite', moves: ['Close Combat', 'Brave Bird']}, action: {move: 'Close Combat', mega: true}},
+  }),
+  state => ({
+    p1: state.vitals.turn <= 3 ? 'Iron Defense' : 'Draining Kiss',
+    p2: ppLeft(state, staraptor, 'Close Combat') > 0 ? 'Close Combat' : 'Brave Bird',
+  }),
+  30
+);
+
+const last = line[line.length - 1];
+toNumber(probabilityWhere(last, state => fallen(state, 1) && !fallen(state, 0)));
+```
+
+The plan is yours: the projector never picks a move. A line stops early once every outcome has
+`over` — a side `fallen`, or a Pokémon waiting on a replacement, which is not modelled. PP is spent
+and carried, so a plan that keeps choosing a move it has run dry is refused on the turn it chooses
+it; a Pokémon out of PP would Struggle, which is not modelled either.
+
 ## Refusals
 
 Anything outside the supported class **raises `Refused`** rather than returning a plausible number.
@@ -279,13 +324,20 @@ projection, never baked into it.
 
 ```sh
 npm run typecheck
-npm test              # jest --runInBand
+npm test              # jest on 4 workers, sim answers read from .oracle-cache
+npm run test:fresh    # empties .oracle-cache first, so every sim answer is enumerated again
 npm run build         # ESM + CJS
 ```
 
 Correctness is checked against `@pkmn/sim` with a fixed seed and forced branches, comparing whole
 distributions exactly rather than sampling them — exactly meaning rational against rational, with no
 tolerance anywhere. `src/test/golden.test.ts` is the named scenario that whole discipline exists for.
+
+Enumerating the sim is nearly all of the suite's time (a doubles turn: 12 ms to project, 7.6 s to
+enumerate), so `src/test/oracle/cache.ts` keeps each enumerated distribution in `.oracle-cache/`, keyed on
+the scenario handed to the sim, the oracle and probability sources, the data of any mod registered
+through `modded`, and the installed `@pkmn` versions. A change to any of those misses the cache. The
+projector side is never cached. `PROJECTOR_ORACLE_CACHE=off` bypasses it without emptying it.
 
 ## Design docs
 
