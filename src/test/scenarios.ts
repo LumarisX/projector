@@ -115,6 +115,21 @@ const DISABLED = 'could not have chosen';
 
 const CURED = 'does not model the cure';
 
+const ENTERED = 'the oracle cannot build a battle in which an entry ability has not already fired';
+
+const PARADOX_PAIRED =
+  'reads its weather or terrain and Booster Energy, and the oracle fires those before it applies boosts, so it is compared in src/test/paradox.test.ts rather than scattered';
+
+function knocksOutWith(ability: string, move = 'Tackle'): BattleSpec {
+  return battle(side(FAST, move, {ability}), {
+    team: [
+      {species: SLOW, ability: NEUTRAL, hp: 1},
+      {species: MID, ability: NEUTRAL, moves: ['Splash']},
+    ],
+    action: 'Splash',
+  });
+}
+
 const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   adaptability: {spec: attacks('Dragon Claw', {ability: 'Adaptability'})},
   aftermath: {spec: attacked('Tackle', {ability: 'Aftermath', hp: 1})},
@@ -167,15 +182,15 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   magnetpull: {spec: attacks('Tackle', {ability: 'Magnet Pull'}), inert: 'traps a foe, and nothing switches'},
   merciless: {spec: attacks('Tackle', {ability: 'Merciless'}, {status: 'psn'})},
   mindseye: {spec: attacked('Sand Attack', {ability: "Mind's Eye"})},
-  moxie: {
-    spec: battle(side(FAST, 'Tackle', {ability: 'Moxie'}), {
-      team: [
-        {species: SLOW, ability: NEUTRAL, hp: 1},
-        {species: MID, ability: NEUTRAL, moves: ['Splash']},
-      ],
-      action: 'Splash',
-    }),
-  },
+  moxie: {spec: knocksOutWith('Moxie')},
+  beastboost: {spec: knocksOutWith('Beast Boost')},
+  analytic: {spec: battle(side(SLOW, 'Dragon Claw', {ability: 'Analytic'}), side(FAST, 'Splash'))},
+  rivalry: {spec: attacks('Tackle', {ability: 'Rivalry', gender: 'M'}, {gender: 'F'})},
+  stakeout: {spec: attacks('Tackle', {ability: 'Stakeout'}), inert: 'boosts against a Pokemon that came in this turn, and nothing switches'},
+  chillingneigh: {spec: knocksOutWith('Chilling Neigh')},
+  grimneigh: {spec: knocksOutWith('Grim Neigh')},
+  asoneglastrier: {spec: knocksOutWith('As One (Glastrier)')},
+  asonespectrier: {spec: knocksOutWith('As One (Spectrier)')},
   multiscale: {spec: attacked('Dragon Claw', {ability: 'Multiscale'}, {hp: 100})},
   naturalcure: {spec: attacks('Tackle', {ability: 'Natural Cure', status: 'brn'}), inert: 'cures on switch-out, and nothing switches'},
   noability: {
@@ -204,10 +219,40 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   sandrush: {spec: race({ability: 'Sand Rush'}, MID, {weather: 'sandstorm'})},
   sandstream: {awaits: 'the oracle cannot build a battle in which an entry ability has not already fired'},
   drizzle: {awaits: 'the oracle cannot build a battle in which an entry ability has not already fired'},
+  electricsurge: {awaits: ENTERED},
+  grassysurge: {awaits: ENTERED},
+  mistysurge: {awaits: ENTERED},
+  psychicsurge: {awaits: ENTERED},
+  anticipation: {awaits: ENTERED},
+  costar: {awaits: ENTERED},
+  curiousmedicine: {awaits: ENTERED},
+  dauntlessshield: {awaits: ENTERED},
+  download: {awaits: ENTERED},
+  intrepidsword: {awaits: ENTERED},
+  embodyaspectcornerstone: {awaits: ENTERED},
+  embodyaspecthearthflame: {awaits: ENTERED},
+  embodyaspectteal: {awaits: ENTERED},
+  embodyaspectwellspring: {awaits: ENTERED},
+  forewarn: {awaits: ENTERED},
+  hospitality: {awaits: ENTERED},
+  screencleaner: {awaits: ENTERED},
+  supersweetsyrup: {awaits: ENTERED},
+  airlock: {spec: attacks('Flamethrower', {ability: 'Air Lock'}, {}, {weather: 'sunnyday'})},
+  protosynthesis: {
+    spec: attacks('Moonblast', {species: 'Flutter Mane', ability: 'Protosynthesis'}, {}, {weather: 'sunnyday'}),
+    paired: PARADOX_PAIRED,
+  },
+  quarkdrive: {
+    spec: attacks('Ice Beam', {species: 'Iron Bundle', ability: 'Quark Drive', boosts: {spe: -1}}, {}, {terrain: 'electricterrain'}),
+    paired: PARADOX_PAIRED,
+  },
+  cloudnine: {spec: attacks('Tackle', {ability: 'Cloud Nine'}, {}, {weather: 'sandstorm'})},
+  hadronengine: {spec: attacks('Thunderbolt', {ability: 'Hadron Engine'}, {}, {terrain: 'electricterrain'})},
+  orichalcumpulse: {spec: attacks('Tackle', {ability: 'Orichalcum Pulse'}, {}, {weather: 'sunnyday'})},
   drought: {awaits: 'the oracle cannot build a battle in which an entry ability has not already fired'},
   sandveil: {spec: attacked('Megahorn', {ability: 'Sand Veil'}, {}, {weather: 'sandstorm'})},
   scrappy: {spec: attacks('Tackle', {ability: 'Scrappy'}), inert: 'declines only Intimidate, which needs a switch'},
-  serenegrace: {spec: attacks('Tackle', {ability: 'Serene Grace'}), refuses: unreviewed('serenegrace')},
+  serenegrace: {spec: attacks('Body Slam', {ability: 'Serene Grace'})},
   sheerforce: {spec: attacks('Poison Jab', {ability: 'Sheer Force'})},
   shellarmor: {spec: attacked('Tackle', {ability: 'Shell Armor'})},
   simple: {spec: attacked('Growl', {ability: 'Simple'})},
@@ -232,6 +277,18 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   unaware: {spec: attacked('Tackle', {ability: 'Unaware'}, {boosts: {atk: 2}})},
   unseenfist: {spec: battle(side(FAST, 'Tackle', {ability: 'Unseen Fist'}), side(SLOW, 'Protect'))},
   piercingdrill: {spec: {gen: futureGen, p1: side(FAST, 'Tackle', {ability: 'Piercing Drill'}), p2: side(SLOW, 'Protect')}},
+  parentalbond: {spec: attacks('Tackle', {ability: 'Parental Bond'})},
+  swordofruin: {spec: attacks('Tackle', {ability: 'Sword of Ruin'})},
+  beadsofruin: {spec: attacks('Surf', {ability: 'Beads of Ruin'})},
+  tabletsofruin: {spec: attacked('Tackle', {ability: 'Tablets of Ruin'})},
+  vesselofruin: {spec: attacked('Surf', {ability: 'Vessel of Ruin'})},
+  aerilate: {spec: attacks('Tackle', {ability: 'Aerilate'})},
+  galvanize: {spec: attacks('Tackle', {ability: 'Galvanize'})},
+  pixilate: {spec: attacks('Tackle', {ability: 'Pixilate'})},
+  refrigerate: {spec: attacks('Tackle', {ability: 'Refrigerate'})},
+  normalize: {spec: attacks('Dragon Claw', {ability: 'Normalize'})},
+  dragonize: {spec: {gen: futureGen, p1: side(FAST, 'Tackle', {ability: 'Dragonize'}), p2: side(SLOW, 'Splash')}},
+  megasol: {spec: {gen: futureGen, p1: side(FAST, 'Flamethrower', {ability: 'Mega Sol'}), p2: side(SLOW, 'Splash'), field: {weather: 'raindance'}}},
   victorystar: {spec: attacks('Megahorn', {ability: 'Victory Star'})},
   voltabsorb: {spec: attacked('Thunderbolt', {ability: 'Volt Absorb', hp: 100})},
   waterabsorb: {spec: attacked('Surf', {ability: 'Water Absorb', hp: 100})},
@@ -456,6 +513,7 @@ function lengthens(setter: string, item: string): Coverage {
 }
 
 const ITEM_SCENARIOS: {readonly [id: string]: Coverage} = {
+  boosterenergy: {spec: attacks('Moonblast', {species: 'Flutter Mane', ability: 'Protosynthesis', item: 'Booster Energy'}), paired: PARADOX_PAIRED},
   ...boosterScenarios,
   ...berryScenarios,
   lightclay: lengthens('Reflect', 'Light Clay'),
@@ -520,6 +578,14 @@ const ITEM_SCENARIOS: {readonly [id: string]: Coverage} = {
 
 const CONDITION_SCENARIOS: {readonly [id: string]: Coverage} = {
   allyswitch: {spec: battle(side(FAST, 'Ally Switch', {volatiles: [{id: 'allyswitch', state: {counter: 3}}]}), side(SLOW, 'Tackle'))},
+  protosynthesis: {
+    spec: attacks('Moonblast', {species: 'Flutter Mane', volatiles: [{id: 'protosynthesis', state: {bestStat: 'spa'}}]}),
+    paired: PARADOX_PAIRED,
+  },
+  quarkdrive: {
+    spec: attacks('Ice Beam', {species: 'Iron Bundle', volatiles: [{id: 'quarkdrive', state: {bestStat: 'spa'}}]}),
+    paired: PARADOX_PAIRED,
+  },
   auroraveil: {spec: shielded('Tackle', ['auroraveil'])},
   brn: {spec: attacks('Tackle', {status: 'brn', hp: 100})},
   choicelock: {

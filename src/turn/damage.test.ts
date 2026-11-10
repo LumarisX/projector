@@ -235,7 +235,7 @@ describe('the damage step refuses what it does not model', () => {
     };
 
   it('refuses a move that works out its own base power', () => {
-    expect(plain('Assurance', {species: 'Kingambit'})).toThrow(/works out its own base power/);
+    expect(plain('Payback', {species: 'Kingambit'})).toThrow(/works out its own base power/);
     expect(plain('Stomping Tantrum', {species: 'Garchomp'})).toThrow(/works out its own base power/);
   });
 

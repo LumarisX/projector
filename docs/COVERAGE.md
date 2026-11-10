@@ -23,6 +23,30 @@ a type chart as a gap.
 Nothing in the "not yet" column answers wrongly — all of it refuses with a reason. That is the property
 this document exists to keep true.
 
+## Assurance landed, on a hurt-this-turn mark (2026-10-30)
+
+The first of the moves that read the turn's history. Asked for by a Champions doubles plan (Scarf Rotom-Wash
+Electroweb, then Mega Tyranitar's Assurance into Mega Metagross), which until now had to be answered by stitching
+stand-in moves together outside the projector.
+
+- **`hurtThisTurn` is on `PokemonVitals`, keyed.** It mirrors the sim's `pokemon.hurtThisTurn`: set by any damage
+  that goes through the sim's `spreadDamage` — a hit (`struck`, which carries the confusion self-hit too), recoil,
+  crash, Life Orb, Chloroblast and contact punishment (`hurt` in `self.ts`), and residual chip (`worn`).
+  `withDamage` sets it to whether the Pokémon is still standing, since the sim stores the remaining HP and a
+  fainted Pokémon's 0 reads false. Direct damage (Belly Drum, Curse, Pain Split, Substitute) is already refused.
+- **It clears where the turn advances** (`unhurt` in `advanced`, the sim's `endTurn`). A turn that ends the battle,
+  or waits on a replacement, never advances, so the mark stays on there, as it does in the sim.
+- **The oracle reads it.** The snapshot carries `hurtThisTurn`, so the vocabulary test sees it vary, and every
+  comparison checks it in a finished battle. The adapter refuses a starting state that already carries one.
+- **Assurance** doubles on it in `POWERS`. `power.test.ts` covers recoil, Life Orb, Rocky Helmet, a confusion
+  self-hit, a user that moves first and a target that only attacked; `pairs.test.ts` a partner's hit, a spread
+  hit and the untouched foe; `champions.test.ts` the plan that asked for it. Turning the doubling off fails every
+  case that should double.
+
+The rest of the history moves need their own marks rather than this one: Payback and Bolt Beak read whether the
+target has moved, Avalanche and Revenge whether the user was hit by that target, Stomping Tantrum and Temper Flare
+the user's last result, Lash Out a stat drop this turn.
+
 ## Spread moves into two seen Pokémon landed (2026-10-29)
 
 Phase 2 of real doubles: a damaging spread move (`allAdjacentFoes`, `allAdjacent`) that reaches more than one
@@ -54,6 +78,72 @@ seen Pokémon now answers, in the order the sim's `trySpreadMoveHit` and `spread
 
 Next: the type-immunity hit step (landed the same day, below), then Helping Hand, Follow Me and Rage Powder
 with Lightning Rod and Storm Drain's redirection, then Wide Guard and the ally abilities.
+
+## Entry abilities, Air Lock, and Protosynthesis/Quark Drive (2026-10-29)
+
+- **Abilities whose only handler is `onStart`** (Anticipation, Costar, Curious Medicine, Dauntless Shield,
+  Download, Intrepid Sword, the four Embody Aspects, Forewarn, Hospitality, Screen Cleaner, Supersweet Syrup)
+  are supported as `ACTS_ON_ENTRY`: a starting state is taken as given, entry effects included, and a start
+  mid-turn refuses. Klutz is left out (the sim core reads it, not a handler); Mimicry and Forecast also answer
+  terrain and weather changes and are left out.
+- **The four Surges, Hadron Engine and Orichalcum Pulse** start their terrain or weather mid-turn
+  (`startsTerrain` beside `startsWeather` in `src/turn/start.ts`, so a Skill Swap or a mega brings it; two
+  megas tied on speed that bring different field conditions refuse). Hadron Engine and Orichalcum Pulse raise
+  Sp. Atk in Electric Terrain and Attack in the sun by 5461/4096 (not under a Utility Umbrella). The generator
+  no longer scatters an ability that brings weather or terrain: the oracle fires it at the start of every
+  battle, which a starting state without it cannot say.
+- **Air Lock and Cloud Nine** suppress the weather while a standing holder's ability is not ignored, as
+  `suppressingWeather` does: `weather(view)` reads nothing, so every weather effect and the weather's own
+  consult go quiet, and the weather's chip at the end of the turn does not land; its countdown carries on.
+  Their start and end (which fire weather-change events) refuse.
+- **Protosynthesis and Quark Drive** (`src/turn/paradox.ts`, run at every Update) start their volatile when
+  Sunny Day or Electric Terrain is up, recording the best stat by boosted, unmodified value (first of Attack,
+  Defense, Sp. Atk, Sp. Def, Speed on a tie), and drop it when the field goes unless Booster Energy started it.
+  **Booster Energy** is used up at an Update with no sun or terrain (Symbiosis can follow). The volatile raises
+  that stat by 5325/4096, Speed by 1.5, while the holder's ability is not ignored. Starting and ending the
+  abilities themselves refuses. `paradox.test.ts` compares six turns, among them a faster foe's Sunny Day waking
+  Protosynthesis and the sun running out; taking the boost away, and breaking the tie rule, each failed it.
+  The registry marks them `paired`, now honoured for items as well as conditions, since the oracle fires
+  Booster Energy and the field reactions before it applies a scenario's boosts.
+- The census has no signature for `onWeatherChange` or `onTerrainChange`, so it cannot see an unmodelled
+  reaction to a field change; Forecast and Mimicry are the remaining abilities with one, and both are unsupported.
+
+## Knockout boosts, Analytic, Rivalry and Stakeout (2026-10-29)
+
+- **Beast Boost, Chilling Neigh, Grim Neigh and both As Ones** share Moxie's `knocksOut`. Beast Boost raises the
+  stat highest before boosts and modifiers, first of Attack, Defense, Sp. Atk, Sp. Def, Speed on a tie, as
+  `getBestStat(true, true)` reads it; As One carries Unnerve's eating block and its unreviewed start and end.
+  Taking Beast Boost's stat away (always Attack) failed its comparison.
+- **Analytic** (1.3× at order 21) when nothing seen is still to act, refusing when a partner outside the
+  projection might be; **Rivalry** (1.25× for the same gender, 0.75× for the other, nothing for a genderless
+  side, at order 24).
+- **Stakeout** reads a target's `activeTurns` of 0, which only a Pokémon switched in this turn has: the
+  projector counts a lead as 1 on turn 1, as the sim's `endTurn` does. It is inert until switching exists.
+
+## Serene Grace, the type changers, Parental Bond, the Ruin abilities, and item take rules (2026-10-29)
+
+- **Serene Grace** doubles every secondary chance its holder's move carries, those King's Rock adds included
+  (`scalesSecondary`, read from the attacker in `carriedBy`, capped at 100). A chanced `self` effect still
+  refuses before it matters.
+- **Pixilate, Aerilate, Refrigerate, Galvanize, Dragonize and Normalize** turn the move's type through a new
+  `type` hook (read from the user's ability, item, conditions and the field where the sim's `ModifyType`
+  runs, in `modified`) and mark the move, so their 1.2× (4915/4096) base power at order 23 lands only on what
+  they changed. The census signature is `onModifyType`. **Mega Sol** claims the weather step for its holder's
+  attacks: the sun's modifier, and nothing from the weather actually up, as its fast exit does.
+- **Parental Bond** declares two hits for a move that is not a status move, not already multi-hit, not flagged
+  against it, and not a spread hit (`bonded` in `src/turn/hits.ts`); the second hit carries a 0.25 damage
+  modifier at the spread modifier's place.
+- **Sword, Beads, Tablets and Vessel of Ruin** take 0.75 off the matching stat of every Pokémon but a holder
+  of the same ability, once however many holders stand, wherever the holder stands. A Ruin modifier joining two
+  other chained stat modifiers refuses. The census reads a bare `if (...) return;` guard as part of a
+  logging-only handler, so their announce-only `onStart` no longer counts as a start effect.
+- **Item take rules** (`takeable` in `src/turn/steal.ts`) replace the blanket refusal for guarded items:
+  Z-Crystals never, mega stones not from their own species (by base species, or by forme name for the
+  Z-A stones), Ogerpon's masks and the primal orbs not from their species, plates, drives, memories and the
+  Origin/Crowned items not when the holder or the taker is that species, Booster Energy not from a Paradox
+  Pokémon. Symbiosis passes no taker. Mail, whose rule reads the move taking it, still refuses.
+  `takeable.test.ts` runs every gen 9 item's own `onTakeItem` against these rules for sixteen holders and
+  seventeen takers. It caught the Z-Crystals on its first run.
 
 ## Abilities change mid-turn (2026-10-29)
 

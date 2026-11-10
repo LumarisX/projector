@@ -27,8 +27,19 @@ export function foeConditions(view: Scope): ConditionSet {
   return sideVitals(view.state, opposing(view.self.side)).conditions;
 }
 
+const WEATHER_SUPPRESSORS: readonly ID[] = ['airlock', 'cloudnine'] as ID[];
+
+export function weatherSuppressed(state: BattleState): boolean {
+  return places(state).some(place => {
+    if (fainted(vitalsAt(state, place))) return false;
+    const held = scope(state, place);
+    return WEATHER_SUPPRESSORS.some(id => hasAbility(held, id));
+  });
+}
+
 export function weather(view: Scope): ConditionState | null {
-  return view.state.vitals.field.weather;
+  const sky = view.state.vitals.field.weather;
+  return sky === null || weatherSuppressed(view.state) ? null : sky;
 }
 
 export function terrain(view: Scope): ConditionState | null {

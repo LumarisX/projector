@@ -185,6 +185,12 @@ function shielded(view: Engagement, move: Move): boolean {
     .some(({entry}) => entry.shieldsSecondary?.(view, move) ?? false);
 }
 
+function scaling(view: Engagement, move: Move): number {
+  return consultedIn(view, 'status')
+    .filter(({role}) => role === 'attacker')
+    .reduce((factor, {entry}) => factor * (entry.scalesSecondary?.(view, move) ?? 1), 1);
+}
+
 function carriedBy(view: Engagement, move: Move): Secondary | null {
   const declared = suppressed(view, move) ? [] : ((move.secondaries ?? []) as unknown as readonly Declared[]);
   const added = withAdded(view, move, declared);
@@ -192,7 +198,8 @@ function carriedBy(view: Engagement, move: Move): Secondary | null {
   const only = carried[0];
   if (only === undefined) return null;
   if (carried.length > 1) refuse(`the move "${move.name}" has ${carried.length} secondary effects, which this does not model`);
-  return shapeOf(move, only);
+  const shape = shapeOf(move, only);
+  return {...shape, chance: Math.min(FULL_CHANCE, shape.chance * scaling(view, move))};
 }
 
 export function secondaries(battle: Battle, place: Participant, target: Participant, move: Move): Distribution<Battle> {

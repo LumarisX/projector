@@ -133,6 +133,7 @@ export const SIGNATURES: {readonly [K in Hook]: readonly Signature[]} = {
   allied: [{names: ['onAnyModifyAccuracy', 'onAnyModifyDamage', 'onAllySetStatus', 'onAllyBasePower', 'onAllyTryAddVolatile', 'onAllyTryBoost', 'onAllyAfterUseItem']}],
   copy: [{names: ['onFoeAfterBoost', 'onAnyAfterBoost', 'onAllyAfterBoost']}],
   inherit: [{names: ['onAllyFaint', 'onAnyFaint', 'onFoeFaint']}],
+  type: [{names: ['onModifyType', 'onAnyModifyType', 'onSourceModifyType']}],
   breaks: [{names: ['onModifyMove', 'onAnyModifyMove', 'onSourceModifyMove'], reads: /ignoreAbility/}],
   start: [{names: ['onStart']}],
   end: [{names: ['onEnd']}],
@@ -176,6 +177,7 @@ export function onlyLogs(handler: unknown): boolean {
     .replace(/\}\s*$/, '');
   const left = body
     .replace(/this\.add\([^;]*\);/g, '')
+    .replace(/if\s*\([^;{]*\)\s*return;/g, '')
     .replace(/if\s*\([^{]*\)\s*\{/g, '')
     .replace(/for\s*\([^{]*\)\s*\{/g, '')
     .replace(/[\s{}]/g, '');

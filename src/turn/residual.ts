@@ -1,5 +1,5 @@
 import type {ID} from '@pkmn/data';
-import {ABILITIES, CONDITIONS, ITEMS, consultedBy, engagement, ignoringAbility, participation, scope, statusStates} from '../mechanics';
+import {ABILITIES, CONDITIONS, ITEMS, consultedBy, engagement, ignoringAbility, participation, scope, statusStates, weatherSuppressed} from '../mechanics';
 import type {ConditionFields, Participation, Residue, Scope, Table} from '../mechanics';
 import type {Distribution} from '../probability';
 import {certain, evenly, flatMap, map} from '../probability';
@@ -16,9 +16,10 @@ import {
   readAt,
   sideVitals,
   vitalsAt,
-  withHp,
+  withDamage,
   withTurn,
   withVitalsAt,
+  withoutHurt,
   writeAt,
 } from '../state';
 import {refuse} from '../refuse';
@@ -147,8 +148,7 @@ function worn(battle: Battle, place: Participant, source: ID, amount: number): B
     if (healing !== null) return mended(battle, place, healing);
   }
   if (blockers(view).some(entry => entry.blocksResidual?.(view, source) ?? false)) return battle;
-  const vitals = vitalsAt(battle, place);
-  return withVitalsAt(battle, place, withHp(vitals, Math.max(0, vitals.hp - Math.max(1, Math.floor(amount)))));
+  return withVitalsAt(battle, place, withDamage(vitalsAt(battle, place), Math.max(1, Math.floor(amount))));
 }
 
 function recorded(battle: Battle, residual: Residual, fields: ConditionFields): Battle {
@@ -203,7 +203,7 @@ function ran(battle: Battle, residual: Residual, place: Participant): Battle {
     const recordedState = residue.state === null ? next : recorded(next, residual, residue.state);
     next = settledResidue(recordedState, place, residual.id, residue);
   }
-  if (residual.role === 'upkeep' && residual.where.site === 'weather' && !fainted(vitalsAt(next, place))) {
+  if (residual.role === 'upkeep' && residual.where.site === 'weather' && !fainted(vitalsAt(next, place)) && !weatherSuppressed(next)) {
     next = weatheredAt(next, residual.id, place);
   }
   return next;
@@ -300,9 +300,13 @@ function stayedIn(battle: Battle): Battle {
   }, battle);
 }
 
+function unhurt(battle: Battle): Battle {
+  return places(battle).reduce((next, place) => withVitalsAt(next, place, withoutHurt(vitalsAt(next, place))), battle);
+}
+
 function advanced(battle: Battle): Battle {
   if (awaitingReplacement(battle)) return battle;
-  return withTurn(stayedIn(released(battle)), battle.vitals.turn + 1);
+  return withTurn(unhurt(stayedIn(released(battle))), battle.vitals.turn + 1);
 }
 
 export function residuals(battle: Battle): Distribution<Battle> {

@@ -105,8 +105,8 @@ describe('effective speed is the number the sim orders on', () => {
   });
 
   it('refuses an ability it has never been shown', () => {
-    expect(() => reading({gen, p1: side({species: 'Flutter Mane', ability: 'Protosynthesis'}), p2: side(SLOW)})).toThrow(
-      /ability "protosynthesis" is not supported/
+    expect(() => reading({gen, p1: side({species: 'Flutter Mane', ability: 'Slow Start'}), p2: side(SLOW)})).toThrow(
+      /ability "slowstart" is not supported/
     );
   });
 

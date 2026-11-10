@@ -90,6 +90,7 @@ function snapshotPokemon(build: PokemonBuild, vitals: PokemonVitals, active: boo
     terastallized: vitals.terastallized,
     volatiles: effects(vitals.volatiles),
     activeTurns: vitals.activeTurns,
+    hurtThisTurn: vitals.hurtThisTurn,
     moves: build.moves.map((slot, index) => ({
       id: slot.move.id,
       pp: vitals.pp[index]!,

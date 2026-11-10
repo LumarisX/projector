@@ -153,6 +153,7 @@ function pokemonVitals(gen: Generation, spec: PokemonSpec, build: PokemonBuild, 
     terastallized,
     megaEvolved: false,
     activeTurns,
+    hurtThisTurn: false,
     volatiles: conditions(gen, spec.volatiles, 'volatile'),
     pp,
   };

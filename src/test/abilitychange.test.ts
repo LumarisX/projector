@@ -46,6 +46,7 @@ const CASES: {readonly [name: string]: BattleSpec} = {
   'role play copies its target\'s ability': single(GARCHOMP, 'Role Play', BLISSEY),
   'skill swap swaps the two abilities': single(GARCHOMP, 'Skill Swap', BLISSEY),
   'skill swap starts the weather an ability brings': single({...GARCHOMP, ability: 'Drought'}, 'Skill Swap', BLISSEY),
+  'skill swap starts the terrain an ability brings': single({...GARCHOMP, ability: 'Psychic Surge'}, 'Skill Swap', BLISSEY),
   'doodle copies a foe\'s ability onto its user and its partner': pairs([GARCHOMP, ARCANINE], [at('Doodle', 1, 0), 'Splash'], [BLISSEY, REGISTEEL], [
     'Splash',
     'Splash',

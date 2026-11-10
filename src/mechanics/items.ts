@@ -192,6 +192,7 @@ export const ITEMS: Table = {
   },
   laggingtail: {fractionalPriority: () => ({value: -0.1, chance: ALWAYS})},
   leftovers: {residual: view => heals(maxhp(selfBuild(view)) / 16)},
+  boosterenergy: {energizes: true},
   blacksludge: {
     residual: view => (selfVitals(view).types.includes('Poison') ? heals(maxhp(selfBuild(view)) / 16) : damages(maxhp(selfBuild(view)) / 8)),
   },

@@ -49,7 +49,7 @@ import {enduring, interceptors, struck} from './endure';
 import {critical} from './crit';
 import {damagesAt, typeModOf, weakened} from './damage';
 import {eatenAt, updated} from './update';
-import {declaredHits} from './hits';
+import {bonded, bondedHit, declaredHits} from './hits';
 import {lands} from './accuracy';
 import {refuse} from '../refuse';
 import {punished, punishedAll} from './punish';
@@ -119,11 +119,13 @@ function deliver(
   effects: SelfEffects
 ): Distribution<Execution> {
   let running: Distribution<Execution> = certain({battle, landed: true}, executionKey);
+  const bond = bonded(battle, place, move);
   for (let hit = 0; hit < declared; hit++) {
+    const striking = bond && hit > 0 ? bondedHit(move) : move;
     running = flatMap(running, executionKey, execution =>
       fainted(vitalsAt(execution.battle, target)) || fainted(vitalsAt(execution.battle, place))
         ? certain(execution, executionKey)
-        : flatMap(oneHit(execution.battle, place, target, move), executionKey, struck => {
+        : flatMap(oneHit(execution.battle, place, target, striking), executionKey, struck => {
             const dealt = dealtTo(execution.battle, struck.battle, target);
             const healed = drained(struck.battle, place, effects, dealt);
             const dropped = selfDropped(healed, place, effects);

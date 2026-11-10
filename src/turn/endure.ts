@@ -2,7 +2,7 @@ import type {Move} from '@pkmn/data';
 import {consultedIn} from '../mechanics';
 import type {Endurance, Engagement, Participation} from '../mechanics';
 import type {Battle, Participant} from '../state';
-import {vitalsAt, withHp, withVitalsAt} from '../state';
+import {vitalsAt, withDamage, withVitalsAt} from '../state';
 import {symbiotic} from './symbiosis';
 
 export function interceptors(view: Engagement): readonly Participation[] {
@@ -29,7 +29,7 @@ export function endured(view: Engagement, move: Move | null, damage: number): En
 
 export function struck(battle: Battle, target: Participant, endurance: Endurance): Battle {
   const before = vitalsAt(battle, target);
-  const after = withHp(before, Math.max(0, before.hp - endurance.damage));
+  const after = withDamage(before, endurance.damage);
   const consumed = endurance.consumesItem && after.item !== null ? {...after, item: null, lastItem: after.item} : after;
   const next = withVitalsAt(battle, target, consumed);
   return consumed === after ? next : symbiotic(next, target);

@@ -43,7 +43,7 @@ describe('the support tables say what they mean', () => {
   });
 
   it('refuses anything it has not been shown rather than treating it as inert', () => {
-    expect(() => participation(ABILITIES, 'ability', 'protosynthesis' as ID, 'speed')).toThrow(/not supported/);
+    expect(() => participation(ABILITIES, 'ability', 'slowstart' as ID, 'speed')).toThrow(/not supported/);
     expect(() => participation(ITEMS, 'item', 'ironball' as ID, 'speed')).toThrow(/not supported/);
     expect(() => participation(CONDITIONS, 'volatile', 'unburden' as ID, 'speed')).toThrow(/not supported/);
   });

@@ -26,6 +26,8 @@ const KEPT_TO_ITS_HOLDER: {readonly [entry: string]: string} = {
   'ability "noguard"': 'answers only a move used by or aimed at its holder',
   'ability "unaware"': 'answers only a move used by or aimed at its holder',
   'ability "unnerve"': 'is read off every standing foe wherever eating is asked',
+  'ability "asoneglastrier"': 'carries Unnerve, which is read off every standing foe wherever eating is asked',
+  'ability "asonespectrier"': 'carries Unnerve, which is read off every standing foe wherever eating is asked',
   'ability "flowergift"': 'does anything only for a Cherrim, and neither gen 9 nor Champions has one',
   'ability "sapsipper"': "answers an ally's Grass move aimed at its side, and the only such moves aim at the party, which targeting refuses",
   'condition "reflect"': 'is consulted as the target side condition',
@@ -48,6 +50,7 @@ function accountedFor(participation: Participation, name: string): boolean {
   if (declared.includes('redirect') && REDIRECTING.test(name)) return true;
   if (declared.includes('copy') && COPYING.test(name)) return true;
   if (declared.includes('inherit') && name === 'onAllyFaint') return true;
+  if (participation.ruins !== undefined && /^onAnyModify(Atk|Def|SpA|SpD)$/.test(name)) return true;
   if (declared.includes('allied') && ALLIED.has(name.replace(/Priority$/, ''))) return true;
   return name.replace(/Priority$/, '') === SWITCHING_IN;
 }
@@ -141,6 +144,7 @@ describe('nothing in the tables is called inert for a hook the dex says it parti
     expect(onlyLogs(owntempo['onTryAddVolatile'])).toBe(false);
     expect(onlyLogs(oblivious['onTryHit'])).toBe(false);
     expect(onlyLogs((entryFor('ability', 'flashfire') as {readonly [name: string]: unknown})['onEnd'])).toBe(false);
+    expect(onlyLogs((entryFor('ability', 'swordofruin') as {readonly [name: string]: unknown})['onStart'])).toBe(true);
   });
 
   it('skips an entry only at a site its hook is never consulted from', () => {

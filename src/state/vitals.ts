@@ -17,6 +17,7 @@ export type PokemonVitals = {
   readonly terastallized: TypeName | null;
   readonly megaEvolved: boolean;
   readonly activeTurns: number;
+  readonly hurtThisTurn: boolean;
   readonly volatiles: ConditionSet;
   readonly pp: readonly number[];
 };
@@ -63,6 +64,18 @@ export function withHp(vitals: PokemonVitals, hp: number): PokemonVitals {
   if (hp === vitals.hp) return vitals;
   if (hp > 0) return {...vitals, hp};
   return {...vitals, hp, volatiles: NO_CONDITIONS, boosts: NO_BOOSTS};
+}
+
+export function withDamage(vitals: PokemonVitals, damage: number): PokemonVitals {
+  if (damage <= 0) return vitals;
+  const hp = Math.max(0, vitals.hp - damage);
+  const after = withHp(vitals, hp);
+  const hurtThisTurn = hp > 0;
+  return after.hurtThisTurn === hurtThisTurn ? after : {...after, hurtThisTurn};
+}
+
+export function withoutHurt(vitals: PokemonVitals): PokemonVitals {
+  return vitals.hurtThisTurn ? {...vitals, hurtThisTurn: false} : vitals;
 }
 
 export function withStatus(vitals: PokemonVitals, status: ConditionState | null): PokemonVitals {

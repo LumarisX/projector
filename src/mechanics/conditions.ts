@@ -18,13 +18,47 @@ import {
   type Residue,
   type Table,
 } from './hooks';
-import {acrossSides, attacking, defending, grounded, hasAbility, ownConditions, selfBuild, selfDirected, selfVitals, type Engagement, type Scope} from './scope';
+import {
+  acrossSides,
+  attacking,
+  defending,
+  grounded,
+  hasAbility,
+  ignoringAbility,
+  ownConditions,
+  selfBuild,
+  selfDirected,
+  selfVitals,
+  weatherSuppressed,
+  type Engagement,
+  type Scope,
+} from './scope';
 import {CONFUSION, FREEZE, HAIL, POWDER, SANDSTORM, SLEEP, typeBlocks} from './status';
 import {CHAMPIONS_FULL_PARALYSIS, CHAMPIONS_STAYS_FROZEN, playsChampions} from './rules';
 
 const WEAKENED_BY_GRASS: readonly string[] = ['earthquake', 'bulldoze', 'magnitude'];
 
 const SPREAD_AIMS: readonly string[] = ['allAdjacent', 'allAdjacentFoes'];
+
+const OFFENSIVE_STATS: readonly string[] = ['atk', 'spa'];
+
+const PARADOX_BOOST = 5325;
+
+function paradoxBest(view: Scope, id: ID): unknown {
+  if (ignoringAbility(view)) return null;
+  return getCondition(selfVitals(view).volatiles, id)?.state['bestStat'] ?? null;
+}
+
+function paradoxical(id: ID): Participation {
+  return {
+    damageOrder: 5,
+    modifyStat: (view, _move, stat) => {
+      const holder = OFFENSIVE_STATS.includes(stat) ? attacking(view) : defending(view);
+      return paradoxBest(holder, id) === stat ? chained(PARADOX_BOOST) : null;
+    },
+    speed: view => (paradoxBest(view, id) === 'spe' ? chained(0x1800) : null),
+  };
+}
 const HELPING_HAND = 'helpinghand' as ID;
 
 const HELPED = 1.5;
@@ -117,6 +151,7 @@ function weatherChip(source: ID, share: number): Participation {
   return {
     upkeep: view => {
       const vitals = selfVitals(view);
+      if (weatherSuppressed(view.state)) return null;
       return typeBlocks(view.state.build.gen.num, source, vitals.types) ? null : damages(maxhp(selfBuild(view)) / share);
     },
   };
@@ -173,6 +208,8 @@ export const CONDITIONS: Table = {
         : null,
   },
   helpinghand: {damageOrder: 10, basePower: view => chained(Math.trunc(helped(view) * 4096))},
+  protosynthesis: paradoxical('protosynthesis' as ID),
+  quarkdrive: paradoxical('quarkdrive' as ID),
   taunt: {
     disables: (_view, move) => tauntedOut(move),
     prevents: (_view, move) => (tauntedOut(move) ? {stops: ALWAYS} : null),

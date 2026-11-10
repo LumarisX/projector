@@ -55,6 +55,7 @@ function vitals(member: PokemonBuild, ability: Ability, item: Item | null): Poke
     terastallized: null,
     megaEvolved: false,
     activeTurns: 1,
+    hurtThisTurn: false,
     volatiles: NO_CONDITIONS,
     pp: member.moves.map(slot => slot.maxpp),
   };

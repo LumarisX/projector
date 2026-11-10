@@ -64,6 +64,7 @@ export const CONSULTED: {readonly [K in Hook]: readonly Consultation[]} = {
   redirect: [{role: 'self', sites: BORNE}],
   copy: [{role: 'self', sites: ['ability']}],
   inherit: [{role: 'self', sites: ['ability']}],
+  type: AROUND,
   allied: [
     {role: 'attackerAlly', sites: ['ability']},
     {role: 'targetAlly', sites: ['ability']},

@@ -25,6 +25,7 @@ const POKEMON: Origin<PokemonSnapshot, PokemonVitals> = {
   terastallized: 'terastallized',
   volatiles: 'volatiles',
   activeTurns: 'activeTurns',
+  hurtThisTurn: 'hurtThisTurn',
 };
 
 const MOVE_SLOT: Origin<MoveSlotSnapshot, Pick<PokemonVitals, 'pp'>> = {
@@ -65,6 +66,7 @@ const POKEMON_VITALS: {readonly [K in keyof PokemonVitals]-?: true} = {
   terastallized: true,
   megaEvolved: true,
   activeTurns: true,
+  hurtThisTurn: true,
   volatiles: true,
   pp: true,
 };

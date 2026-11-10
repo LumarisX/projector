@@ -3,7 +3,7 @@ import {consultedBy, scope} from '../mechanics';
 import type {Backlash, BoostTable, Participation, Scope} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
-import {buildAt, maxhp, vitalsAt, withHp, withVitalsAt} from '../state';
+import {buildAt, maxhp, vitalsAt, withDamage, withHp, withVitalsAt} from '../state';
 import {shifted} from './boosts';
 import {mended} from './heal';
 
@@ -86,8 +86,7 @@ function healed(battle: Battle, place: Participant, amount: number): Battle {
 export function hurt(battle: Battle, place: Participant, move: Move, cause: Backlash, raw: number): Battle {
   const view = scope(battle, place);
   if (consulted(view).some(entry => entry.blocksBacklash?.(view, move, cause) ?? false)) return battle;
-  const vitals = vitalsAt(battle, place);
-  return withVitalsAt(battle, place, withHp(vitals, Math.max(0, vitals.hp - Math.max(1, Math.floor(raw)))));
+  return withVitalsAt(battle, place, withDamage(vitalsAt(battle, place), Math.max(1, Math.floor(raw))));
 }
 
 export function drained(battle: Battle, place: Participant, effects: SelfEffects, dealt: number): Battle {

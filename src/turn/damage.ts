@@ -1,18 +1,19 @@
 import type {ID, Move, StatID} from '@pkmn/data';
 import {attacking, chain, chained, consultedIn, defending, edible, engagement, grounded, modify, truncate} from '../mechanics';
-import type {Adjustment, DamageStat, Engagement, Landing, Participation, Role} from '../mechanics';
-import {hasAbility, selfBuild, selfVitals} from '../mechanics';
+import type {Adjustment, DamageStat, Engagement, Landing, Participation, Role, Scope} from '../mechanics';
+import {ABILITIES, hasAbility, ignoringAbility, scope, selfBuild, selfVitals} from '../mechanics';
 import type {Distribution} from '../probability';
 import {evenly, flatMap, label} from '../probability';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
-import {vitalsAt} from '../state';
+import {fainted, places, samePlace, vitalsAt} from '../state';
 import {attacked, spreads} from './target';
 import {critKey, critical} from './crit';
 import {POWERS} from './power';
 import {boosted} from './speed';
 import {piercedForAQuarter} from './protect';
 import {immunityIgnored} from './immunity';
+import {isBondedHit} from './hits';
 
 const ROLLS = 16;
 
@@ -216,18 +217,36 @@ function halves(move: Move, physical: boolean): readonly [Half, Half] {
   ];
 }
 
+const RUINED = 0xc00;
+
+function ruinsOf(view: Scope): StatID | undefined {
+  if (ignoringAbility(view)) return undefined;
+  return ABILITIES[selfVitals(view).ability.id]?.ruins;
+}
+
+function ruined(view: Engagement, owner: Scope, stat: StatID): Adjustment | null {
+  if (ruinsOf(owner) === stat) return null;
+  const {state} = view;
+  const holder = places(state).find(
+    place => !samePlace(place, owner.self) && !fainted(vitalsAt(state, place)) && ruinsOf(scope(state, place)) === stat
+  );
+  return holder === undefined ? null : chained(RUINED);
+}
+
 function statOf(view: Engagement, move: Move, half: Half, stage: number): number {
   const owner = half.from === 'attacker' ? attacking(view) : defending(view);
   const raw = boosted(selfBuild(owner).stats[half.stat as StatID], stage);
   const consulted = borneByBoth(view, 'damage');
-  return applied(
-    raw,
-    consulted.map(({entry, role}) => {
-      const owns = role === 'field' || (half.offensive ? role === 'attacker' : role === 'target');
-      const hook = owns ? entry.modifyStat : entry.foeModifyStat;
-      return hook?.(view, move, half.stat, raw) ?? null;
-    })
-  );
+  const own = consulted.map(({entry, role}) => {
+    const owns = role === 'field' || (half.offensive ? role === 'attacker' : role === 'target');
+    const hook = owns ? entry.modifyStat : entry.foeModifyStat;
+    return hook?.(view, move, half.stat, raw) ?? null;
+  });
+  const ruin = ruined(view, owner, half.stat as StatID);
+  if (ruin !== null && own.filter(adjustment => adjustment?.kind === 'chain').length >= UNORDERED_CHAIN) {
+    refuse(`a Ruin ability joins two other modifiers on ${half.stat} for "${move.name}", and their order is decided by speed, which this does not model`);
+  }
+  return applied(raw, [...own, ruin]);
 }
 
 function stageFor(view: Engagement, move: Move, half: Half, crit: boolean): number {
@@ -295,12 +314,15 @@ function charged(battle: Battle, place: Participant, move: Move, crit: boolean, 
 
   let damage = truncate(truncate(truncate(truncate((2 * level) / 5 + 2) * power * attack) / defense) / 50) + 2;
   if (spreads(battle, place, move)) damage = modify(damage, 3, 4);
+  else if (isBondedHit(move)) damage = modify(damage, 1, 4);
 
   const consulted = borneByBoth(view, 'damage');
   const landing: Landing = {crit, typeMod};
+  const weathering = behindTheMove(consulted);
+  const claimed = weathering.filter(({role, entry}) => role === 'attacker' && entry.claimsWeather === true);
   damage = applied(
     damage,
-    behindTheMove(consulted).map(({entry}) => entry.weatherModifyDamage?.(view, move, landing, damage) ?? null)
+    (claimed.length > 0 ? claimed : weathering).map(({entry}) => entry.weatherModifyDamage?.(view, move, landing, damage) ?? null)
   );
   if (crit) damage = truncate(damage * CRIT_MODIFIER);
 

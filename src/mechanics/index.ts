@@ -153,6 +153,7 @@ export {
   suppressed,
   terrain,
   weather,
+  weatherSuppressed,
   type Engagement,
   type Scope,
 } from './scope';

@@ -111,6 +111,7 @@ const SUPER_EFFECTIVE: Power = chainedWhen(5461, (_view, typeMod) => typeMod > 0
 
 export const POWERS: {readonly [id: string]: Power} = {
   acrobatics: doubledWhen(view => selfVitals(attacking(view)).item === null),
+  assurance: doubledWhen(view => selfVitals(defending(view)).hurtThisTurn),
   hex: HEXING,
   infernalparade: HEXING,
   storedpower: BOOSTED,

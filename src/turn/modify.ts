@@ -1,5 +1,5 @@
 import type {ID, Move, TypeName} from '@pkmn/data';
-import {RAIN, SAND, SNOW, SUN, scope, weather} from '../mechanics';
+import {RAIN, SAND, SNOW, SUN, consultedBy, scope, weather} from '../mechanics';
 import type {Battle, Participant} from '../state';
 
 type Modify = (move: Move, sky: ID | null) => Move;
@@ -35,7 +35,18 @@ export const MODIFIES: {readonly [id: string]: Modify} = {
   weatherball: takesTheWeather,
 };
 
+function retyped(battle: Battle, place: Participant, move: Move): Move {
+  const view = scope(battle, place);
+  let current = move;
+  for (const {id, entry} of consultedBy(view, 'type')) {
+    const type = entry.changesType?.(view, current) ?? null;
+    if (type !== null) current = {...current, type, typeChangedBy: id} as Move;
+  }
+  return current;
+}
+
 export function modified(battle: Battle, place: Participant, move: Move): Move {
   const modify = MODIFIES[move.id];
-  return modify === undefined ? move : modify(move, weather(scope(battle, place))?.id ?? null);
+  const own = modify === undefined ? move : modify(move, weather(scope(battle, place))?.id ?? null);
+  return retyped(battle, place, own);
 }

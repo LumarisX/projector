@@ -56,6 +56,7 @@ function activeState(build: PokemonBuild, vitals: PokemonVitals, turns: number):
     pp?: readonly number[];
     activeTurns?: number;
   } = {};
+  if (vitals.hurtThisTurn) throw new Error('the oracle cannot start a turn on a Pokemon already hurt this turn');
   if (vitals.activeTurns !== turns) state.activeTurns = vitals.activeTurns;
   if (vitals.volatiles.length > 0) state.volatiles = oracleConditions(vitals.volatiles);
   if (spentPP(build, vitals)) state.pp = build.moves.map((_slot, index) => vitals.pp[index]!);

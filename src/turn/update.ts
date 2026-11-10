@@ -6,6 +6,7 @@ import type {Battle, Participant} from '../state';
 import {fainted, places, vitalsAt, withVitalsAt} from '../state';
 import {mended} from './heal';
 import {symbiotic} from './symbiosis';
+import {energized} from './paradox';
 
 function heldBy(battle: Battle, place: Participant): readonly ID[] {
   const vitals = vitalsAt(battle, place);
@@ -52,6 +53,7 @@ export function updated(battle: Battle): Battle {
   for (const place of places(battle)) {
     if (fainted(vitalsAt(next, place))) continue;
     refuseCures(next, place);
+    next = energized(next, place);
     next = eats(next, place);
   }
   return next;

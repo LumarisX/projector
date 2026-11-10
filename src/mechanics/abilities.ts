@@ -1,5 +1,6 @@
-import type {BoostID, ID, Move} from '@pkmn/data';
+import type {BoostID, ID, Move, TypeName} from '@pkmn/data';
 import {modify} from './arithmetic';
+import {CONDITIONS} from './conditions';
 import {
   ALWAYS,
   CURE,
@@ -27,7 +28,7 @@ import {
   type Participation,
   type Table,
 } from './hooks';
-import {fainted, hasCondition, places, samePlace, vitalsAt} from '../state';
+import {fainted, hasCondition, places, samePlace, sideVitals, vitalsAt} from '../state';
 import {refuse} from '../refuse';
 import {
   acrossSides,
@@ -35,6 +36,7 @@ import {
   defending,
   grounded,
   hasAbility,
+  holds,
   plusOrMinus,
   scope,
   selfBuild,
@@ -166,6 +168,21 @@ function bringsWeather(id: string): Participation {
   return {startsWeather: () => id as ID};
 }
 
+function bringsTerrain(id: string): Participation {
+  return {startsTerrain: () => id as ID};
+}
+
+const ELECTRIC_TERRAIN = 'electricterrain';
+
+const UTILITY_UMBRELLA = 'utilityumbrella' as ID;
+
+const ENGINE_BOOST = 5461;
+
+function sunnyFor(view: Scope): boolean {
+  const sky = weather(view)?.id;
+  return sky !== undefined && SUN.includes(sky) && !holds(view, UTILITY_UMBRELLA);
+}
+
 const INTIMIDATED = ['scrappy', 'oblivious', 'owntempo', 'innerfocus'];
 
 const intimidated: {[id: string]: Participation} = {};
@@ -196,6 +213,62 @@ const KEEPS_AWAKE: BlocksStatusHook = (_view, _move, status) => status === SLEEP
 const SOOTHED: readonly string[] = ['attract', 'disable', 'encore', 'healblock', 'taunt', 'torment'];
 
 const SOOTHES: BlocksVolatileHook = (_view, _move, volatile) => SOOTHED.includes(volatile);
+
+const KEEPS_ITS_TYPE: readonly string[] = ['judgment', 'multiattack', 'naturalgift', 'revelationdance', 'technoblast', 'terrainpulse', 'weatherball'];
+
+const NORMALIZE_KEEPS: readonly string[] = [...KEEPS_ITS_TYPE, 'hiddenpower', 'struggle'];
+
+const TYPE_CHANGER_BOOST = 4915;
+
+const TERA_BLAST = 'terablast';
+
+function teraBlasting(view: Scope, move: Move): boolean {
+  return move.id === TERA_BLAST && selfVitals(view).terastallized !== null;
+}
+
+export function typeChangedBy(move: Move): string | undefined {
+  return (move as unknown as {readonly typeChangedBy?: string}).typeChangedBy;
+}
+
+function changing(id: string, into: (view: Scope, move: Move) => TypeName | null): Participation {
+  return {
+    changesType: into,
+    damageOrder: 23,
+    basePower: (_view, move) => (typeChangedBy(move) === id ? chained(TYPE_CHANGER_BOOST) : null),
+  };
+}
+
+function ating(id: string, type: TypeName): Participation {
+  return changing(id, (view, move) => (move.type === 'Normal' && !KEEPS_ITS_TYPE.includes(move.id) && !teraBlasting(view, move) ? type : null));
+}
+
+const DOUBLES_SIDE = 2;
+
+function movesLast(view: Engagement): boolean {
+  const {state} = view;
+  if ((state.active?.pending.length ?? 0) > 0) return false;
+  const outside = state.build.gameType === 'doubles' && ([0, 1] as const).some(side => sideVitals(state, side).active.length < DOUBLES_SIDE);
+  if (outside) refuse(`Analytic asks whether anything still moves, and in doubles a Pokemon outside the projection might`);
+  return true;
+}
+
+const GENDERLESS = 'N';
+
+function rivalled(view: Engagement): Adjustment | null {
+  const mine = selfBuild(attacking(view)).gender;
+  const theirs = selfBuild(defending(view)).gender;
+  if (mine === GENDERLESS || theirs === GENDERLESS) return null;
+  return mine === theirs ? chained(0x1400) : chained(0xc00);
+}
+
+const BEST_STAT_ORDER: readonly BoostID[] = ['atk', 'def', 'spa', 'spd', 'spe'];
+
+function bestStat(view: Scope): BoostID {
+  const stats = selfBuild(view).stats;
+  let best: BoostID = 'atk';
+  for (const stat of BEST_STAT_ORDER) if (stats[stat as keyof typeof stats] > stats[best as keyof typeof stats]) best = stat;
+  return best;
+}
 
 function partneredByCharge(view: Engagement): boolean {
   const {state, attacker} = view;
@@ -275,6 +348,38 @@ export const ABILITIES: Table = {
   sandstream: bringsWeather('sandstorm'),
   drizzle: bringsWeather('raindance'),
   drought: bringsWeather('sunnyday'),
+  electricsurge: bringsTerrain('electricterrain'),
+  grassysurge: bringsTerrain('grassyterrain'),
+  mistysurge: bringsTerrain('mistyterrain'),
+  psychicsurge: bringsTerrain('psychicterrain'),
+  hadronengine: {
+    ...bringsTerrain(ELECTRIC_TERRAIN),
+    damageOrder: 5,
+    modifyStat: (view, _move, stat) => (stat === 'spa' && terrain(attacking(view))?.id === ELECTRIC_TERRAIN ? chained(ENGINE_BOOST) : null),
+  },
+  orichalcumpulse: {
+    ...bringsWeather('sunnyday'),
+    damageOrder: 5,
+    modifyStat: (view, _move, stat) => (stat === 'atk' && sunnyFor(attacking(view)) ? chained(ENGINE_BOOST) : null),
+  },
+  protosynthesis: {unreviewed: ['start', 'end']},
+  quarkdrive: {unreviewed: ['start', 'end']},
+  airlock: {unreviewed: ['start', 'end']},
+  cloudnine: {unreviewed: ['start', 'end']},
+  anticipation: ACTS_ON_ENTRY,
+  costar: ACTS_ON_ENTRY,
+  curiousmedicine: ACTS_ON_ENTRY,
+  dauntlessshield: ACTS_ON_ENTRY,
+  download: ACTS_ON_ENTRY,
+  intrepidsword: ACTS_ON_ENTRY,
+  embodyaspectcornerstone: ACTS_ON_ENTRY,
+  embodyaspecthearthflame: ACTS_ON_ENTRY,
+  embodyaspectteal: ACTS_ON_ENTRY,
+  embodyaspectwellspring: ACTS_ON_ENTRY,
+  forewarn: ACTS_ON_ENTRY,
+  hospitality: ACTS_ON_ENTRY,
+  screencleaner: ACTS_ON_ENTRY,
+  supersweetsyrup: ACTS_ON_ENTRY,
   intimidate: ACTS_ON_ENTRY,
   neutralizinggas: {unreviewed: ['end']},
   innerfocus: {unreviewed: ['boost'], blocksVolatile: (_view, _move, volatile) => volatile === FLINCH},
@@ -310,6 +415,18 @@ export const ABILITIES: Table = {
   receiver: {inheritsAbility: true},
   powerofalchemy: {inheritsAbility: true},
   opportunist: {copiesBoosts: true, residual: () => null, answersBoost: () => null, unreviewed: ['end']},
+  parentalbond: {bondsHits: true},
+  swordofruin: {ruins: 'def'},
+  beadsofruin: {ruins: 'spd'},
+  tabletsofruin: {ruins: 'atk'},
+  vesselofruin: {ruins: 'spa'},
+  aerilate: ating('aerilate', 'Flying'),
+  dragonize: ating('dragonize', 'Dragon'),
+  galvanize: ating('galvanize', 'Electric'),
+  pixilate: ating('pixilate', 'Fairy'),
+  refrigerate: ating('refrigerate', 'Ice'),
+  normalize: changing('normalize', (view, move) => (!NORMALIZE_KEEPS.includes(move.id) && !teraBlasting(view, move) ? 'Normal' : null)),
+  megasol: {claimsWeather: true, weatherModifyDamage: (view, move, landing, damage) => CONDITIONS.sunnyday?.weatherModifyDamage?.(view, move, landing, damage) ?? null},
   plus: CHARGED,
   minus: CHARGED,
   symbiosis: {givesItem: () => true},
@@ -322,7 +439,7 @@ export const ABILITIES: Table = {
   telepathy: {blocksMove: (view, move) => !acrossSides(view) && move.category !== 'Status'},
   wonderguard: {blocksMove: (view, move) => move.category !== 'Status' && !outlastsWonderGuard(view, move)},
   infiltrator: {unreviewed: ['damage', 'status']},
-  serenegrace: {unreviewed: ['status']},
+  serenegrace: {scalesSecondary: () => 2},
   synchronize: {reflectsStatus: (_view, status) => status !== SLEEP && status !== FREEZE},
   healer: {unreviewed: ['residual']},
   chlorophyll: {speed: inWeather(SUN)},
@@ -508,6 +625,17 @@ export const ABILITIES: Table = {
   snowwarning: {startsWeather: view => (view.state.build.gen.num >= 9 ? 'snowscape' : 'hail') as ID},
   moxie: {knocksOut: () => ({atk: 1})},
   unnerve: {forbidsEating: () => true, unreviewed: ['start', 'end']},
+  beastboost: {knocksOut: view => ({[bestStat(view)]: 1})},
+  analytic: {damageOrder: 21, basePower: view => (movesLast(view) ? chained(5325) : null)},
+  rivalry: {damageOrder: 24, basePower: view => rivalled(view)},
+  stakeout: {
+    damageOrder: 5,
+    modifyStat: (view, _move, stat) => ((stat === 'atk' || stat === 'spa') && selfVitals(defending(view)).activeTurns === 0 ? chained(0x2000) : null),
+  },
+  chillingneigh: {knocksOut: () => ({atk: 1})},
+  grimneigh: {knocksOut: () => ({spa: 1})},
+  asoneglastrier: {forbidsEating: () => true, knocksOut: () => ({atk: 1}), unreviewed: ['start', 'end']},
+  asonespectrier: {forbidsEating: () => true, knocksOut: () => ({spa: 1}), unreviewed: ['start', 'end']},
   gluttony: {unreviewed: ['start']},
   unseenfist: {
     piercesProtect: (view, move) => (makesContact(move) ? (playsChampions(view.state.build.gen) ? CHAMPIONS_UNSEEN_FIST : 'whole') : null),

@@ -5,7 +5,7 @@ import {resolve} from '../spec';
 import {participant} from '../state';
 import {executeMove} from '../turn';
 import {gen} from './dex';
-import {settledEntries, settledPlacements, type Placement, type Site} from './scenarios';
+import {SCENARIOS, settledEntries, settledPlacements, type Placement, type Site} from './scenarios';
 
 export type Draw = {
   readonly seed: number;
@@ -92,11 +92,18 @@ function spread(candidates: readonly Specie[]): readonly Specie[] {
 
 export const SPECIES: readonly Specie[] = spread([...gen.species].filter(usable).filter(species => answers(probe(species.name, 'Tackle'))));
 
+function firesOnEntry(id: string): boolean {
+  const entry = MECHANIC_ABILITIES[id];
+  return entry?.startsWeather !== undefined || entry?.startsTerrain !== undefined;
+}
+
 export const ABILITIES: readonly string[] = settledEntries('ability').filter(
-  id => MECHANIC_ABILITIES[id]?.unreviewed === undefined && gen.abilities.get(id) !== undefined
+  id => MECHANIC_ABILITIES[id]?.unreviewed === undefined && !firesOnEntry(id) && gen.abilities.get(id) !== undefined
 );
 
-export const ITEMS: readonly string[] = settledEntries('item').filter(id => MECHANIC_ITEMS[id]?.unreviewed === undefined);
+export const ITEMS: readonly string[] = settledEntries('item').filter(
+  id => MECHANIC_ITEMS[id]?.unreviewed === undefined && SCENARIOS['item']?.[id]?.paired === undefined
+);
 
 export const PLACEMENTS: readonly Placement[] = settledPlacements().filter(placement => CONDITIONS[placement.id]?.unreviewed === undefined);
 

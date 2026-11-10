@@ -1,23 +1,58 @@
-import type {Item, Move} from '@pkmn/data';
+import type {Generation, Item, Move, Specie} from '@pkmn/data';
 import {consultedBy, consultedIn, engagement, scope} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
 import {buildAt, fainted, vitalsAt, withVitalsAt} from '../state';
 
-const GUARDED: readonly string[] = ['boosterenergy', 'mail'];
+type Fields = {readonly [field: string]: unknown};
 
-const GUARDING: readonly string[] = ['megaStone', 'megaEvolves', 'zMove', 'onPlate', 'onDrive', 'onMemory', 'forcedForme', 'itemUser', 'isPrimalOrb'];
+const UNRULED: readonly string[] = ['mail'];
 
-function guarded(item: Item): boolean {
-  if (GUARDED.includes(item.id)) return true;
-  const fields = item as unknown as {readonly [field: string]: unknown};
-  return GUARDING.some(field => fields[field] !== undefined && fields[field] !== null && fields[field] !== false);
+const NUMBER_LOCKED: readonly string[] = ['adamantcrystal', 'lustrousglobe', 'griseouscore', 'rustedsword', 'rustedshield'];
+
+const HOLDER_LOCKED: {readonly [id: string]: string} = {
+  cornerstonemask: 'Ogerpon',
+  hearthflamemask: 'Ogerpon',
+  wellspringmask: 'Ogerpon',
+  redorb: 'Groudon',
+  blueorb: 'Kyogre',
+  zygardite: 'Zygarde',
+};
+
+const FORME_NAMED_STONES: readonly string[] = ['floettite', 'magearnite', 'meowsticite', 'tatsugirinite'];
+
+const PARADOX = 'Paradox';
+
+function lockedNumber(gen: Generation, item: Item): number | null {
+  const fields = item as unknown as Fields;
+  const signature = fields['onPlate'] ?? fields['onDrive'] ?? fields['onMemory'];
+  if (signature === undefined && !NUMBER_LOCKED.includes(item.id)) return null;
+  const owner = (fields['forcedForme'] as string | undefined) ?? (fields['itemUser'] as readonly string[] | undefined)?.[0];
+  const species = owner === undefined ? undefined : gen.species.get(owner);
+  if (species === undefined) refuse(`the item "${item.name}" names no species to read its lock from`);
+  return species.num;
 }
 
-export function taken(battle: Battle, from: Participant, to: Participant): Battle {
+export function takeable(gen: Generation, item: Item, holder: Specie, taker: Specie | null): boolean {
+  if (UNRULED.includes(item.id)) refuse(`whether "${item.name}" can be taken depends on the move taking it, which this does not model`);
+  if ((item as unknown as Fields)['zMove'] !== undefined) return false;
+  const locked = HOLDER_LOCKED[item.id];
+  if (locked !== undefined) return holder.baseSpecies !== locked;
+  const stone = (item as unknown as Fields)['megaStone'] as {readonly [base: string]: string} | undefined;
+  if (stone !== undefined) {
+    if (FORME_NAMED_STONES.includes(item.id)) return stone[holder.name] === undefined && !Object.values(stone).includes(holder.name);
+    return stone[holder.baseSpecies] === undefined;
+  }
+  const number = lockedNumber(gen, item);
+  if (number !== null) return holder.num !== number && taker?.num !== number;
+  if (item.id === 'boosterenergy') return !holder.tags.includes(PARADOX);
+  return true;
+}
+
+export function taken(battle: Battle, from: Participant, to: Participant, taker: Participant | null = to): Battle {
   const item = vitalsAt(battle, from).item;
   if (item === null || fainted(vitalsAt(battle, to)) || vitalsAt(battle, to).item !== null) return battle;
-  if (guarded(item)) refuse(`whether "${item.name}" can be taken from ${buildAt(battle, from).species.name} is a rule this does not model`);
+  if (!takeable(battle.build.gen, item, buildAt(battle, from).species, taker === null ? null : buildAt(battle, taker).species)) return battle;
   const emptied = withVitalsAt(battle, from, {...vitalsAt(battle, from), item: null});
   return withVitalsAt(emptied, to, {...vitalsAt(emptied, to), item});
 }

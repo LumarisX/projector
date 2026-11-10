@@ -5,7 +5,7 @@ import type {Distribution, Weighted} from '../probability';
 import {branch, certain, evenly} from '../probability';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
-import {attacked} from './target';
+import {attacked, spreads} from './target';
 
 const BEAT_UP = 'beatup' as ID;
 
@@ -40,11 +40,34 @@ export function rolledHits(gen: number, declared: HitDeclaration): Distribution<
   return evenly(span(least, most), hitsKey);
 }
 
+const UNBONDED: readonly string[] = ['noparentalbond', 'charge', 'futuremove'];
+
+export function bondedHit(move: Move): Move {
+  return {...move, bondedHit: true} as Move;
+}
+
+export function isBondedHit(move: Move): boolean {
+  return (move as unknown as {readonly bondedHit?: boolean}).bondedHit === true;
+}
+
+const BONDED_HITS = 2;
+
+export function bonded(battle: Battle, place: Participant, move: Move): boolean {
+  if (move.category === 'Status' || move.multihit !== undefined || spreads(battle, place, move)) return false;
+  const flags = move.flags as unknown as {readonly [flag: string]: number | undefined};
+  if (UNBONDED.some(flag => flags[flag] === 1)) return false;
+  const view = engagement(battle, place, attacked(battle, place, move));
+  return consultedIn(view, 'hits').some(({entry}) => entry.bondsHits === true);
+}
+
 export function declaredHits(battle: Battle, place: Participant, move: Move): Distribution<number> {
   if (move.id === BEAT_UP) refuse(`the move "${move.name}" draws its hits from the party, which this does not model`);
   const view = engagement(battle, place, attacked(battle, place, move));
   const consulted: readonly Participation[] = consultedIn(view, 'hits').map(({entry}) => entry);
-  let declared: HitDeclaration = {multihit: move.multihit ?? null, multiaccuracy: move.multiaccuracy === true};
+  let declared: HitDeclaration = {
+    multihit: bonded(battle, place, move) ? BONDED_HITS : (move.multihit ?? null),
+    multiaccuracy: move.multiaccuracy === true,
+  };
   for (const entry of consulted) declared = entry.declares?.(view, move, declared) ?? declared;
   if (declared.multiaccuracy) refuse(`the move "${move.name}" checks accuracy on every hit, which this does not model`);
   let rolled = rolledHits(battle.build.gen.num, declared);

@@ -53,6 +53,7 @@ const POKEMON: Classification<PokemonVitals> = {
   terastallized: keyed(type => type ?? ABSENT),
   megaEvolved: keyed(String),
   activeTurns: keyed(String),
+  hurtThisTurn: keyed(String),
   volatiles: keyed(encodeConditions),
   pp: keyed(remaining => remaining.join(',')),
 };

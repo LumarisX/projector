@@ -1,4 +1,4 @@
-import type {BoostID, BoostsTable, Generation, ID, Move} from '@pkmn/data';
+import type {BoostID, BoostsTable, Generation, ID, Move, StatID, TypeName} from '@pkmn/data';
 import type {Distribution} from '../probability';
 import {refuse} from '../refuse';
 import type {ConditionScalar, Participant} from '../state';
@@ -45,6 +45,7 @@ export const HOOKS = [
   'allied',
   'copy',
   'inherit',
+  'type',
   'damagingHit',
   'status',
   'boost',
@@ -171,6 +172,8 @@ export type AddedSecondary = {
 
 export type AddsSecondaryHook = (view: Engagement, move: Move) => AddedSecondary | null;
 
+export type ScalesSecondaryHook = (view: Engagement, move: Move) => number;
+
 export type BlocksVolatileHook = (view: Engagement, move: Move, volatile: ID) => boolean;
 
 export type BoostTable = Partial<BoostsTable>;
@@ -270,6 +273,8 @@ export type IgnoresImmunityHook = (view: Engagement, move: Move) => boolean;
 
 export type GivesItemHook = (view: Engagement) => boolean;
 
+export type ChangesTypeHook = (view: Scope, move: Move) => TypeName | null;
+
 export type Redirection = {
   readonly priority: number;
   readonly aim: string;
@@ -278,6 +283,8 @@ export type Redirection = {
 export type RedirectsHook = (view: Scope, user: Participant, move: Move) => Redirection | null;
 
 export type StartsWeatherHook = (view: Scope) => ID | null;
+
+export type StartsTerrainHook = (view: Scope) => ID | null;
 
 export type OpensHook = (view: Scope, opened: ConditionFields, stillToMove: boolean) => ConditionFields;
 
@@ -312,6 +319,10 @@ export type Participation = {
   readonly givesItem?: GivesItemHook;
   readonly copiesBoosts?: boolean;
   readonly inheritsAbility?: boolean;
+  readonly changesType?: ChangesTypeHook;
+  readonly bondsHits?: boolean;
+  readonly ruins?: StatID;
+  readonly energizes?: boolean;
   readonly declares?: DeclaresHook;
   readonly hits?: HitsHook;
   readonly critRatio?: CritRatioHook;
@@ -323,6 +334,7 @@ export type Participation = {
   readonly modifyDamage?: DamageHook;
   readonly foeModifyDamage?: DamageHook;
   readonly weatherModifyDamage?: DamageHook;
+  readonly claimsWeather?: boolean;
   readonly modifySTAB?: StabHook;
   readonly damageOrder?: number;
   readonly blocksMove?: BlocksMoveHook;
@@ -342,6 +354,7 @@ export type Participation = {
   readonly suppressesSecondary?: SuppressesSecondaryHook;
   readonly shieldsSecondary?: ShieldsSecondaryHook;
   readonly addsSecondary?: AddsSecondaryHook;
+  readonly scalesSecondary?: ScalesSecondaryHook;
   readonly changesBoost?: ChangesBoostHook;
   readonly blocksBoost?: BlocksBoostHook;
   readonly answersBoost?: AnswersBoostHook;
@@ -364,6 +377,7 @@ export type Participation = {
   readonly locksChoice?: LocksChoiceHook;
   readonly breaksAbilities?: BreaksAbilitiesHook;
   readonly startsWeather?: StartsWeatherHook;
+  readonly startsTerrain?: StartsTerrainHook;
   readonly opens?: OpensHook;
 };
 
@@ -400,7 +414,7 @@ export function declaredHooks(entry: Participation): readonly Hook[] {
   ) {
     declared.push('accuracy');
   }
-  if (entry.declares !== undefined || entry.hits !== undefined) declared.push('hits');
+  if (entry.declares !== undefined || entry.hits !== undefined || entry.bondsHits !== undefined) declared.push('hits');
   if (entry.critRatio !== undefined || entry.blocksCrit !== undefined) declared.push('crit');
   if (
     entry.ignoresBoosts !== undefined ||
@@ -413,7 +427,8 @@ export function declaredHooks(entry: Participation): readonly Hook[] {
     entry.weatherModifyDamage !== undefined ||
     entry.modifySTAB !== undefined ||
     entry.piercesProtect !== undefined ||
-    entry.weakens !== undefined
+    entry.weakens !== undefined ||
+    entry.ruins !== undefined
   ) {
     declared.push('damage');
   }
@@ -428,6 +443,7 @@ export function declaredHooks(entry: Participation): readonly Hook[] {
     entry.suppressesSecondary !== undefined ||
     entry.shieldsSecondary !== undefined ||
     entry.addsSecondary !== undefined ||
+    entry.scalesSecondary !== undefined ||
     entry.opens !== undefined
   ) {
     declared.push('status');
@@ -454,13 +470,20 @@ export function declaredHooks(entry: Participation): readonly Hook[] {
   ) {
     declared.push('residual');
   }
-  if (entry.cures !== undefined || entry.eatsWhen !== undefined || entry.eaten !== undefined || entry.forbidsEating !== undefined) {
+  if (
+    entry.cures !== undefined ||
+    entry.eatsWhen !== undefined ||
+    entry.eaten !== undefined ||
+    entry.forbidsEating !== undefined ||
+    entry.energizes !== undefined
+  ) {
     declared.push('update');
   }
   if (entry.ignoresImmunity !== undefined) declared.push('immunity');
   if (entry.redirects !== undefined) declared.push('redirect');
   if (entry.copiesBoosts !== undefined) declared.push('copy');
   if (entry.inheritsAbility !== undefined) declared.push('inherit');
+  if (entry.changesType !== undefined) declared.push('type');
   if (
     entry.allyAccuracy !== undefined ||
     entry.allyFoeModifyDamage !== undefined ||
@@ -473,6 +496,6 @@ export function declaredHooks(entry: Participation): readonly Hook[] {
     declared.push('allied');
   }
   if (entry.breaksAbilities !== undefined) declared.push('breaks');
-  if (entry.startsWeather !== undefined) declared.push('start');
+  if (entry.startsWeather !== undefined || entry.startsTerrain !== undefined) declared.push('start');
   return declared;
 }

@@ -152,6 +152,19 @@ const ALLIES: {readonly [name: string]: BattleSpec} = {
     [BLISSEY, {...REGISTEEL, item: 'Weakness Policy'}],
     ['Splash', 'Splash']
   ),
+  'sword of ruin on the attacker\'s partner lowers the target\'s defence': pairs(
+    [GARCHOMP, {...ARCANINE, ability: 'Sword of Ruin'}],
+    [at('Dragon Claw', 1, 1), 'Splash'],
+    THEIRS,
+    ['Splash', 'Splash']
+  ),
+  'sword of ruin on the target\'s partner lowers the target\'s defence': pairs(
+    OURS,
+    [at('Dragon Claw', 1, 1), 'Splash'],
+    [{...BLISSEY, ability: 'Sword of Ruin'}, REGISTEEL],
+    ['Splash', 'Splash']
+  ),
+  'sword of ruin spares its own holder': pairs(OURS, [at('Dragon Claw', 1, 0), 'Splash'], [{...BLISSEY, ability: 'Sword of Ruin'}, REGISTEEL], ['Splash', 'Splash']),
   'pastel veil keeps poison off its partner': pairs(OURS, [at('Toxic', 1, 1), 'Splash'], PASTEL_VEIL, ['Splash', 'Splash']),
   'mold breaker poisons past pastel veil': pairs(
     [{...GARCHOMP, ability: 'Mold Breaker'}, ARCANINE],

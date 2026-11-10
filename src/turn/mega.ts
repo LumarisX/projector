@@ -1,10 +1,9 @@
-import type {ID} from '@pkmn/data';
 import {consultedBy, scope} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
 import {actionAt, buildAt, fainted, places, vitalsAt, withVitalsAt} from '../state';
 import {actionSpeed} from './speed';
-import {started, startsWeather} from './start';
+import {started, startsTerrain, startsWeather} from './start';
 
 function evolve(battle: Battle, place: Participant): Battle {
   const base = buildAt(battle, place);
@@ -16,10 +15,13 @@ function evolve(battle: Battle, place: Participant): Battle {
   return started(evolved, place);
 }
 
-function bringsWeather(battle: Battle, place: Participant): ID | null {
+function bringsWeather(battle: Battle, place: Participant): string | null {
   const mega = buildAt(battle, place).mega;
   if (mega === null) return null;
-  return startsWeather(withVitalsAt(battle, place, {...vitalsAt(battle, place), ability: mega.baseAbility}), place);
+  const evolved = withVitalsAt(battle, place, {...vitalsAt(battle, place), ability: mega.baseAbility});
+  const weather = startsWeather(evolved, place);
+  const terrain = startsTerrain(evolved, place);
+  return weather === null && terrain === null ? null : `${weather ?? ''}|${terrain ?? ''}`;
 }
 
 function tiedWeather(battle: Battle, order: readonly Participant[]): boolean {

@@ -57,6 +57,9 @@ const CASES: {readonly [name: string]: BattleSpec} = {
     ['Splash', 'Splash']
   ),
   'a spread move hits both foes, each with its own crit and roll': pairs(OURS, ['Hyper Voice', 'Splash'], THEIRS, ['Splash', 'Splash']),
+  'assurance doubles on a foe its partner already hit': pairs(OURS, [at('Dragon Claw', 1, 1), at('Assurance', 1, 1)], THEIRS, ['Splash', 'Splash']),
+  'assurance doubles on a foe a spread move already hit': pairs(OURS, ['Electroweb', at('Assurance', 1, 1)], THEIRS, ['Splash', 'Splash']),
+  'assurance stays single on the foe its partner left alone': pairs(OURS, [at('Dragon Claw', 1, 0), at('Assurance', 1, 1)], THEIRS, ['Splash', 'Splash']),
   'a spread move rolls accuracy and crit for each foe': pairs(OURS, ['Air Cutter', 'Splash'], THEIRS, ['Splash', 'Splash']),
   'a spread move rolls accuracy and flinch for each foe': pairs(OURS, ['Rock Slide', 'Splash'], THEIRS, ['Splash', 'Splash']),
   'a contact spread move lowers each foe and takes a rocky helmet from each': pairs(

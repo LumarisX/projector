@@ -100,8 +100,30 @@ function refusal(spec: BattleSpec): string {
   }
 }
 
+const SPEED_CONTROL: {readonly [name: string]: BattleSpec} = {
+  'electroweb slows a mega metagross for an assurance that doubles': {
+    gen,
+    gameType: 'doubles',
+    p1: {
+      team: [
+        {species: 'Rotom-Wash', ability: 'Levitate', item: 'Choice Scarf', nature: 'Modest', evs: {spa: 32, spe: 32}},
+        {species: 'Tyranitar', ability: 'Sand Stream', item: 'Tyranitarite', nature: 'Adamant', evs: {atk: 32, spe: 32}},
+      ],
+      active: [0, 1],
+      action: ['Electroweb', {move: 'Assurance', mega: true, target: {side: 1, position: 0}}],
+    },
+    p2: {
+      team: [{species: 'Metagross', ability: 'Clear Body', item: 'Metagrossite', nature: 'Jolly', evs: {atk: 32, spe: 26, hp: 8}}, SNORLAX],
+      active: [0, 1],
+      action: [{move: 'Iron Head', mega: true, target: {side: 0, position: 1}}, 'Protect'],
+    },
+  },
+};
+
 describe('a Champions turn matches the sim running Champions', () => {
   for (const [name, spec] of Object.entries(RULES)) it(name, () => expect(turnDifference(spec, CHAMPIONS_MOD)).toBeNull(), TIMEOUT);
+
+  for (const [name, spec] of Object.entries(SPEED_CONTROL)) it(name, () => expect(turnDifference(spec, CHAMPIONS_MOD)).toBeNull(), TIMEOUT);
 });
 
 describe('a held item answers under Champions the way the sim does', () => {

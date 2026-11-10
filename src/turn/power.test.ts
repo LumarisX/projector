@@ -1,8 +1,11 @@
 import {gen} from '../test/dex';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
-import {ATTACKER, turnDifference} from '../test/comparison';
+import {ATTACKER, DEFENDER, turnDifference} from '../test/comparison';
+import {support} from '../probability';
+import {vitalsAt} from '../state';
 import {executeMove} from './execute';
+import {projectTurn} from './turn';
 
 const USER: PokemonSpec = {species: 'Mew', ability: 'Natural Cure', level: 50};
 
@@ -17,10 +20,20 @@ function spec(move: string, attacker: PokemonSpec = USER, target: PokemonSpec = 
   return field === undefined ? base : {...base, field};
 }
 
+function afterTarget(action: string, target: PokemonSpec = BLISSEY, attacker: PokemonSpec = USER): BattleSpec {
+  return {gen, p1: {team: {...attacker, moves: ['Assurance']}, action: 'Assurance'}, p2: {team: {...target, boosts: {spe: 2}}, action}};
+}
+
 describe('a move that works out its own base power agrees with the sim', () => {
   const cases: readonly {readonly what: string; readonly spec: BattleSpec}[] = [
     {what: 'Acrobatics with no item', spec: spec('Acrobatics')},
     {what: 'Acrobatics holding an item', spec: spec('Acrobatics', {...USER, item: 'Leftovers'})},
+    {what: 'Assurance from a user that moves first', spec: spec('Assurance')},
+    {what: 'Assurance after the target only attacked', spec: afterTarget('Tackle')},
+    {what: 'Assurance after the target took recoil from its own move', spec: afterTarget('Double-Edge')},
+    {what: 'Assurance after the target paid for its Life Orb', spec: afterTarget('Tackle', {...BLISSEY, item: 'Life Orb'})},
+    {what: 'Assurance after the target struck a Rocky Helmet', spec: afterTarget('Tackle', BLISSEY, {...USER, item: 'Rocky Helmet'})},
+    {what: 'Assurance after the target may have hit itself in confusion', spec: afterTarget('Tackle', {...BLISSEY, volatiles: [{id: 'confusion', state: {time: 3}}]})},
     {what: 'Hex on a paralysed target', spec: spec('Hex', USER, {...CLEFABLE, status: 'par'})},
     {what: 'Hex on a healthy target', spec: spec('Hex', USER, CLEFABLE)},
     {what: 'Infernal Parade on a burned target', spec: spec('Infernal Parade', USER, {...CLEFABLE, status: 'brn'})},
@@ -65,6 +78,37 @@ describe('a move that works out its own base power agrees with the sim', () => {
       expect(turnDifference(scenario)).toBeNull();
     }, 300_000);
   }
+});
+
+describe('a Pokemon hurt this turn', () => {
+  it('is marked when struck and when its own recoil hurts it', () => {
+    for (const {value} of support(executeMove(resolve(afterTarget('Double-Edge')), DEFENDER))) {
+      expect(vitalsAt(value.battle, ATTACKER).hurtThisTurn).toBe(true);
+      expect(vitalsAt(value.battle, DEFENDER).hurtThisTurn).toBe(true);
+    }
+  });
+
+  it('is not marked for the damage it deals', () => {
+    for (const {value} of support(executeMove(resolve(afterTarget('Tackle')), DEFENDER))) {
+      expect(vitalsAt(value.battle, ATTACKER).hurtThisTurn).toBe(true);
+      expect(vitalsAt(value.battle, DEFENDER).hurtThisTurn).toBe(false);
+    }
+  });
+
+  it('is not marked by a move that missed it', () => {
+    const battle = resolve({...afterTarget('Tackle'), p2: {team: {...BLISSEY, boosts: {spe: 2, accuracy: -6}}, action: 'Tackle'}});
+    const missed = support(executeMove(battle, DEFENDER)).filter(({value}) => !value.landed);
+    expect(missed.length).toBeGreaterThan(0);
+    for (const {value} of missed) expect(vitalsAt(value.battle, ATTACKER).hurtThisTurn).toBe(false);
+  });
+
+  it('is unmarked once the next turn begins', () => {
+    const outcomes = support(projectTurn(resolve(afterTarget('Double-Edge'))));
+    for (const {value} of outcomes.filter(({value}) => value.vitals.turn === 2)) {
+      expect(vitalsAt(value, ATTACKER).hurtThisTurn).toBe(false);
+      expect(vitalsAt(value, DEFENDER).hurtThisTurn).toBe(false);
+    }
+  });
 });
 
 describe('a terastallised attacker is refused where the sim would raise its base power', () => {
