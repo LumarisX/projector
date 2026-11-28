@@ -91,6 +91,14 @@ describe('the turn ends where the sim ends it, residuals and all', () => {
         p1: {team: {level: 100, evs: {spa: 252}, ...BLISSEY, status: 'brn'}, action: 'Ice Beam'},
       },
     },
+    {
+      what: 'a sandstorm and Leftovers still running in singles while a fainted Pokemon waits on its replacement',
+      spec: {
+        ...idling({...GARCHOMP, species: 'Dragapult', item: 'Leftovers'}, SLOWBRO, {weather: 'sandstorm'}),
+        p1: {team: {...GARCHOMP, species: 'Dragapult', item: 'Leftovers'}, action: 'Tackle'},
+        p2: {team: [{...SLOWBRO, hp: 1}, {species: 'Blissey', ability: 'Natural Cure', moves: ['Splash']}], action: 'Splash'},
+      },
+    },
   ];
 
   for (const {what, spec} of cases) {
@@ -139,10 +147,6 @@ describe('the residual step is ordered the way the sim orders it', () => {
 });
 
 describe('the residual step refuses what it cannot answer', () => {
-  it('refuses an effect whose residual has not been reviewed', () => {
-    expect(() => residuals(resolve(idling({...BLISSEY, ability: 'Healer'}, SLOWBRO)))).toThrow(/has not been reviewed for residual/);
-  });
-
   it('refuses an effect it has never been shown', () => {
     expect(() => residuals(resolve(idling({...BLISSEY, item: 'Sticky Barb'}, SLOWBRO)))).toThrow(/is not supported/);
   });

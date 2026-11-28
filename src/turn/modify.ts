@@ -45,8 +45,18 @@ function retyped(battle: Battle, place: Participant, move: Move): Move {
   return current;
 }
 
+function reshaped(battle: Battle, place: Participant, move: Move): Move {
+  const view = scope(battle, place);
+  let current = move;
+  for (const {entry} of consultedBy(view, 'type')) {
+    current = entry.reshapes?.(view, current) ?? current;
+    if (entry.infiltrates === true && current.infiltrates !== true) current = {...current, infiltrates: true} as Move;
+  }
+  return current;
+}
+
 export function modified(battle: Battle, place: Participant, move: Move): Move {
   const modify = MODIFIES[move.id];
   const own = modify === undefined ? move : modify(move, weather(scope(battle, place))?.id ?? null);
-  return retyped(battle, place, own);
+  return reshaped(battle, place, retyped(battle, place, own));
 }

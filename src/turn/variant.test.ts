@@ -4,12 +4,12 @@ import {resolve} from '../spec';
 import type {BattleSpec} from '../spec';
 import {participant} from '../state';
 import {CALLING, MODELLED_HANDLERS, RANDOM_RESOLUTION, RETARGETING, SCRIPTED, SELF_DAMAGING, resolvedMoves} from './variant';
-import {ABILITY_MOVES, GUARDS, HAND_MODELLED, NO_EFFECT} from './execute';
-import {ALLY_SWITCH} from './allyswitch';
+import {NO_EFFECT, PERFORMED} from './statusmoves';
 import {POWERS} from './power';
 import {TRIES} from './try';
 import {MODIFIES} from './modify';
 import {OWN_TRY_HIT} from './tryhit';
+import {GENDER_GATED} from './conditions';
 
 const ATTACKER = participant(0, 0);
 
@@ -112,14 +112,12 @@ describe('the moves whose resolution is not modelled are derived, not remembered
       name =>
         (name === 'onBasePower' && POWERS[id]?.basePower !== undefined) ||
         (name === 'onTryHit' && OWN_TRY_HIT[id] !== undefined) ||
+        (name === 'onTryImmunity' && GENDER_GATED.includes(id)) ||
         (name === 'onTry' && TRIES[id] !== undefined) ||
         ((name === 'onModifyMove' || name === 'onModifyType') && MODIFIES[id] !== undefined) ||
         (name === 'onTryHit' && /volatiles\['dynamax'\]/.test(String(handlers[name]))) ||
         ((name === 'onPrepareHit' || name === 'onHit') && stalls(id)) ||
-        ((name === 'onTry' || name === 'onHitSide') && GUARDS.includes(id)) ||
-        ((name === 'onPrepareHit' || name === 'onHit') && id === ALLY_SWITCH) ||
-        ((name === 'onHit' || name === 'onHitSide') && HAND_MODELLED.includes(id)) ||
-        (['onTryHit', 'onTryImmunity', 'onHit'].includes(name) && ABILITY_MOVES[id] !== undefined)
+        (PERFORMED[id]?.covers.includes(name) ?? false)
     );
   }
 
@@ -129,6 +127,15 @@ describe('the moves whose resolution is not modelled are derived, not remembered
       if (move === undefined) continue;
       expect([id, NO_EFFECT.includes(id) || move.hasCrashDamage === true || readElsewhere(id)]).toEqual([id, true]);
     }
+  });
+
+  it('claims, for every move it performs by hand, only handlers the sim move really carries', () => {
+    const overclaimed = Object.entries(PERFORMED).flatMap(([id, {covers}]) => {
+      const handlers = sim.moves.get(id) as unknown as Handlers;
+      return covers.filter(name => typeof handlers[name] !== 'function').map(name => `${id} ${name}`);
+    });
+    expect(overclaimed).toEqual([]);
+    expect(Object.keys(PERFORMED).every(id => MODELLED_HANDLERS.includes(id))).toBe(true);
   });
 
   it('reads a handler as covered only when it is the one the power table or the Dynamax check stands in for', () => {

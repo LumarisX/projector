@@ -1,5 +1,6 @@
 import {Dex as SimDex} from '@pkmn/sim';
 import {gen} from '../test/dex';
+import {UNKNOWN_ABILITY, unknownGen} from '../test/unknown';
 import {support, toNumber} from '../probability';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
@@ -157,7 +158,8 @@ describe('fractional priority breaks ties inside a bracket and matches the sim',
 
 describe('ordering refuses what it has not been shown', () => {
   it('raises on an ability outside the table', () => {
-    expect(() => orderings(spec({species: 'Flutter Mane', ability: 'Slow Start'}, 'Tackle', SLOW, 'Tackle'))).toThrow(/not supported/);
+    const unknown = {...spec({species: 'Flutter Mane', ability: UNKNOWN_ABILITY}, 'Tackle', SLOW, 'Tackle'), gen: unknownGen};
+    expect(() => orderings(unknown)).toThrow(/"unmodelledtrait" is not supported/);
   });
 });
 

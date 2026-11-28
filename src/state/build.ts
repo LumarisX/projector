@@ -18,6 +18,7 @@ export type PokemonBuild = {
   readonly stats: StatsTable;
   readonly moves: readonly MoveBuild[];
   readonly mega: PokemonBuild | null;
+  readonly formes: {readonly [id: string]: PokemonBuild};
 };
 
 export type SideBuild = {

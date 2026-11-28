@@ -497,3 +497,35 @@ decides what a projection carries, so it shares the scope carrier question with 
 
 Nothing here is a new capability. Switching, doubles and the analysis layer are the next milestone, and
 this pass exists so that they are built once.
+
+## The hook pass — 2026-11-28
+
+A second, smaller pass after every ability had an entry and before switching, over how hooks are recorded. Four
+items, none changing an outcome.
+
+**H1 — one registry for the fields of an entry.** `FIELDS` (`src/mechanics/fields.ts`) names, for every
+`Participation` field, the hooks it declares and the hooks that may also read it (`read`, for orders and qualifiers
+such as `damageOrder` and `claimsWeather`). It is typed against `Participation`, so a new field does not compile until
+it is registered. `declaredHooks` is derived from it and was checked against the old if-chain on every table entry
+and every field before the chain was deleted. `consultedBy`/`consultedIn` return `Answering<H>`, the entry narrowed to
+the fields of hook `H`, so a field read under a hook that does not name it is a type error. That found three
+undeclared reads at once: Gorilla Tactics' `locksAbility` under `self`, Infiltrator under `type`, and Ripen under
+`damage`. Helpers that took a consulted entry as a whole `Participation` now take `Answering<H>`, and
+`fields.test.ts` fails if one goes back (Neutralizing Gas waking in `restart.ts` is the one reader of whole entries,
+and looks them up from the table by id). The call-site helpers and per-field holder roles first proposed were
+dropped: the typed consult closes the drift without rewriting the role filters, and moving those would have risked
+reordering equal-order modifiers.
+
+**H2 — what a Pokémon keeps when it leaves.** `ON_LEAVING` (`src/state/leaving.ts`) decides every vitals field,
+read from the sim's `clearVolatile` and `switchIn`. `outlasting` on an entry names the ability state that survives,
+which today is only Battle Bond's `bondTriggered`. Nothing calls `leftField` yet; S1 checks it against the sim first.
+
+**H3 — moves.** Move coverage was already derived in `variant.test.ts` and `scripted.test.ts`; what was missing was
+one place that said who performs a hand-modelled move. `PERFORMED` (`src/turn/statusmoves.ts`) holds each one with
+the sim handlers it covers, replacing `statusMove`'s chain of id checks and the `GUARDS`, `HAND_MODELLED`,
+`ABILITY_MOVES` and `QUEUE_ORDERS` lists, and a test fails if it claims a handler the sim move does not carry. The
+status-move performers left `execute.ts` (1,081 lines to 620) for `statusmoves.ts`, with the shared execution
+helpers in `execution.ts` and Protean's type change in `protean.ts`.
+
+**H4 — three kinds of quiet entry.** `INERT`, `governedBy('<file>')` and `awaiting('<phase>')`, described in
+`COVERAGE.md`. `npm run todo` lists the governed entries and what each switching phase turns on.

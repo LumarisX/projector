@@ -3,6 +3,7 @@ export {actionAt, moveAction, type Action, type Commitment, type MoveAction, typ
 export {
   buildAt,
   buildOf,
+  shownBuild,
   moveSlotAt,
   moveSlotOf,
   places,
@@ -24,6 +25,7 @@ export {
   withoutMoved,
   withCopy,
   withoutCopying,
+  withoutCopiesBy,
   type Copy,
   type Reorder,
   withTurn,
@@ -85,6 +87,8 @@ export {
 
 export {INVARIANT, TELEMETRY, keyEncoder, keyed, keyedFields, type Classification, type FieldRole} from './role';
 
+export {ON_LEAVING, leftField} from './leaving';
+
 export {
   BOOST_IDS,
   CLEAR_FIELD,
@@ -102,6 +106,18 @@ export {
   withVolatiles,
   withWeather,
   withoutHurt,
+  withoutItemUse,
+  withItemSpent,
+  withAbility,
+  withChewing,
+  withLastMove,
+  withBusted,
+  withSpent,
+  withAbilityState,
+  NO_ABILITY_STATE,
+  type AbilityState,
+  type Chewing,
+  type Forme,
   type BattleVitals,
   type FieldVitals,
   type PokemonVitals,

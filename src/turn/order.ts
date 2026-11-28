@@ -1,5 +1,5 @@
 import type {Move} from '@pkmn/data';
-import {consultedBy, scope, type Fraction, type Participation, type Scope} from '../mechanics';
+import {commanding, consultedBy, scope, type Answering, type Fraction, type Scope} from '../mechanics';
 import type {Distribution} from '../probability';
 import {branch, certain, evenly, flatMap, map} from '../probability';
 import {refuse} from '../refuse';
@@ -16,7 +16,7 @@ export function orderingKey(ordering: Ordering): string {
   return ordering.map(place => `${place.side}.${place.position}`).join('>');
 }
 
-export function consultedForPriority(view: Scope): readonly Participation[] {
+export function consultedForPriority(view: Scope): readonly Answering<'priority'>[] {
   return consultedBy(view, 'priority').map(({entry}) => entry);
 }
 
@@ -50,7 +50,7 @@ function ranksKey(ranked: readonly Rank[]): string {
   return ranked.map(rank => `${rank.place.side}.${rank.place.position}:${rank.fraction}`).join('|');
 }
 
-function consultedForFraction(view: Scope): readonly Participation[] {
+function consultedForFraction(view: Scope): readonly Answering<'priority'>[] {
   return consultedBy(view, 'priority')
     .map(({entry}) => entry)
     .filter(entry => entry.fractionalPriority !== undefined)
@@ -84,6 +84,7 @@ export function fractionalPriority(battle: Battle, place: Participant): Distribu
 export function ranks(battle: Battle): Distribution<readonly Rank[]> {
   let ranked = certain<readonly Rank[]>([], ranksKey);
   for (const place of places(battle)) {
+    if (commanding(scope(battle, place))) continue;
     const priority = movePriority(battle, place);
     const speed = actionSpeed(battle, place);
     ranked = flatMap(ranked, ranksKey, prefix =>

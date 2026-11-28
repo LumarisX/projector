@@ -2,7 +2,7 @@ import type {BoostID, ID} from '@pkmn/data';
 import {hasAbility, scope, selfBuild, weather} from '../mechanics';
 import type {Scope} from '../mechanics';
 import type {Battle, BattleState, Participant} from '../state';
-import {borneAt, clearAt, condition, getCondition, vitalsAt, withVitalsAt, writeAt} from '../state';
+import {borneAt, clearAt, condition, getCondition, vitalsAt, withItemSpent, withVitalsAt, writeAt} from '../state';
 import {boosted} from './speed';
 import {symbiotic} from './symbiosis';
 
@@ -54,9 +54,13 @@ function boosterUsed(battle: Battle, place: Participant, paradox: Paradox): Batt
   const view = scope(battle, place);
   const vitals = vitalsAt(battle, place);
   if (vitals.item?.id !== BOOSTER_ENERGY || !hasAbility(view, paradox.id) || paradox.charged(battle, view)) return battle;
-  const emptied = symbiotic(withVitalsAt(battle, place, {...vitals, item: null, lastItem: vitals.item}), place);
+  const emptied = symbiotic(withVitalsAt(battle, place, withItemSpent(vitals)), place);
   if (getCondition(vitalsAt(emptied, place).volatiles, paradox.id) !== undefined) return emptied;
   return opened(emptied, place, paradox.id, true);
+}
+
+export function paradoxStarted(battle: Battle, place: Participant): Battle {
+  return PARADOXES.reduce((next, paradox) => reacted(next, place, paradox), battle);
 }
 
 export function energized(battle: Battle, place: Participant): Battle {

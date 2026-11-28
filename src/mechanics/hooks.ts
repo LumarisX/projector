@@ -1,7 +1,7 @@
 import type {BoostID, BoostsTable, Generation, ID, Move, StatID, TypeName} from '@pkmn/data';
 import type {Distribution} from '../probability';
 import {refuse} from '../refuse';
-import type {ConditionScalar, Participant} from '../state';
+import type {ConditionScalar, Participant, Target} from '../state';
 import type {Engagement, Scope} from './scope';
 
 export type Modifier = readonly [numerator: number, denominator: number];
@@ -55,6 +55,8 @@ export const HOOKS = [
   'breaks',
   'start',
   'end',
+  'weight',
+  'take',
 ] as const;
 
 export type Hook = (typeof HOOKS)[number];
@@ -91,6 +93,8 @@ export type BlocksMoveHook = (view: Engagement, move: Move, priority: number) =>
 
 export type ShieldsHook = (view: Engagement, move: Move, priority: number) => boolean;
 
+export type BouncesHook = (view: Engagement) => boolean;
+
 export type Breach = 'whole' | 'quarter';
 
 export type PiercesProtectHook = (view: Engagement, move: Move) => Breach | null;
@@ -121,6 +125,7 @@ export type DamageStat = OffensiveStat | DefensiveStat;
 export type Landing = {
   readonly crit: boolean;
   readonly typeMod: number;
+  readonly substitute?: boolean;
 };
 
 export type BasePowerHook = (view: Engagement, move: Move, power: number) => Adjustment | null;
@@ -134,7 +139,24 @@ export type StabHook = (view: Engagement, move: Move, stab: number) => number | 
 export type Endurance = {
   readonly damage: number;
   readonly consumesItem: boolean;
+  readonly busts?: boolean;
 };
+
+export type NeutralizesHook = (view: Engagement, move: Move) => boolean;
+
+export type FormeShift = {
+  readonly forme: ID | null;
+  readonly permanent: boolean;
+  readonly busted?: boolean;
+  readonly damage: number;
+  readonly keepsAbility?: boolean;
+  readonly opens?: ID;
+  readonly closes?: ID;
+};
+
+export type StanceHook = (view: Scope, move: Move) => FormeShift | null;
+
+export type TransformsHook = (view: Scope) => FormeShift | null;
 
 export type DamageTakenHook = (view: Engagement, move: Move | null, damage: number) => Endurance | null;
 
@@ -151,7 +173,30 @@ export type Retort =
   | {readonly kind: 'foeBoost'; readonly boosts: Partial<BoostsTable>}
   | {readonly kind: 'inflict'; readonly afflictions: readonly Affliction[]}
   | {readonly kind: 'cure'}
-  | {readonly kind: 'useItem'};
+  | {readonly kind: 'useItem'}
+  | {readonly kind: 'pop'}
+  | {readonly kind: 'weather'; readonly id: ID}
+  | {readonly kind: 'terrain'; readonly id: ID}
+  | {readonly kind: 'layer'; readonly id: ID; readonly most: number}
+  | {readonly kind: 'foeAbility'; readonly id: ID}
+  | {readonly kind: 'swapAbilities'}
+  | {readonly kind: 'volatile'; readonly id: ID}
+  | {readonly kind: 'foeVolatile'; readonly id: ID; readonly chance: Chance}
+  | {readonly kind: 'mutualVolatile'; readonly id: ID}
+  | {readonly kind: 'forme'; readonly forme: ID | null}
+  | {readonly kind: 'sequence'; readonly steps: readonly Retort[]};
+
+export type PrimaryHitHook = (view: Engagement, move: Move) => FormeShift | null;
+
+export type CritTakenHook = (view: Engagement, move: Move) => Partial<BoostsTable> | null;
+
+export type HalfwayHook = (view: Engagement, move: Move) => Partial<BoostsTable> | null;
+
+export type ScalesResidualHook = (view: Scope, source: ID) => number | null;
+
+export type FieldBasePowerHook = (view: Engagement, move: Move) => Adjustment | null;
+
+export type SideStart = {readonly kind: 'volatile'; readonly id: ID} | {readonly kind: 'boost'; readonly boosts: Partial<BoostsTable>};
 
 export type DamagingHitHook = (view: Engagement, move: Move, damage: number) => Retort | null;
 
@@ -178,11 +223,33 @@ export type BlocksVolatileHook = (view: Engagement, move: Move, volatile: ID) =>
 
 export type BoostTable = Partial<BoostsTable>;
 
+export type BoostCause = ID | null;
+
 export type ChangesBoostHook = (view: Engagement, move: Move | null, stat: BoostID, stages: number) => number | null;
 
-export type BlocksBoostHook = (view: Engagement, move: Move | null, stat: BoostID, stages: number) => boolean;
+export type BlocksBoostHook = (view: Engagement, move: Move | null, stat: BoostID, stages: number, cause: BoostCause) => boolean;
 
-export type AnswersBoostHook = (view: Engagement, move: Move | null, stat: BoostID, stages: number) => BoostTable | null;
+export type AnswersBoostHook = (view: Engagement, move: Move | null, stat: BoostID, stages: number, cause: BoostCause) => BoostTable | null;
+
+export type TurnsBoostHook = (view: Engagement, stat: BoostID, stages: number, cause: BoostCause) => BoostTable | null;
+
+export type ReflectsBoostHook = (view: Engagement, stat: BoostID, stages: number, cause: BoostCause) => boolean;
+
+export type ForbidsMoveHook = (view: Scope, move: Move) => boolean;
+
+export type ForbidsFoeMoveHook = (view: Scope, aimed: Target, move: Move, priority: number) => boolean;
+
+export type ReshapesHook = (view: Scope, move: Move) => Move | null;
+
+export type RecolorsHook = (view: Engagement, move: Move) => TypeName | null;
+
+export type KeepsItemHook = (view: Scope, taker: Participant | null) => boolean;
+
+export type WeighsHook = (view: Scope, weight: number) => number;
+
+export type ShellsHook = (view: Engagement, move: Move, typeMod: number) => boolean;
+
+export type TerrainTypesHook = (view: Scope) => readonly TypeName[] | null;
 
 export const LAST_ORDER = Number.MAX_SAFE_INTEGER;
 
@@ -211,6 +278,8 @@ export type Interference = {
   readonly state?: ConditionFields;
   readonly ends?: boolean;
   readonly hurts?: number;
+  readonly flinches?: boolean;
+  readonly marks?: {readonly id: ID; readonly present: boolean};
 };
 
 export type PreventHook = (view: Scope, move: Move) => Interference | null;
@@ -225,7 +294,15 @@ export type Residue =
     }
   | {readonly kind: 'cure'; readonly state: null}
   | {readonly kind: 'status'; readonly status: ID; readonly state: null}
-  | {readonly kind: 'boost'; readonly boosts: BoostTable; readonly state: null};
+  | {readonly kind: 'boost'; readonly boosts: BoostTable; readonly state: null}
+  | {readonly kind: 'recover'; readonly from: Participant; readonly state: null}
+  | {readonly kind: 'chew'; readonly state: null}
+  | {readonly kind: 'chance'; readonly chance: Chance; readonly then: Residue; readonly state: null}
+  | {readonly kind: 'sample'; readonly among: readonly Residue[]; readonly state: null}
+  | {readonly kind: 'onto'; readonly at: Participant; readonly then: Residue; readonly state: null}
+  | {readonly kind: 'sequence'; readonly steps: readonly Residue[]; readonly state: null}
+  | {readonly kind: 'track'; readonly changes: {readonly [key: string]: string | number | boolean | null}; readonly state: null}
+  | {readonly kind: 'forme'; readonly shift: FormeShift; readonly state: null};
 
 export function damages(amount: number, state: ConditionFields | null = null): Residue {
   return {kind: 'damage', amount, state};
@@ -245,6 +322,30 @@ export function raises(boosts: BoostTable): Residue {
   return {kind: 'boost', boosts, state: null};
 }
 
+export function recovers(from: Participant): Residue {
+  return {kind: 'recover', from, state: null};
+}
+
+export const CHEW: Residue = {kind: 'chew', state: null};
+
+export function perhaps(chance: Chance, then: Residue): Residue {
+  return {kind: 'chance', chance, then, state: null};
+}
+
+export function sampled(among: readonly Residue[]): Residue | null {
+  if (among.length === 0) return null;
+  return among.length === 1 ? among[0]! : {kind: 'sample', among, state: null};
+}
+
+export function onto(at: Participant, then: Residue): Residue {
+  return {kind: 'onto', at, then, state: null};
+}
+
+export function inSequence(steps: readonly Residue[]): Residue | null {
+  if (steps.length === 0) return null;
+  return steps.length === 1 ? steps[0]! : {kind: 'sequence', steps, state: null};
+}
+
 export type ResidualHook = (view: Scope) => Residue | null;
 
 export type WeatheredHook = (view: Scope, weather: ID) => Residue | null;
@@ -259,6 +360,8 @@ export type EatsWhenHook = (view: Scope) => boolean;
 
 export type EatenHook = (view: Scope) => Residue;
 
+export type AteHook = (view: Scope) => Residue | null;
+
 export type ForbidsEatingHook = (view: Scope) => boolean;
 
 export type WeakensHook = (view: Engagement, move: Move, landing: Landing) => boolean;
@@ -266,6 +369,8 @@ export type WeakensHook = (view: Engagement, move: Move, landing: Landing) => bo
 export type LengthensHook = (view: Scope, set: ID) => number | null;
 
 export type LocksChoiceHook = (view: Scope, move: Move) => boolean;
+
+export type ExpiresHook = (view: Scope, move: Move) => boolean;
 
 export type BreaksAbilitiesHook = (view: Scope, move: Move) => boolean;
 
@@ -286,13 +391,28 @@ export type StartsWeatherHook = (view: Scope) => ID | null;
 
 export type StartsTerrainHook = (view: Scope) => ID | null;
 
-export type OpensHook = (view: Scope, opened: ConditionFields, stillToMove: boolean) => ConditionFields;
+export type SideStartedHook = (view: Scope, started: ID) => SideStart | null;
+
+export type Opening = {
+  readonly stillToMove: boolean;
+  readonly moving: boolean;
+  readonly source: Participant;
+};
+
+export type OpensHook = (view: Scope, opened: ConditionFields, opening: Opening) => ConditionFields | null;
 
 export type Reach = 'ally' | 'field';
+
+export const AWAITED = ['S1', 'S2', 'S3', 'S4', 'S5', 'Stellar Tera', 'quarter-health berries'] as const;
+
+export type Awaited = (typeof AWAITED)[number];
 
 export type Participation = {
   readonly unreviewed?: readonly Hook[];
   readonly reaches?: Reach;
+  readonly governedBy?: string;
+  readonly awaits?: Awaited;
+  readonly outlasting?: readonly string[];
   readonly speed?: SpeedHook;
   readonly speedOrder?: number;
   readonly priority?: PriorityHook;
@@ -342,6 +462,24 @@ export type Participation = {
   readonly piercesProtect?: PiercesProtectHook;
   readonly absorbs?: AbsorbsHook;
   readonly damageTaken?: DamageTakenHook;
+  readonly neutralizes?: NeutralizesHook;
+  readonly transforms?: TransformsHook;
+  readonly weatherChanges?: TransformsHook;
+  readonly entryForme?: TransformsHook;
+  readonly stance?: StanceHook;
+  readonly sourcePrimaryHit?: PrimaryHitHook;
+  readonly critTaken?: CritTakenHook;
+  readonly halfway?: HalfwayHook;
+  readonly holdsHealingBerries?: boolean;
+  readonly scalesResidual?: ScalesResidualHook;
+  readonly fieldBasePower?: FieldBasePowerHook;
+  readonly breaksAuras?: boolean;
+  readonly dampens?: boolean;
+  readonly tracks?: {readonly [key: string]: string | number | boolean | null};
+  readonly locksAbility?: boolean;
+  readonly ripens?: boolean;
+  readonly bounces?: BouncesHook;
+  readonly knocksOutMarks?: {readonly [key: string]: string | number | boolean | null};
   readonly hitOrder?: number;
   readonly damagingHit?: DamagingHitHook;
   readonly sourceDamagingHit?: DamagingHitHook;
@@ -358,12 +496,58 @@ export type Participation = {
   readonly changesBoost?: ChangesBoostHook;
   readonly blocksBoost?: BlocksBoostHook;
   readonly answersBoost?: AnswersBoostHook;
+  readonly turnsBoost?: TurnsBoostHook;
+  readonly reflectsBoost?: ReflectsBoostHook;
+  readonly faintBoosts?: BoostTable;
+  readonly puppeteers?: boolean;
+  readonly forbidsMove?: ForbidsMoveHook;
+  readonly forbidsFoeMove?: ForbidsFoeMoveHook;
+  readonly flinchBoost?: BoostTable;
+  readonly reshapes?: ReshapesHook;
+  readonly recolors?: RecolorsHook;
+  readonly corrodes?: boolean;
+  readonly keepsItem?: KeepsItemHook;
+  readonly weighs?: WeighsHook;
+  readonly shells?: ShellsHook;
+  readonly shiftsType?: string;
+  readonly popsBehindSubstitute?: boolean;
+  readonly intercepts?: boolean;
+  readonly infiltrates?: boolean;
+  readonly dances?: boolean;
+  readonly transformsOnEntry?: boolean;
+  readonly embodies?: {readonly species: string; readonly boosts: BoostTable};
+  readonly typedBy?: {readonly species: string; readonly field: string};
+  readonly leavesWhenHurt?: boolean;
+  readonly holdsWeather?: ID;
+  readonly entryDrops?: BoostTable;
+  readonly entryBoost?: BoostTable;
+  readonly downloads?: boolean;
+  readonly oncePerBattle?: boolean;
+  readonly copiesAlly?: boolean;
+  readonly clearsAllies?: boolean;
+  readonly hostsAllies?: number;
+  readonly clearsScreens?: readonly ID[];
+  readonly curesOnEntry?: readonly ID[];
+  readonly suppressesWeather?: boolean;
+  readonly announces?: boolean;
+  readonly endsVolatile?: ID;
+  readonly paradox?: boolean;
+  readonly wakes?: boolean;
+  readonly traces?: boolean;
+  readonly loafs?: boolean;
+  readonly unburdens?: boolean;
+  readonly suppressesItem?: boolean;
+  readonly terrainTypes?: TerrainTypesHook;
+  readonly commands?: boolean;
+  readonly sheltersFlying?: boolean;
   readonly backlash?: BacklashHook;
   readonly blocksBacklash?: BlocksBacklashHook;
   readonly suppressesBacklash?: SuppressesBacklashHook;
   readonly restores?: RestoresHook;
+  readonly oozes?: boolean;
   readonly knocksOut?: KnocksOutHook;
   readonly residual?: ResidualHook;
+  readonly faintsAtEnd?: boolean;
   readonly upkeep?: ResidualHook;
   readonly blocksResidual?: BlocksResidualHook;
   readonly weathered?: WeatheredHook;
@@ -372,18 +556,30 @@ export type Participation = {
   readonly eatsWhen?: EatsWhenHook;
   readonly eaten?: EatenHook;
   readonly forbidsEating?: ForbidsEatingHook;
+  readonly ate?: AteHook;
+  readonly chews?: boolean;
   readonly weakens?: WeakensHook;
   readonly lengthens?: LengthensHook;
   readonly locksChoice?: LocksChoiceHook;
+  readonly expires?: ExpiresHook;
   readonly breaksAbilities?: BreaksAbilitiesHook;
   readonly startsWeather?: StartsWeatherHook;
   readonly startsTerrain?: StartsTerrainHook;
+  readonly sideStarted?: SideStartedHook;
   readonly opens?: OpensHook;
 };
 
 export type Table = {readonly [id: string]: Participation};
 
 export const INERT: Participation = {};
+
+export function governedBy(source: string): Participation {
+  return {governedBy: source};
+}
+
+export function awaiting(what: Awaited): Participation {
+  return {awaits: what};
+}
 
 export function heldOnlyToEvolve(gen: Generation, kind: string, id: ID): boolean {
   if (kind !== 'item') return false;
@@ -398,104 +594,3 @@ export function participation(table: Table, kind: string, id: ID, hook: Hook, ge
   return entry;
 }
 
-export function declaredHooks(entry: Participation): readonly Hook[] {
-  const declared: Hook[] = [];
-  if (entry.speed !== undefined) declared.push('speed');
-  if (entry.priority !== undefined || entry.fractionalPriority !== undefined) declared.push('priority');
-  if (entry.prevents !== undefined || entry.disables !== undefined) declared.push('prevent');
-  if (entry.deductPP !== undefined) declared.push('pp');
-  if (
-    entry.accuracy !== undefined ||
-    entry.sourceAccuracy !== undefined ||
-    entry.neverMisses !== undefined ||
-    entry.ignoresBoosts !== undefined ||
-    entry.ignoresEvasion !== undefined ||
-    entry.turnsAway !== undefined
-  ) {
-    declared.push('accuracy');
-  }
-  if (entry.declares !== undefined || entry.hits !== undefined || entry.bondsHits !== undefined) declared.push('hits');
-  if (entry.critRatio !== undefined || entry.blocksCrit !== undefined) declared.push('crit');
-  if (
-    entry.ignoresBoosts !== undefined ||
-    entry.basePower !== undefined ||
-    entry.foeBasePower !== undefined ||
-    entry.modifyStat !== undefined ||
-    entry.foeModifyStat !== undefined ||
-    entry.modifyDamage !== undefined ||
-    entry.foeModifyDamage !== undefined ||
-    entry.weatherModifyDamage !== undefined ||
-    entry.modifySTAB !== undefined ||
-    entry.piercesProtect !== undefined ||
-    entry.weakens !== undefined ||
-    entry.ruins !== undefined
-  ) {
-    declared.push('damage');
-  }
-  if (entry.damageTaken !== undefined || entry.blocksMove !== undefined || entry.absorbs !== undefined || entry.shields !== undefined) {
-    declared.push('hit');
-  }
-  if (entry.damagingHit !== undefined || entry.sourceDamagingHit !== undefined || entry.stealsWhenHit !== undefined) declared.push('damagingHit');
-  if (
-    entry.blocksStatus !== undefined ||
-    entry.blocksVolatile !== undefined ||
-    entry.reflectsStatus !== undefined ||
-    entry.suppressesSecondary !== undefined ||
-    entry.shieldsSecondary !== undefined ||
-    entry.addsSecondary !== undefined ||
-    entry.scalesSecondary !== undefined ||
-    entry.opens !== undefined
-  ) {
-    declared.push('status');
-  }
-  if (entry.changesBoost !== undefined || entry.blocksBoost !== undefined || entry.answersBoost !== undefined) declared.push('boost');
-  if (
-    entry.backlash !== undefined ||
-    entry.blocksBacklash !== undefined ||
-    entry.suppressesBacklash !== undefined ||
-    entry.restores !== undefined ||
-    entry.stealsOnHit !== undefined ||
-    entry.knocksOut !== undefined ||
-    entry.lengthens !== undefined ||
-    entry.locksChoice !== undefined
-  ) {
-    declared.push('self');
-  }
-  if (
-    entry.residual !== undefined ||
-    entry.upkeep !== undefined ||
-    entry.blocksResidual !== undefined ||
-    entry.weathered !== undefined ||
-    entry.convertsResidual !== undefined
-  ) {
-    declared.push('residual');
-  }
-  if (
-    entry.cures !== undefined ||
-    entry.eatsWhen !== undefined ||
-    entry.eaten !== undefined ||
-    entry.forbidsEating !== undefined ||
-    entry.energizes !== undefined
-  ) {
-    declared.push('update');
-  }
-  if (entry.ignoresImmunity !== undefined) declared.push('immunity');
-  if (entry.redirects !== undefined) declared.push('redirect');
-  if (entry.copiesBoosts !== undefined) declared.push('copy');
-  if (entry.inheritsAbility !== undefined) declared.push('inherit');
-  if (entry.changesType !== undefined) declared.push('type');
-  if (
-    entry.allyAccuracy !== undefined ||
-    entry.allyFoeModifyDamage !== undefined ||
-    entry.allyBlocksStatus !== undefined ||
-    entry.allyBasePower !== undefined ||
-    entry.allyBlocksVolatile !== undefined ||
-    entry.allyBlocksBoost !== undefined ||
-    entry.givesItem !== undefined
-  ) {
-    declared.push('allied');
-  }
-  if (entry.breaksAbilities !== undefined) declared.push('breaks');
-  if (entry.startsWeather !== undefined || entry.startsTerrain !== undefined) declared.push('start');
-  return declared;
-}

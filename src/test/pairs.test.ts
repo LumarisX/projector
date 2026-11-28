@@ -3,6 +3,7 @@ import type {ActionSpec, BattleSpec, PokemonSpec} from '../spec';
 import {projectTurn} from '../turn';
 import {turnDifference} from './comparison';
 import {gen} from './dex';
+import {UNKNOWN_ABILITY, unknownGen} from './unknown';
 
 const TIMEOUT = 300_000;
 
@@ -125,6 +126,7 @@ const CASES: {readonly [name: string]: BattleSpec} = {
   ),
   'quash sends its target last': pairs(OURS, [at('Quash', 1, 0), 'Howl'], [{species: 'Salamence', ability: 'Natural Cure'}, BLISSEY], [at('Taunt', 0, 1), 'Splash']),
   'instruct repeats its partner\'s move': pairs(OURS, [at('Dragon Claw', 1, 1), at('Instruct', 0, 0)], THEIRS, ['Splash', 'Splash']),
+  'instruct fails on a partner that has never moved': pairs(OURS, [at('Instruct', 0, 1), 'Splash'], THEIRS, ['Splash', 'Splash']),
   'ally switch puts the partner in the way, and the partner keeps its own move': pairs(
     OURS,
     [at('Dragon Claw', 1, 0), 'Ally Switch'],
@@ -170,13 +172,25 @@ describe('a doubles turn with two Pokemon a side refuses what it does not model 
   });
 
   it('refuses an unsupported ability on a Pokemon nothing aims at', () => {
-    expect(refusal(pairs(OURS, ['Splash', 'Splash'], [{...BLISSEY, ability: 'Commander'}, REGISTEEL], ['Splash', 'Splash']))).toMatch(
-      /"commander" is not supported/
+    const spec = pairs(OURS, ['Splash', 'Splash'], [{...BLISSEY, ability: UNKNOWN_ABILITY}, REGISTEEL], ['Splash', 'Splash']);
+    expect(refusal({...spec, gen: unknownGen})).toMatch(/"unmodelledtrait" is not supported/);
+  });
+
+  it('refuses instruct on a partner still to move whose last move came before the projection', () => {
+    const partner = {...ARCANINE, moves: ['Splash'], lastMove: 'Splash'};
+    expect(refusal(pairs([GARCHOMP, partner], [at('Instruct', 0, 1), 'Splash'], THEIRS, ['Splash', 'Splash']))).toMatch(/aimed where it was aimed then/);
+  });
+
+  it('refuses instruct on a partner full paralysis may stop, whose older use was aimed before the projection', () => {
+    const partner = {species: 'Dragapult', ability: 'Natural Cure', status: 'par', moves: ['Howl'], lastMove: 'Howl'};
+    expect(refusal(pairs([partner, {...BLISSEY, moves: ['Instruct']}], ['Howl', at('Instruct', 0, 0)], THEIRS, ['Splash', 'Splash']))).toMatch(
+      /aimed where it was aimed then/
     );
   });
 
-  it('refuses instruct on a target whose last move came before the projection', () => {
-    expect(refusal(pairs(OURS, [at('Instruct', 0, 1), 'Splash'], THEIRS, ['Splash', 'Splash']))).toMatch(/before the projection/);
+  it('refuses instruct repeating a move other than the one its target chose', () => {
+    const partner = {...ARCANINE, moves: ['Splash', 'Tackle'], lastMove: 'Tackle'};
+    expect(refusal(pairs([GARCHOMP, partner], [at('Instruct', 0, 1), 'Splash'], THEIRS, ['Splash', 'Splash']))).toMatch(/not the move its target chose/);
   });
 
   it('refuses a move that names its own user', () => {

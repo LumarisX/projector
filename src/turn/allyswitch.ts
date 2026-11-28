@@ -2,7 +2,7 @@ import type {ID, Move} from '@pkmn/data';
 import type {Distribution} from '../probability';
 import {branch, certain, map} from '../probability';
 import {refuse} from '../refuse';
-import type {Action, Battle, Commitment, Participant} from '../state';
+import type {Action, Battle, Participant} from '../state';
 import {borneAt, clearAt, condition, counter, fainted, fresh, getCondition, sideVitals, vitalsAt, withSideVitals, writeAt} from '../state';
 import {battleStateKey} from './secondary';
 import {doubles, unseen} from './target';
@@ -38,13 +38,21 @@ function partnerOf(place: Participant): Participant {
   return {side: place.side, position: place.position === 0 ? 1 : 0};
 }
 
+function followedAcross(action: Action, place: Participant, partner: Participant): Action {
+  const aimed = action.followed ?? action.declaredTarget;
+  if (aimed === null || aimed.side !== place.side) return action;
+  if (aimed.position === place.position) return {...action, followed: partner};
+  return aimed.position === partner.position ? {...action, followed: place} : action;
+}
+
 export function swapped(battle: Battle, place: Participant): Battle {
   const partner = partnerOf(place);
   const side = sideVitals(battle, place.side);
   const moved = withSideVitals(battle, place.side, {...side, active: swappedPair(side.active, place.position, partner.position)});
   const sides: [readonly Action[], readonly Action[]] = [battle.commitment[0], battle.commitment[1]];
   sides[place.side] = swappedPair(sides[place.side], place.position, partner.position);
-  return {...moved, commitment: sides as Commitment};
+  const follow = (action: Action): Action => followedAcross(action, place, partner);
+  return {...moved, commitment: [sides[0].map(follow), sides[1].map(follow)]};
 }
 
 function counterMax(battle: Battle): number {

@@ -1,12 +1,15 @@
-import type {GenderName, Generation, SideID, Specie} from '@pkmn/data';
+import type {GenderName, Generation, ID, SideID, Specie} from '@pkmn/data';
 import {toID} from '@pkmn/data';
-import {CHAMPIONS_LEVEL, maxPPFor, openingStates, playsChampions, statsFor} from '../mechanics';
+import {ABILITIES, CHAMPIONS_LEVEL, ENDING, maxPPFor, openingStates, playsChampions, statsFor} from '../mechanics';
 import {known, refuse} from '../refuse';
+import {entered} from '../turn/forme';
 import type {
+  AbilityState,
   Action,
   Battle,
   BattleBuild,
   BattleVitals,
+  Chewing,
   Commitment,
   ConditionSet,
   ConditionState,
@@ -19,7 +22,7 @@ import type {
   SideIndex,
   SideVitals,
 } from '../state';
-import {NO_BOOSTS, NO_CONDITIONS, SIDE_IDS, condition, conditionSet, fresh, moveAction} from '../state';
+import {NO_ABILITY_STATE, NO_BOOSTS, NO_CONDITIONS, SIDE_IDS, condition, conditionSet, fresh, moveAction} from '../state';
 import type {ActionSpec, BattleSpec, ConditionSpec, FieldSpec, PokemonSpec, SideActionSpec, SideSpec} from './types';
 
 const LEVEL = 100;
@@ -97,12 +100,16 @@ function pokemonBuild(gen: Generation, spec: PokemonSpec, named: readonly string
     stats: statsFor(gen, species, level, nature, evs, ivs),
     moves,
     mega: null,
+    formes: {},
   };
+  const formes: {[id: string]: PokemonBuild} = {};
+  for (const other of battleFormesOf(gen, species)) formes[other.id] = {...build, species: other, stats: statsFor(gen, other, level, nature, evs, ivs)};
+  const withFormes = {...build, formes};
   const forme = megaFormeOf(gen, spec, species);
-  if (forme === null) return build;
+  if (forme === null) return withFormes;
   const megaAbility = forme.abilities[0];
   return {
-    ...build,
+    ...withFormes,
     mega: {
       ...build,
       species: forme,
@@ -110,6 +117,26 @@ function pokemonBuild(gen: Generation, spec: PokemonSpec, named: readonly string
       stats: statsFor(gen, forme, level, nature, evs, ivs),
     },
   };
+}
+
+type BattleForme = {readonly battleOnly?: string | readonly string[]; readonly isMega?: boolean; readonly isPrimal?: boolean};
+
+function onlyFrom(battleOnly: string | readonly string[] | undefined, name: string): boolean {
+  return battleOnly === name || (Array.isArray(battleOnly) && battleOnly.includes(name));
+}
+
+function battleFormesOf(gen: Generation, species: Specie): readonly Specie[] {
+  const battleOnly = (species as unknown as BattleForme).battleOnly;
+  const base = typeof battleOnly === 'string' ? known(gen.species.get(battleOnly), `species "${battleOnly}"`) : species;
+  const root = gen.species.get(base.baseSpecies) ?? base;
+  const found: Specie[] = base === species ? [] : [base];
+  for (const name of root.otherFormes ?? []) {
+    const other = gen.species.get(name);
+    const declared = other as unknown as BattleForme | undefined;
+    if (other === undefined || other.id === species.id || declared?.isMega === true || declared?.isPrimal === true) continue;
+    if (onlyFrom(declared?.battleOnly, base.name)) found.push(other);
+  }
+  return found;
 }
 
 type MegaStone = {readonly megaStone?: string | {readonly [species: string]: string}; readonly megaEvolves?: string};
@@ -135,6 +162,60 @@ function activeTurnsOf(spec: PokemonSpec, build: PokemonBuild, active: boolean, 
   return turns;
 }
 
+const MOST_CHEWED = 2;
+
+function chewingOf(gen: Generation, spec: PokemonSpec, build: PokemonBuild): Chewing | null {
+  if (spec.chewing === undefined) return null;
+  const berry = known(gen.items.get(spec.chewing.berry), `item "${spec.chewing.berry}"`);
+  if (berry.isBerry !== true) refuse(`${build.species.name} cannot be chewing "${berry.name}", which is not a berry`);
+  const counter = spec.chewing.counter;
+  if (!Number.isInteger(counter) || counter < 1 || counter > MOST_CHEWED) refuse(`${build.species.name} cannot be ${counter} turns from chewing again`);
+  return {berry, counter};
+}
+
+function lastMoveOf(spec: PokemonSpec, build: PokemonBuild, activeTurns: number): ID | null {
+  if (spec.lastMove === undefined) return null;
+  if (activeTurns === 0) refuse(`${build.species.name} is on the bench, which clears the last move it used`);
+  const id = toID(spec.lastMove);
+  if (!build.moves.some(slot => slot.move.id === id)) refuse(`${build.species.name} cannot have last used "${spec.lastMove}", which it does not know`);
+  return id;
+}
+
+function abilityStateOf(spec: PokemonSpec, build: PokemonBuild, activeTurns: number): AbilityState {
+  const tracked = ABILITIES[build.baseAbility.id]?.tracks;
+  const given = spec.abilityState ?? {};
+  if (tracked === undefined || activeTurns === 0) {
+    if (Object.keys(given).length > 0) refuse(`${build.species.name} keeps no ability state here to set`);
+    return NO_ABILITY_STATE;
+  }
+  const state: {[key: string]: string | number | boolean} = {};
+  for (const [key, value] of Object.entries(tracked)) if (value !== null) state[key] = value;
+  for (const [key, value] of Object.entries(given)) {
+    if (!(key in tracked)) refuse(`${build.species.name}'s ability keeps no "${key}"`);
+    state[key] = value;
+  }
+  return state;
+}
+
+const NEUTRALIZING_GAS = 'neutralizinggas';
+
+const GASTRO_ACID = 'gastroacid';
+
+function gasEnded(vitals: PokemonVitals): PokemonVitals {
+  if (vitals.ability.id !== NEUTRALIZING_GAS || !vitals.volatiles.some(held => held.id === GASTRO_ACID)) return vitals;
+  return {...vitals, abilityState: {...vitals.abilityState, [ENDING]: true}};
+}
+
+function spentOf(gen: Generation, spec: PokemonSpec, build: PokemonBuild, activeTurns: number): readonly ID[] {
+  if (spec.spent === undefined) return activeTurns > 0 && ABILITIES[build.baseAbility.id]?.oncePerBattle === true ? [build.baseAbility.id] : [];
+  const spent = spec.spent.map(name => {
+    const ability = known(gen.abilities.get(name), `ability "${name}"`);
+    if (ABILITIES[ability.id]?.oncePerBattle !== true) refuse(`${build.species.name} cannot have spent "${ability.name}", which acts more than once a battle`);
+    return ability.id;
+  });
+  return [...new Set(spent)].sort();
+}
+
 function pokemonVitals(gen: Generation, spec: PokemonSpec, build: PokemonBuild, activeTurns: number): PokemonVitals {
   if (spec.terastallized === true && playsChampions(gen)) refuse(`${build.species.name} cannot terastallize under Champions rules`);
   const terastallized = spec.terastallized === true ? build.teraType : null;
@@ -154,6 +235,13 @@ function pokemonVitals(gen: Generation, spec: PokemonSpec, build: PokemonBuild, 
     megaEvolved: false,
     activeTurns,
     hurtThisTurn: false,
+    usedItemThisTurn: false,
+    chewing: chewingOf(gen, spec, build),
+    lastMove: lastMoveOf(spec, build, activeTurns),
+    forme: null,
+    busted: false,
+    spent: spentOf(gen, spec, build, activeTurns),
+    abilityState: abilityStateOf(spec, build, activeTurns),
     volatiles: conditions(gen, spec.volatiles, 'volatile'),
     pp,
   };
@@ -232,7 +320,7 @@ function resolveSide(gen: Generation, spec: SideSpec, side: SideIndex, turn: num
   const vitals = team.map((member, index) => {
     const build = builds[index];
     if (build === undefined) refuse(`side ${SIDE_IDS[side]} lost its build at index ${index}`);
-    return pokemonVitals(gen, member, build, activeTurnsOf(member, build, active.includes(index), turn));
+    return gasEnded(pokemonVitals(gen, member, build, activeTurnsOf(member, build, active.includes(index), turn)));
   });
   const sideVitals: SideVitals = {active, pokemon: vitals, conditions: conditions(gen, spec.conditions, 'side condition')};
   return {
@@ -263,5 +351,5 @@ export function resolve(spec: BattleSpec): Battle {
   };
   const commitment: Commitment = [p1.actions, p2.actions];
   targetsFilled(vitals, commitment);
-  return {build, vitals, commitment};
+  return entered({build, vitals, commitment});
 }

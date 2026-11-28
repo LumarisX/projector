@@ -1,7 +1,8 @@
 import type {ID} from '@pkmn/data';
 import {ABILITIES} from './abilities';
 import {CONDITIONS} from './conditions';
-import {participation, type Hook, type Participation, type Table} from './hooks';
+import type {Answering} from './fields';
+import {participation, type Hook, type Table} from './hooks';
 import {ITEMS} from './items';
 import type {BattleState, Participant} from '../state';
 import {fainted, places, samePlace, vitalsAt} from '../state';
@@ -9,6 +10,7 @@ import {
   attacking,
   defending,
   ignoringAbility,
+  itemIgnored,
   ownConditions,
   pseudoWeather,
   scope,
@@ -81,15 +83,19 @@ export const CONSULTED: {readonly [K in Hook]: readonly Consultation[]} = {
   breaks: [{role: 'self', sites: BORNE}],
   start: [{role: 'self', sites: ['ability']}],
   end: [{role: 'self', sites: ['ability']}],
+  weight: [{role: 'self', sites: BORNE}],
+  take: [{role: 'self', sites: BORNE}],
 };
 
 const DELIVERED_TO_AN_IGNORED_ABILITY: readonly Hook[] = ['end'];
 
-export type Consulted = {
+const UNBROKEN: readonly Hook[] = ['start'];
+
+export type Consulted<H extends Hook = Hook> = {
   readonly role: Role;
   readonly site: Site;
   readonly id: ID;
-  readonly entry: Participation;
+  readonly entry: Answering<H>;
   readonly holder: Participant;
 };
 
@@ -124,10 +130,13 @@ function present(view: Scope, site: Site): readonly ID[] {
   }
 }
 
-function gathered(view: Scope, hook: Hook, consultation: Consultation): readonly Consulted[] {
-  const found: Consulted[] = [];
+function gathered<H extends Hook>(view: Scope, hook: H, consultation: Consultation): readonly Consulted<H>[] {
+  const found: Consulted<H>[] = [];
   for (const site of consultation.sites) {
-    if (site === 'ability' && !DELIVERED_TO_AN_IGNORED_ABILITY.includes(hook) && (suppressed(view) || ignoringAbility(view))) continue;
+    if (site === 'ability' && !DELIVERED_TO_AN_IGNORED_ABILITY.includes(hook) && ((!UNBROKEN.includes(hook) && suppressed(view)) || ignoringAbility(view))) {
+      continue;
+    }
+    if (site === 'item' && itemIgnored(view)) continue;
     for (const id of present(view, site)) {
       found.push({role: consultation.role, site, id, entry: participation(tableFor(site), site, id, hook, view.state.build.gen), holder: view.self});
     }
@@ -137,8 +146,8 @@ function gathered(view: Scope, hook: Hook, consultation: Consultation): readonly
 
 const ACROSS_ROLES: readonly Role[] = ['attacker', 'target', 'attackerAlly', 'targetAlly'];
 
-export function consultedBy(view: Scope, hook: Hook): readonly Consulted[] {
-  const found: Consulted[] = [];
+export function consultedBy<H extends Hook>(view: Scope, hook: H): readonly Consulted<H>[] {
+  const found: Consulted<H>[] = [];
   for (const consultation of CONSULTED[hook]) {
     if (ACROSS_ROLES.includes(consultation.role)) {
       throw new Error(`${hook} is consulted across an engagement, which one side cannot answer on its own`);
@@ -167,8 +176,8 @@ function seenBy(view: Engagement, role: Role): readonly Scope[] {
   }
 }
 
-export function consultedIn(view: Engagement, hook: Hook): readonly Consulted[] {
-  const found: Consulted[] = [];
+export function consultedIn<H extends Hook>(view: Engagement, hook: H): readonly Consulted<H>[] {
+  const found: Consulted<H>[] = [];
   for (const consultation of CONSULTED[hook]) {
     if (consultation.role === 'self') throw new Error(`${hook} is consulted from one side, which an engagement does not name`);
     for (const seen of seenBy(view, consultation.role)) found.push(...gathered(seen, hook, consultation));

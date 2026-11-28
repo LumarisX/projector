@@ -1,7 +1,14 @@
+import type {ID} from '@pkmn/data';
 import type {SparseBoostsTable} from '@pkmn/sim';
 import type {Action, Battle, BattleVitals, ConditionSet, ConditionState, Participant, PokemonBuild, PokemonVitals} from '../../state';
-import {BOOST_IDS} from '../../state';
+import {ABILITIES} from '../../mechanics';
+import {BOOST_IDS, hasCondition, shownBuild, vitalsAt} from '../../state';
 import type {ActiveState, ConditionScalar, OracleCondition, OracleField, OracleScenario, OracleSet, OracleSide} from './scenario';
+import {TRACKED_ABILITY_STATE} from './scenario';
+
+const MIMICRY = 'mimicry';
+
+const COMMANDING = 'commanding' as ID;
 
 function unsupported(what: string): never {
   throw new Error(`the oracle cannot set up ${what}`);
@@ -14,9 +21,9 @@ function spentPP(build: PokemonBuild, vitals: PokemonVitals): boolean {
 function oracleSet(build: PokemonBuild, vitals: PokemonVitals): OracleSet {
   if (build.moves.length === 0) unsupported(`${build.species.name} with no moves`);
   if (vitals.ability.id !== build.baseAbility.id) unsupported('an ability changed away from the set');
-  if (vitals.lastItem !== null) unsupported('an already consumed item');
-  if (vitals.terastallized !== null) unsupported('a terastallised Pokemon');
-  if (vitals.types.join('/') !== build.species.types.join('/')) unsupported('types changed away from the species');
+  if (vitals.terastallized === null && vitals.types.join('/') !== shownBuild(build, vitals).species.types.join('/') && vitals.ability.id !== MIMICRY) {
+    unsupported('types changed away from the species');
+  }
   return {
     name: build.species.name,
     species: build.species.name,
@@ -55,8 +62,27 @@ function activeState(build: PokemonBuild, vitals: PokemonVitals, turns: number):
     volatiles?: readonly OracleCondition[];
     pp?: readonly number[];
     activeTurns?: number;
+    lastItem?: string;
+    chewing?: {berry: string; counter: number};
+    lastMove?: string;
+    abilityState?: {readonly [key: string]: string | number | boolean};
+    spent?: readonly string[];
+    species?: string;
+    terastallized?: string;
   } = {};
+  if (vitals.terastallized !== null) state.terastallized = vitals.terastallized;
+  const entrySpent = vitals.activeTurns > 0 && ABILITIES[build.baseAbility.id]?.oncePerBattle === true ? [build.baseAbility.id] : [];
+  if (vitals.spent.join(',') !== entrySpent.join(',')) state.spent = vitals.spent;
   if (vitals.hurtThisTurn) throw new Error('the oracle cannot start a turn on a Pokemon already hurt this turn');
+  if (vitals.usedItemThisTurn) throw new Error('the oracle cannot start a turn on a Pokemon that already used its item this turn');
+  if (vitals.lastItem !== null) state.lastItem = vitals.lastItem.id;
+  if (vitals.chewing !== null) state.chewing = {berry: vitals.chewing.berry.id, counter: vitals.chewing.counter};
+  if (vitals.lastMove !== null) state.lastMove = vitals.lastMove;
+  if (vitals.activeTurns > 0 && TRACKED_ABILITY_STATE[vitals.ability.id] !== undefined) state.abilityState = vitals.abilityState;
+  if (vitals.forme !== null && vitals.forme.permanent) throw new Error('the oracle cannot start a turn on a Pokemon that changed forme for good in battle');
+  if (vitals.forme !== null) state.species = build.formes[vitals.forme.id]?.species.name ?? vitals.forme.id;
+  else if (vitals.activeTurns > 0 && Object.keys(build.formes).length > 0) state.species = build.species.name;
+  if (vitals.busted) throw new Error('the oracle cannot start a turn on a broken disguise');
   if (vitals.activeTurns !== turns) state.activeTurns = vitals.activeTurns;
   if (vitals.volatiles.length > 0) state.volatiles = oracleConditions(vitals.volatiles);
   if (spentPP(build, vitals)) state.pp = build.moves.map((_slot, index) => vitals.pp[index]!);
@@ -125,6 +151,7 @@ function defaultLocation(target: string, position: number): number | null {
 }
 
 function choiceAt(battle: Battle, side: 0 | 1, position: number, action: Action): string {
+  if (hasCondition(vitalsAt(battle, {side, position}).volatiles, COMMANDING)) return 'pass';
   const evolving = action.mega ? ' mega' : '';
   if (battle.build.gameType !== 'doubles') return `move ${action.slot + 1}${evolving}`;
   const move = battle.build.sides[side].team[position]!.moves[action.slot]!.move;

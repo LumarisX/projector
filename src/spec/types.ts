@@ -16,6 +16,10 @@ export type PokemonSpec = {
   readonly moves?: readonly string[];
   readonly item?: string;
   readonly lastItem?: string;
+  readonly chewing?: {readonly berry: string; readonly counter: number};
+  readonly lastMove?: string;
+  readonly abilityState?: {readonly [key: string]: string | number | boolean};
+  readonly spent?: readonly string[];
   readonly hp?: number;
   readonly status?: ConditionSpec;
   readonly boosts?: Partial<BoostsTable>;

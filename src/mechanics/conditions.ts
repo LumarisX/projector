@@ -1,19 +1,21 @@
 import type {ID} from '@pkmn/data';
-import {counter, getCondition, maxhp, vitalsAt, type ConditionState} from '../state';
+import {buildAt, counter, fainted, getCondition, maxhp, places, vitalsAt, type ConditionState, type Participant} from '../state';
 import {refuse} from '../refuse';
 import {modify} from './arithmetic';
 import {
   ALWAYS,
-  HOOKS,
-  INERT,
   NEVER,
   afterwards,
+  awaiting,
   chained,
+  governedBy,
   damages,
   fixed,
   heals,
   type Chance,
+  type ConditionFields,
   type Interference,
+  type Opening,
   type Participation,
   type Residue,
   type Table,
@@ -25,15 +27,18 @@ import {
   grounded,
   hasAbility,
   ignoringAbility,
+  itemIgnored,
   ownConditions,
   selfBuild,
   selfDirected,
   selfVitals,
   weatherSuppressed,
+  powderProof,
+  scope,
   type Engagement,
   type Scope,
 } from './scope';
-import {CONFUSION, FREEZE, HAIL, POWDER, SANDSTORM, SLEEP, typeBlocks} from './status';
+import {CONFUSION, FREEZE, HAIL, SANDSTORM, SLEEP, typeBlocks} from './status';
 import {CHAMPIONS_FULL_PARALYSIS, CHAMPIONS_STAYS_FROZEN, playsChampions} from './rules';
 
 const WEAKENED_BY_GRASS: readonly string[] = ['earthquake', 'bulldoze', 'magnitude'];
@@ -60,6 +65,8 @@ function paradoxical(id: ID): Participation {
   };
 }
 const HELPING_HAND = 'helpinghand' as ID;
+
+const CHARGE = 'charge' as ID;
 
 const HELPED = 1.5;
 
@@ -181,13 +188,59 @@ function lockedOut(view: Scope, wanted: string): boolean {
   if (!selfBuild(view).moves.some(slot => slot.move.id === locked)) {
     refuse(`${name} is locked into "${locked}", which it does not know, and the sim drops such a lock, which this does not model`);
   }
-  return wanted !== locked;
+  return wanted !== locked && !itemIgnored(view);
 }
 
-const NEUTRAL = ['trickroom', 'stealthrock', 'spikes', 'toxicspikes', 'stickyweb', 'gastroacid', 'stall', 'allyswitch'];
+const DISABLE = 'disable' as ID;
 
-const neutral: {[id: string]: Participation} = {};
-for (const id of NEUTRAL) neutral[id] = INERT;
+function disabledMove(view: Scope): ID {
+  const named = getCondition(selfVitals(view).volatiles, DISABLE)?.state['move'];
+  if (typeof named !== 'string') refuse(`${selfBuild(view).species.name} carries a disable that names no move`);
+  return named as ID;
+}
+
+function disabling(view: Scope, opened: ConditionFields, opening: Opening): ConditionFields | null {
+  const vitals = selfVitals(view);
+  const last = vitals.lastMove;
+  if (last === null) return null;
+  const slot = selfBuild(view).moves.findIndex(held => held.move.id === last);
+  if (slot >= 0 && vitals.pp[slot] === 0) return null;
+  const spent = opening.stillToMove || opening.moving ? 1 : 0;
+  return {...opened, duration: Number(opened['duration']) - spent, move: last};
+}
+
+const ATTRACT = 'attract' as ID;
+
+function placeKey(place: Participant): string {
+  return `${place.side}:${place.position}`;
+}
+
+function smitten(view: Scope, opened: ConditionFields, opening: Opening): ConditionFields | null {
+  const own = selfBuild(view).gender;
+  const theirs = buildAt(view.state, opening.source).gender;
+  if (!((own === 'M' && theirs === 'F') || (own === 'F' && theirs === 'M'))) return null;
+  return {...opened, source: placeKey(opening.source)};
+}
+
+function attractedBy(view: Scope): Participant {
+  const named = getCondition(selfVitals(view).volatiles, ATTRACT)?.state['source'];
+  const found = places(view.state).find(place => placeKey(place) === named);
+  if (found === undefined) refuse(`${selfBuild(view).species.name} is infatuated with no Pokemon on the field`);
+  return found;
+}
+
+const neutral: {[id: string]: Participation} = {
+  trickroom: governedBy('turn/speed'),
+  stealthrock: awaiting('S1'),
+  spikes: awaiting('S1'),
+  toxicspikes: awaiting('S1'),
+  stickyweb: awaiting('S1'),
+  gastroacid: governedBy('mechanics/scope'),
+  stall: governedBy('turn/protect'),
+  allyswitch: governedBy('turn/allyswitch'),
+  commanding: governedBy('mechanics/scope'),
+  commanded: governedBy('turn/start'),
+};
 
 export const CONDITIONS: Table = {
   ...neutral,
@@ -199,11 +252,11 @@ export const CONDITIONS: Table = {
   frz: FROZEN,
   slp: ASLEEP,
   confusion: CONFUSED,
-  flinch: {prevents: () => ({stops: ALWAYS})},
+  flinch: {prevents: () => ({stops: ALWAYS, flinches: true})},
   followme: {redirects: (view, user, move) => (user.side !== view.self.side ? {priority: 1, aim: move.target} : null)},
   ragepowder: {
     redirects: (view, user, move) =>
-      user.side !== view.self.side && !typeBlocks(view.state.build.gen.num, POWDER, vitalsAt(view.state, user).types)
+      user.side !== view.self.side && !powderProof(scope(view.state, user))
         ? {priority: 1, aim: move.target}
         : null,
   },
@@ -213,12 +266,28 @@ export const CONDITIONS: Table = {
   taunt: {
     disables: (_view, move) => tauntedOut(move),
     prevents: (_view, move) => (tauntedOut(move) ? {stops: ALWAYS} : null),
-    opens: (view, opened, stillToMove) =>
-      selfVitals(view).activeTurns > 0 && !stillToMove ? {...opened, duration: Number(opened['duration']) + 1} : opened,
+    opens: (view, opened, opening) =>
+      selfVitals(view).activeTurns > 0 && !opening.stillToMove ? {...opened, duration: Number(opened['duration']) + 1} : opened,
+  },
+  disable: {
+    disables: (view, move) => move.id === disabledMove(view),
+    prevents: (view, move) => (move.id === disabledMove(view) ? {stops: ALWAYS} : null),
+    opens: disabling,
+  },
+  perishsong: {faintsAtEnd: true},
+  zenmode: governedBy('mechanics/abilities'),
+  attract: {
+    prevents: () => ({stops: [1, 2]}),
+    opens: smitten,
+    cures: (view, held) => held === ATTRACT && fainted(vitalsAt(view.state, attractedBy(view))),
   },
   choicelock: {disables: (view, move) => lockedOut(view, move.id)},
   tailwind: {speed: () => chained(0x2000)},
-  gravity: {accuracy: () => chained(0x1ab8), disables: (_view, move) => move.flags['gravity'] === 1},
+  gravity: {
+    accuracy: () => chained(0x1ab8),
+    disables: (_view, move) => move.flags['gravity'] === 1,
+    prevents: (_view, move) => (move.flags['gravity'] === 1 ? {stops: ALWAYS} : null),
+  },
   sunnyday: {
     weatherModifyDamage: (_view, move) =>
       move.id === HYDRO_STEAM ? chained(0x1800) : move.type === 'Fire' ? chained(0x1800) : move.type === 'Water' ? chained(0x800) : null,
@@ -233,6 +302,20 @@ export const CONDITIONS: Table = {
     weatherModifyDamage: (_view, move) => (move.type === 'Water' ? chained(0x1800) : move.type === 'Fire' ? chained(0x800) : null),
     upkeep: () => null,
   },
+  desolateland: {
+    weatherModifyDamage: (_view, move) => (move.type === 'Fire' ? chained(0x1800) : null),
+    blocksStatus: (_view, _move, status) => status === FREEZE,
+    forbidsMove: (_view, move) => move.type === 'Water' && move.category !== 'Status',
+    upkeep: () => null,
+  },
+  primordialsea: {
+    weatherModifyDamage: (_view, move) => (move.type === 'Water' ? chained(0x1800) : null),
+    forbidsMove: (_view, move) => move.type === 'Fire' && move.category !== 'Status',
+    upkeep: () => null,
+  },
+  deltastream: {sheltersFlying: true, upkeep: () => null},
+  truant: governedBy('turn/start'),
+  unburden: {speed: view => (selfVitals(view).item === null && !ignoringAbility(view) ? chained(0x2000) : null)},
   sandstorm: {
     damageOrder: 10,
     modifyStat: (view, _move, stat, value) =>
@@ -246,14 +329,14 @@ export const CONDITIONS: Table = {
     upkeep: () => null,
   },
   hail: weatherChip(HAIL, 16),
-  magicroom: {unreviewed: [...HOOKS]},
-  wonderroom: {unreviewed: [...HOOKS]},
+  magicroom: governedBy('mechanics/scope'),
+  wonderroom: governedBy('mechanics/scope'),
   electricterrain: {
     damageOrder: 6,
     basePower: (view, move) => (move.type === 'Electric' && grounded(attacking(view)) ? chained(0x14cd) : null),
     blocksStatus: (view, _move, status) => status === SLEEP && grounded(defending(view)),
   },
-  substitute: {unreviewed: ['hit', 'boost']},
+  substitute: {intercepts: true},
   protect: {shields: (_view, move) => move.flags['protect'] === 1},
   wideguard: {shields: (_view, move) => move.flags['protect'] === 1 && SPREAD_AIMS.includes(move.target)},
   quickguard: {shields: (_view, move, priority) => move.flags['protect'] === 1 && priority > 0},  psychicterrain: {
@@ -289,6 +372,11 @@ export const CONDITIONS: Table = {
     damageOrder: 5,
     modifyStat: (view, move, stat) =>
       (stat === 'atk' || stat === 'spa') && move.type === 'Fire' && hasAbility(attacking(view), FLASH_FIRE) ? chained(0x1800) : null,
+  },
+  charge: {
+    damageOrder: 9,
+    basePower: (_view, move) => (move.type === 'Electric' ? chained(0x2000) : null),
+    expires: (_view, move) => move.type === 'Electric' && move.id !== CHARGE,
   },
   focusenergy: {critRatio: (_view, _move, ratio) => ratio + 2},
   laserfocus: {critRatio: () => 5},

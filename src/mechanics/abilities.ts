@@ -1,17 +1,26 @@
-import type {BoostID, ID, Move, TypeName} from '@pkmn/data';
+import type {BoostID, BoostsTable, ID, Move, TypeName} from '@pkmn/data';
 import {modify} from './arithmetic';
 import {CONDITIONS} from './conditions';
 import {
   ALWAYS,
+  NEVER,
   CURE,
-  HOOKS,
   damages,
   heals,
   INERT,
+  awaiting,
   chained,
+  governedBy,
   raises,
   fixed,
   makesContact,
+  CHEW,
+  recovers,
+  inSequence,
+  onto,
+  perhaps,
+  sampled,
+  type Residue,
   type Absorption,
   type AccuracyEffect,
   type Adjustment,
@@ -25,10 +34,26 @@ import {
   type Retort,
   type DamageStat,
   type Endurance,
+  type FormeShift,
   type Participation,
   type Table,
 } from './hooks';
-import {fainted, hasCondition, places, samePlace, sideVitals, vitalsAt} from '../state';
+import {
+  buildAt,
+  fainted,
+  hasCondition,
+  maxhp,
+  places,
+  samePlace,
+  sideBuild,
+  sideVitals,
+  slotAt,
+  teamMember,
+  vitalsAt,
+  type Participant,
+  type PokemonBuild,
+  type Target,
+} from '../state';
 import {refuse} from '../refuse';
 import {
   acrossSides,
@@ -36,18 +61,20 @@ import {
   defending,
   grounded,
   hasAbility,
-  holds,
   plusOrMinus,
+  wields,
   scope,
   selfBuild,
   selfDirected,
   selfVitals,
   terrain,
   weather,
+  weatherSuppressed,
+  powderProof,
   type Engagement,
   type Scope,
 } from './scope';
-import {BURN, FREEZE, HAIL, PARALYSIS, POISON, POWDER, PRANKSTER, RAIN, SAND, SANDSTORM, SLEEP, SNOW, SUN, TOXIC, typeBlocks} from './status';
+import {BURN, FREEZE, HAIL, PARALYSIS, POISON, PRANKSTER, RAIN, SAND, SANDSTORM, SLEEP, SNOW, SUN, TOXIC, typeBlocks} from './status';
 import {CHAMPIONS_UNSEEN_FIST, playsChampions} from './rules';
 
 const CONFUSION = 'confusion' as ID;
@@ -64,6 +91,289 @@ const OBLIVIOUS_TO: readonly ID[] = ['attract', 'captivate', 'taunt'] as ID[];
 
 const SHIELD_DUST = 'shielddust' as ID;
 
+const GRASSY_TERRAIN = 'grassyterrain' as ID;
+
+const TOXIC_SPIKES = 'toxicspikes' as ID;
+
+const MUMMY = 'mummy' as ID;
+
+const LINGERING_AROMA = 'lingeringaroma' as ID;
+
+const PARENTAL_BOND = 'parentalbond' as ID;
+
+const CHARGE = 'charge' as ID;
+
+const TAILWIND = 'tailwind' as ID;
+
+const DISABLE = 'disable' as ID;
+
+const STRUGGLE = 'struggle' as ID;
+
+const PERISH_SONG = 'perishsong' as ID;
+
+function perishes(view: Engagement, move: Move): Retort | null {
+  if (!makesContact(move) || hasCondition(selfVitals(attacking(view)).volatiles, PERISH_SONG)) return null;
+  return {kind: 'mutualVolatile', id: PERISH_SONG};
+}
+
+const DISGUISED: {readonly [id: string]: ID} = {mimikyu: 'mimikyubusted' as ID, mimikyutotem: 'mimikyubustedtotem' as ID};
+
+function disguised(view: Scope): boolean {
+  return DISGUISED[selfBuild(view).species.id] !== undefined;
+}
+
+const DISGUISE: Participation = {
+  hitOrder: 1,
+  damageTaken: view => (disguised(defending(view)) ? {damage: 0, consumesItem: false, busts: true} : null),
+  blocksCrit: view => disguised(defending(view)),
+  neutralizes: (view, move) => move.category !== 'Status' && disguised(defending(view)),
+  transforms: view => {
+    const busted = DISGUISED[selfBuild(view).species.id];
+    if (busted === undefined || !selfVitals(view).busted) return null;
+    return {forme: busted, permanent: true, busted: true, damage: selfBuild(view).stats.hp / 8};
+  },
+  blocksBacklash: () => false,
+  blocksResidual: () => false,
+};
+
+const EISCUE = 'eiscue' as ID;
+
+const NOICE = 'eiscuenoice' as ID;
+
+const ICY: readonly string[] = ['hail', 'snowscape'];
+
+function iceFaced(view: Scope): boolean {
+  return selfBuild(view).species.id === EISCUE;
+}
+
+function physical(move: Move | null): boolean {
+  return move !== null && move.category === 'Physical';
+}
+
+const ICE_FACE: Participation = {
+  hitOrder: 1,
+  damageTaken: (view, move) => (physical(move) && iceFaced(defending(view)) ? {damage: 0, consumesItem: false, busts: true} : null),
+  blocksCrit: (view, move) => physical(move) && iceFaced(defending(view)),
+  neutralizes: (view, move) => physical(move) && iceFaced(defending(view)),
+  transforms: view => (iceFaced(view) && selfVitals(view).busted ? {forme: NOICE, permanent: true, busted: true, damage: 0} : null),
+  weatherChanges: view => {
+    const weather = view.state.vitals.field.weather;
+    if (selfBuild(view).species.id !== NOICE || weather === null || !ICY.includes(weather.id) || weatherSuppressed(view.state)) return null;
+    return {forme: EISCUE, permanent: true, busted: false, damage: 0};
+  },
+  blocksBacklash: () => false,
+  blocksResidual: () => false,
+};
+
+const CRAMORANT = 'cramorant' as ID;
+
+const GULPING = 'cramorantgulping' as ID;
+
+const GORGING = 'cramorantgorging' as ID;
+
+const SURF = 'surf' as ID;
+
+const GULP_MISSILE: Participation = {
+  sourcePrimaryHit: (view, move) => {
+    const user = attacking(view);
+    if (move.id !== SURF || selfBuild(user).species.id !== CRAMORANT) return null;
+    const gorged = selfVitals(user).hp <= selfBuild(user).stats.hp / 2;
+    return {forme: gorged ? GORGING : GULPING, permanent: false, busted: false, damage: 0};
+  },
+  damagingHit: view => {
+    const forme = selfBuild(defending(view)).species.id;
+    if ((forme !== GULPING && forme !== GORGING) || selfVitals(attacking(view)).hp === 0) return null;
+    const follow: Retort =
+      forme === GULPING ? {kind: 'foeBoost', boosts: {def: -1}} : {kind: 'inflict', afflictions: [{status: PARALYSIS, chance: [1, 1]}]};
+    return {kind: 'sequence', steps: [{kind: 'hurt', amount: selfBuild(attacking(view)).stats.hp / 4}, follow, {kind: 'forme', forme: CRAMORANT}]};
+  },
+};
+
+const AURA_BREAK = 'aurabreak' as ID;
+
+function auraBroken(view: Engagement): boolean {
+  const breaking = view.state.active?.ignoresAbility ?? false;
+  return places(view.state).some(place => {
+    const holder = scope(view.state, place);
+    if (fainted(selfVitals(holder)) || !hasAbility(holder, AURA_BREAK)) return false;
+    return !breaking || samePlace(place, view.attacker);
+  });
+}
+
+function aura(type: string): Participation {
+  return {
+    damageOrder: 20,
+    fieldBasePower: (view, move) =>
+      move.type === type && move.category !== 'Status' && !selfDirected(view) ? chained(auraBroken(view) ? 3072 : 5448) : null,
+  };
+}
+
+const DAMP = 'damp' as ID;
+
+function dampened(view: Engagement): boolean {
+  if (view.state.active?.ignoresAbility ?? false) return false;
+  return places(view.state).some(place => {
+    const holder = scope(view.state, place);
+    return !fainted(selfVitals(holder)) && hasAbility(holder, DAMP);
+  });
+}
+
+const DRAGON_DARTS_BERSERK = 'Berserk after a move that picks its targets as it goes counts only the last hit, which this does not track';
+
+function halfway(boosts: Partial<BoostsTable>, lastHitOnly: boolean): Participation {
+  return {
+    halfway: (_view, move) => {
+      if (lastHitOnly && move.smartTarget === true) refuse(DRAGON_DARTS_BERSERK);
+      return boosts;
+    },
+    holdsHealingBerries: true,
+    blocksResidual: () => false,
+    blocksBacklash: () => false,
+  };
+}
+
+function gorillaLocked(view: Scope, move: Move): boolean {
+  const lock = selfVitals(view).abilityState['choiceLock'];
+  return typeof lock === 'string' && lock !== '' && lock !== move.id && move.id !== STRUGGLE;
+}
+
+function slowed(view: Scope): boolean {
+  const counter = selfVitals(view).abilityState['counter'];
+  return typeof counter === 'number' && counter > 0;
+}
+
+const OVERLORD_POWER: readonly number[] = [4096, 4506, 4915, 5325, 5734, 6144];
+
+function overlordPower(view: Scope): number | null {
+  const fallen = selfVitals(view).abilityState['fallen'];
+  if (fallen === undefined) return null;
+  const power = typeof fallen === 'number' ? OVERLORD_POWER[fallen] : undefined;
+  if (power === undefined) refuse(`Supreme Overlord cannot count ${String(fallen)} fallen allies`);
+  return power === 4096 ? null : power;
+}
+
+const BONDED = 'greninjabond' as ID;
+
+const ASH = 'greninjaash' as ID;
+
+function memberOf(view: Scope): PokemonBuild {
+  return teamMember(sideBuild(view.state, view.self.side), slotAt(view.state, view.self).index);
+}
+
+function shiftTo(view: Scope, forme: ID, permanent = false, change: Partial<FormeShift> = {}): FormeShift | null {
+  return selfBuild(view).species.id === forme ? null : {forme, permanent, damage: 0, ...change};
+}
+
+function settledForme(view: Scope, base: string): void {
+  const member = memberOf(view);
+  if ((member.species as unknown as {readonly battleOnly?: unknown}).battleOnly !== undefined) {
+    refuse(`${member.species.name} is a forme ${base}'s ability works out from its health or the weather; name ${base} instead`);
+  }
+}
+
+function schooled(view: Scope): FormeShift | null {
+  const build = selfBuild(view);
+  const vitals = selfVitals(view);
+  if (memberOf(view).species.baseSpecies !== 'Wishiwashi' || build.level < 20 || vitals.hp <= 0) return null;
+  return shiftTo(view, (vitals.hp > build.stats.hp / 4 ? 'wishiwashischool' : 'wishiwashi') as ID);
+}
+
+function shielded(view: Scope): FormeShift | null {
+  const member = memberOf(view);
+  const vitals = selfVitals(view);
+  if (member.species.baseSpecies !== 'Minior' || vitals.hp <= 0) return null;
+  return shiftTo(view, vitals.hp > selfBuild(view).stats.hp / 2 ? ('miniormeteor' as ID) : member.species.id);
+}
+
+function meteor(view: Scope): boolean {
+  return selfBuild(view).species.id === 'miniormeteor';
+}
+
+function zen(view: Scope): FormeShift | null {
+  const member = memberOf(view);
+  const build = selfBuild(view);
+  const vitals = selfVitals(view);
+  if (member.species.baseSpecies !== 'Darmanitan' || vitals.hp <= 0) return null;
+  const meditating = ['Zen', 'Galar-Zen'].includes(build.species.forme);
+  const half = build.stats.hp / 2;
+  if (vitals.hp <= half && !meditating) {
+    const forme = (member.species.name.includes('Galar') ? 'darmanitangalarzen' : 'darmanitanzen') as ID;
+    return {forme, permanent: false, damage: 0, opens: ZEN_MODE};
+  }
+  if (vitals.hp > half && meditating) return {forme: member.species.id, permanent: false, damage: 0, closes: ZEN_MODE};
+  return null;
+}
+
+const ZEN_MODE = 'zenmode' as ID;
+
+function constructed(view: Scope): FormeShift | null {
+  const vitals = selfVitals(view);
+  if (memberOf(view).species.baseSpecies !== 'Zygarde' || vitals.hp <= 0) return null;
+  if (selfBuild(view).species.id === 'zygardecomplete' || vitals.hp > selfBuild(view).stats.hp / 2) return null;
+  return {forme: 'zygardecomplete' as ID, permanent: true, damage: 0};
+}
+
+function hungry(view: Scope): FormeShift | null {
+  if (memberOf(view).species.baseSpecies !== 'Morpeko' || selfVitals(view).terastallized !== null) return null;
+  return shiftTo(view, (selfBuild(view).species.name === 'Morpeko' ? 'morpekohangry' : 'morpeko') as ID);
+}
+
+function skyFor(view: Scope): ID | null {
+  const sky = weather(view)?.id ?? null;
+  if (sky !== null && (SUN.includes(sky) || RAIN.includes(sky)) && wields(view, UTILITY_UMBRELLA)) return null;
+  return sky;
+}
+
+function forecast(view: Scope): FormeShift | null {
+  const member = memberOf(view);
+  if (member.species.baseSpecies !== 'Castform' || fainted(selfVitals(view))) return null;
+  const sky = skyFor(view);
+  const forme =
+    sky !== null && SUN.includes(sky)
+      ? 'castformsunny'
+      : sky !== null && RAIN.includes(sky)
+        ? 'castformrainy'
+        : sky !== null && SNOW.includes(sky)
+          ? 'castformsnowy'
+          : member.species.id;
+  return shiftTo(view, forme as ID);
+}
+
+function blooming(view: Scope): FormeShift | null {
+  const member = memberOf(view);
+  if (member.species.baseSpecies !== 'Cherrim' || fainted(selfVitals(view))) return null;
+  return shiftTo(view, sunnyFor(view) ? ('cherrimsunshine' as ID) : member.species.id);
+}
+
+function stanced(view: Scope, move: Move): FormeShift | null {
+  if (memberOf(view).species.baseSpecies !== 'Aegislash') return null;
+  if (move.category === 'Status' && move.id !== 'kingsshield') return null;
+  return shiftTo(view, (move.id === 'kingsshield' ? 'aegislash' : 'aegislashblade') as ID);
+}
+
+function forming(shift: (view: Scope) => FormeShift | null): (view: Scope) => Residue | null {
+  return view => {
+    const found = shift(view);
+    return found === null ? null : {kind: 'forme', shift: found, state: null};
+  };
+}
+
+function curses(view: Engagement, move: Move): Retort | null {
+  if (hasCondition(selfVitals(attacking(view)).volatiles, DISABLE)) return null;
+  if (move.flags['futuremove'] === 1 || move.id === STRUGGLE) return null;
+  return {kind: 'foeVolatile', id: DISABLE, chance: THIRTY};
+}
+
+function spreadsOnContact(id: ID): Participation {
+  return {
+    damagingHit: (view, move) => {
+      const foe = selfVitals(attacking(view)).ability;
+      if (foe.id === id || foe.flags?.['cantsuppress'] === 1) return null;
+      return makesContact(move) ? {kind: 'foeAbility', id} : null;
+    },
+  };
+}
+
 const FLING = 'fling' as ID;
 
 function curing(...cured: readonly ID[]) {
@@ -75,6 +385,32 @@ function immuneTo(...statuses: readonly ID[]): Participation {
 }
 
 const POISONED: readonly ID[] = ['psn', 'tox'] as ID[];
+
+const SHED_SKIN: Chance = [33, 100];
+
+const HEALER: Chance = [3, 10];
+
+const HARVEST: Chance = [1, 2];
+
+const MOODY_STATS: readonly BoostID[] = ['atk', 'def', 'spa', 'spd', 'spe'];
+
+const MOST_STAGES = 6;
+
+function standingAround(view: Scope, who: 'allies' | 'foes'): readonly Participant[] {
+  return places(view.state).filter(
+    place => (who === 'foes' ? place.side !== view.self.side : place.side === view.self.side && !samePlace(place, view.self)) && !fainted(vitalsAt(view.state, place))
+  );
+}
+
+function moodSwing(boosts: BoostsTable): Residue | null {
+  const lowered = (raised: BoostID | null): Residue | null => {
+    const kept: BoostTable = raised === null ? {} : {[raised]: 2};
+    const falls = MOODY_STATS.filter(stat => boosts[stat] > -MOST_STAGES && stat !== raised).map(stat => raises({...kept, [stat]: -1}));
+    return sampled(falls) ?? (raised === null ? null : raises(kept));
+  };
+  const rises = MOODY_STATS.filter(stat => boosts[stat] < MOST_STAGES);
+  return rises.length === 0 ? lowered(null) : sampled(rises.map(raised => lowered(raised)!));
+}
 
 function inWeather(kinds: readonly ID[]) {
   return (view: Parameters<typeof weather>[0]) => {
@@ -160,9 +496,26 @@ function atFullHealth(view: Engagement): boolean {
 
 const SHIELDED: Participation = {foeModifyDamage: view => (atFullHealth(view) ? chained(0x800) : null)};
 
-const NEUTRAL = ['noability', 'naturalcure', 'levitate', 'regenerator', 'magnetpull', 'earlybird', 'frisk'];
+const NEUTRAL: {readonly [id: string]: Participation} = {
+  noability: INERT,
+  frisk: INERT,
+  ballfetch: INERT,
+  honeygather: INERT,
+  levitate: governedBy('mechanics/scope'),
+  earlybird: governedBy('mechanics/conditions'),
+  naturalcure: awaiting('S1'),
+  regenerator: awaiting('S1'),
+  magnetpull: awaiting('S2'),
+  arenatrap: awaiting('S2'),
+  shadowtag: awaiting('S2'),
+  runaway: awaiting('S2'),
+  suctioncups: awaiting('S3'),
+  teraformzero: awaiting('Stellar Tera'),
+};
 
-const ACTS_ON_ENTRY: Participation = {unreviewed: ['start']};
+function embodying(species: string, boosts: BoostTable): Participation {
+  return {tracks: {embodied: null}, embodies: {species, boosts}};
+}
 
 function bringsWeather(id: string): Participation {
   return {startsWeather: () => id as ID};
@@ -180,13 +533,43 @@ const ENGINE_BOOST = 5461;
 
 function sunnyFor(view: Scope): boolean {
   const sky = weather(view)?.id;
-  return sky !== undefined && SUN.includes(sky) && !holds(view, UTILITY_UMBRELLA);
+  return sky !== undefined && SUN.includes(sky) && !wields(view, UTILITY_UMBRELLA);
 }
 
-const INTIMIDATED = ['scrappy', 'oblivious', 'owntempo', 'innerfocus'];
+export const INTIMIDATE = 'intimidate' as ID;
 
-const intimidated: {[id: string]: Participation} = {};
-for (const id of INTIMIDATED) intimidated[id] = {unreviewed: ['boost']};
+export const COMATOSE = 'comatose' as ID;
+
+export const MIRROR_ARMOR = 'mirrorarmor' as ID;
+
+const UNMOVED_BY_INTIMIDATE: BlocksBoostHook = (_view, _move, stat, _stages, cause) => cause === INTIMIDATE && stat === 'atk';
+
+const TRUANT = 'truant' as ID;
+
+const TERRAIN_TYPES: {readonly [id: string]: TypeName} = {
+  electricterrain: 'Electric',
+  grassyterrain: 'Grass',
+  mistyterrain: 'Fairy',
+  psychicterrain: 'Psychic',
+};
+
+function settledTypes(view: Scope): readonly TypeName[] {
+  const member = memberOf(view);
+  const vitals = selfVitals(view);
+  if (vitals.forme !== null && vitals.forme.permanent) return member.formes[vitals.forme.id]?.species.types ?? member.species.types;
+  if (vitals.megaEvolved && member.mega !== null) return member.mega.species.types;
+  return member.species.types;
+}
+
+function mimicked(view: Scope): readonly TypeName[] {
+  const ground = terrain(view)?.id;
+  const taken = ground === undefined ? undefined : TERRAIN_TYPES[ground];
+  return taken === undefined ? settledTypes(view) : [taken];
+}
+
+function strongWeather(id: string): Participation {
+  return {startsWeather: () => id as ID, holdsWeather: id as ID};
+}
 
 export const UNSHAKEABLE: Participation = {blocksBoost: (view, _move, _stat, stages) => stages < 0 && !selfDirected(view)};
 
@@ -308,6 +691,12 @@ function flagBlocks(flag: string): Participation {
   return {blocksMove: (_view, move) => move.flags[flag as keyof Move['flags']] === 1};
 }
 
+function freshlyIn(view: Engagement): boolean {
+  return selfVitals(defending(view)).activeTurns === 0;
+}
+
+const BEST_STAT_ON_KNOCKOUT: Participation = {knocksOut: view => ({[bestStat(view)]: 1})};
+
 export type Matchup = {
   readonly steps: number;
   readonly immune: boolean;
@@ -322,9 +711,16 @@ export function matchup(view: Engagement, move: Move): Matchup {
   for (const type of selfVitals(target).types) {
     const value = chart.effectiveness[type];
     if (value === 0) immune = true;
+    if (windShelters(view, move, type, value)) continue;
     steps += value === 2 ? 1 : value === 0.5 ? -1 : 0;
   }
   return {steps, immune};
+}
+
+export function windShelters(view: Engagement, move: Move, type: string, value: number): boolean {
+  if (value !== 2 || type !== 'Flying' || move.category === 'Status') return false;
+  const sky = weather(defending(view))?.id;
+  return sky !== undefined && CONDITIONS[sky]?.sheltersFlying === true;
 }
 
 function outlastsWonderGuard(view: Engagement, move: Move): boolean {
@@ -336,15 +732,94 @@ function outlastsWonderGuard(view: Engagement, move: Move): boolean {
 
 const BREAKS_ABILITIES: Participation = {breaksAbilities: () => true};
 
-const neutral: {[id: string]: typeof INERT} = {};
-for (const id of NEUTRAL) neutral[id] = INERT;
 
 const BLOCKS_WEATHER = (source: ID): Participation => ({blocksResidual: (_view, cause) => cause === source});
 
+const FIELD_MOVES_HELD_BACK: readonly string[] = ['perishsong', 'flowershield', 'rototiller'];
+
+function aimedAtSide(aimed: Target, side: number): boolean {
+  return aimed.kind === 'slot' && aimed.place.side === side;
+}
+
+const HOLDS_BACK_PRIORITY: Participation = {
+  forbidsFoeMove: (view, aimed, move, priority) => {
+    if (priority <= 0 || move.target === 'foeSide') return false;
+    if (move.target === 'all') return FIELD_MOVES_HELD_BACK.includes(move.id);
+    return aimedAtSide(aimed, view.self.side);
+  },
+};
+
+const HOLDS_ITS_AIM: Participation = {
+  reshapes: (_view, move) => (move.target === 'scripted' || move.tracksTarget === true ? null : ({...move, tracksTarget: true} as Move)),
+};
+
+function withoutContact(move: Move): Move {
+  const {contact: _dropped, ...flags} = move.flags;
+  return {...move, flags} as Move;
+}
+
+const TYPE_LOCKED: readonly number[] = [493, 773];
+
+function recoloredBy(view: Engagement, move: Move): TypeName | null {
+  const target = defending(view);
+  const vitals = selfVitals(target);
+  if (fainted(vitals) || move.category === 'Status' || move.type === '???' || vitals.types.includes(move.type)) return null;
+  if (vitals.terastallized !== null || TYPE_LOCKED.includes(selfBuild(target).species.num)) return null;
+  return move.type;
+}
+
+const TERAPAGOS_TERASTAL = 'Terapagos-Terastal';
+
+function shelled(view: Engagement, move: Move, typeMod: number): boolean {
+  const target = defending(view);
+  if (selfBuild(target).species.name !== TERAPAGOS_TERASTAL || move.category === 'Status' || move.id === STRUGGLE) return false;
+  return typeMod >= 0 && selfVitals(target).hp >= maxhp(selfBuild(target));
+}
+
+const PERSISTENT_DURATIONS: {readonly [id: string]: number} = {
+  gravity: 7,
+  healblock: 7,
+  magicroom: 7,
+  safeguard: 7,
+  tailwind: 6,
+  trickroom: 7,
+  wonderroom: 7,
+};
+
+const LEAVES_WHEN_HURT: Participation = {leavesWhenHurt: true};
+
+const STICKY_BARB = 'stickybarb' as ID;
+
+function heldOnto(view: Scope, taker: Participant | null): boolean {
+  const vitals = selfVitals(view);
+  if (fainted(vitals) || vitals.item?.id === STICKY_BARB) return false;
+  return taker !== null && !samePlace(taker, view.self);
+}
+
 export const ABILITIES: Table = {
-  ...neutral,
-  ...intimidated,
-  scrappy: {unreviewed: ['boost'], ...SEES_GHOSTS},
+  ...NEUTRAL,
+  scrappy: {...SEES_GHOSTS, blocksBoost: UNMOVED_BY_INTIMIDATE},
+  guarddog: {turnsBoost: (_view, stat, _stages, cause) => (cause === INTIMIDATE && stat === 'atk' ? {atk: 1} : null)},
+  mirrorarmor: {reflectsBoost: (view, _stat, stages, cause) => stages < 0 && !selfDirected(view) && cause !== MIRROR_ARMOR},
+  soulheart: {faintBoosts: {spa: 1}},
+  liquidvoice: {changesType: (_view, move) => (move.flags['sound'] === 1 ? 'Water' : null)},
+  comatose: {blocksStatus: () => true},
+  poisonpuppeteer: {puppeteers: true},
+  desolateland: strongWeather('desolateland'),
+  primordialsea: strongWeather('primordialsea'),
+  deltastream: strongWeather('deltastream'),
+  truant: {
+    loafs: true,
+    prevents: view =>
+      hasCondition(selfVitals(view).volatiles, TRUANT)
+        ? {stops: ALWAYS, marks: {id: TRUANT, present: false}}
+        : {stops: NEVER, marks: {id: TRUANT, present: true}},
+  },
+  unburden: {unburdens: true},
+  klutz: {suppressesItem: true},
+  mimicry: {terrainTypes: mimicked},
+  trace: {traces: true},
+  commander: {commands: true},
   sandstream: bringsWeather('sandstorm'),
   drizzle: bringsWeather('raindance'),
   drought: bringsWeather('sunnyday'),
@@ -362,29 +837,34 @@ export const ABILITIES: Table = {
     damageOrder: 5,
     modifyStat: (view, _move, stat) => (stat === 'atk' && sunnyFor(attacking(view)) ? chained(ENGINE_BOOST) : null),
   },
-  protosynthesis: {unreviewed: ['start', 'end']},
-  quarkdrive: {unreviewed: ['start', 'end']},
-  airlock: {unreviewed: ['start', 'end']},
-  cloudnine: {unreviewed: ['start', 'end']},
-  anticipation: ACTS_ON_ENTRY,
-  costar: ACTS_ON_ENTRY,
-  curiousmedicine: ACTS_ON_ENTRY,
-  dauntlessshield: ACTS_ON_ENTRY,
-  download: ACTS_ON_ENTRY,
-  intrepidsword: ACTS_ON_ENTRY,
-  embodyaspectcornerstone: ACTS_ON_ENTRY,
-  embodyaspecthearthflame: ACTS_ON_ENTRY,
-  embodyaspectteal: ACTS_ON_ENTRY,
-  embodyaspectwellspring: ACTS_ON_ENTRY,
-  forewarn: ACTS_ON_ENTRY,
-  hospitality: ACTS_ON_ENTRY,
-  screencleaner: ACTS_ON_ENTRY,
-  supersweetsyrup: ACTS_ON_ENTRY,
-  intimidate: ACTS_ON_ENTRY,
-  neutralizinggas: {unreviewed: ['end']},
-  innerfocus: {unreviewed: ['boost'], blocksVolatile: (_view, _move, volatile) => volatile === FLINCH},
-  owntempo: {unreviewed: ['boost'], blocksVolatile: (_view, _move, volatile) => volatile === CONFUSION, cures: curing(CONFUSION)},
-  oblivious: {unreviewed: ['boost'], blocksMove: (_view, move) => OBLIVIOUS_TO.includes(move.id), cures: curing(ATTRACT, TAUNT)},
+  protosynthesis: {endsVolatile: 'protosynthesis' as ID, paradox: true},
+  quarkdrive: {endsVolatile: 'quarkdrive' as ID, paradox: true},
+  airlock: {suppressesWeather: true},
+  cloudnine: {suppressesWeather: true},
+  anticipation: {announces: true},
+  forewarn: {announces: true},
+  costar: {copiesAlly: true},
+  curiousmedicine: {clearsAllies: true},
+  hospitality: {hostsAllies: 1 / 4},
+  screencleaner: {clearsScreens: ['reflect', 'lightscreen', 'auroraveil'] as ID[]},
+  dauntlessshield: {entryBoost: {def: 1}, oncePerBattle: true},
+  intrepidsword: {entryBoost: {atk: 1}, oncePerBattle: true},
+  supersweetsyrup: {entryDrops: {evasion: -1}, oncePerBattle: true},
+  download: {downloads: true},
+  embodyaspectcornerstone: embodying('Ogerpon-Cornerstone-Tera', {def: 1}),
+  embodyaspecthearthflame: embodying('Ogerpon-Hearthflame-Tera', {atk: 1}),
+  embodyaspectteal: embodying('Ogerpon-Teal-Tera', {spe: 1}),
+  embodyaspectwellspring: embodying('Ogerpon-Wellspring-Tera', {spd: 1}),
+  intimidate: {entryDrops: {atk: -1}},
+  neutralizinggas: {wakes: true},
+  innerfocus: {blocksVolatile: (_view, _move, volatile) => volatile === FLINCH, blocksBoost: UNMOVED_BY_INTIMIDATE},
+  owntempo: {blocksVolatile: (_view, _move, volatile) => volatile === CONFUSION, cures: curing(CONFUSION), blocksBoost: UNMOVED_BY_INTIMIDATE},
+  oblivious: {
+    blocksBoost: UNMOVED_BY_INTIMIDATE,
+    blocksMove: (_view, move) => OBLIVIOUS_TO.includes(move.id),
+    blocksVolatile: (_view, _move, volatile) => volatile === ATTRACT,
+    cures: curing(ATTRACT, TAUNT),
+  },
   clearbody: UNSHAKEABLE,
   whitesmoke: UNSHAKEABLE,
   fullmetalbody: UNSHAKEABLE,
@@ -397,8 +877,8 @@ export const ABILITIES: Table = {
   simple: {changesBoost: (_view, _move, _stat, stages) => stages * 2},
   defiant: RETALIATES('atk'),
   competitive: RETALIATES('spa'),
-  protean: {unreviewed: [...HOOKS]},
-  libero: {unreviewed: [...HOOKS]},
+  protean: {tracks: {protean: null}, shiftsType: 'protean'},
+  libero: {tracks: {libero: null}, shiftsType: 'libero'},
   waterabsorb: absorbing('Water', quarterHeal),
   voltabsorb: absorbing('Electric', quarterHeal),
   eartheater: absorbing('Ground', quarterHeal),
@@ -411,10 +891,23 @@ export const ABILITIES: Table = {
   steelyspirit: {damageOrder: 22, basePower: STEELED, allyBasePower: STEELED},
   sweetveil: {blocksStatus: KEEPS_AWAKE, allyBlocksStatus: KEEPS_AWAKE},
   aromaveil: {blocksVolatile: SOOTHES, allyBlocksVolatile: SOOTHES},
-  flowergift: {modifyStat: () => null, unreviewed: ['start']},
+  flowergift: {
+    reaches: 'ally',
+    damageOrder: 3,
+    modifyStat: (view, _move, stat) => {
+      const holder = stat === 'atk' ? attacking(view) : defending(view);
+      if ((stat !== 'atk' && stat !== 'spd') || memberOf(holder).species.baseSpecies !== 'Cherrim') return null;
+      return sunnyFor(holder) ? chained(0x1800) : null;
+    },
+    weatherChanges: blooming,
+    entryForme: view => {
+      settledForme(view, 'Cherrim');
+      return blooming(view);
+    },
+  },
   receiver: {inheritsAbility: true},
   powerofalchemy: {inheritsAbility: true},
-  opportunist: {copiesBoosts: true, residual: () => null, answersBoost: () => null, unreviewed: ['end']},
+  opportunist: {copiesBoosts: true, residual: () => null, answersBoost: () => null},
   parentalbond: {bondsHits: true},
   swordofruin: {ruins: 'def'},
   beadsofruin: {ruins: 'spd'},
@@ -432,16 +925,16 @@ export const ABILITIES: Table = {
   symbiosis: {givesItem: () => true},
   flowerveil: {blocksBoost: VEILS_DROPS, allyBlocksBoost: VEILS_DROPS, blocksStatus: VEILS_STATUS, allyBlocksStatus: VEILS_STATUS},
   wellbakedbody: absorbing('Fire', raising({def: 2})),
-  flashfire: {...absorbing('Fire', () => ({kind: 'volatile', id: FLASH_FIRE})), unreviewed: ['end']},
+  flashfire: {...absorbing('Fire', () => ({kind: 'volatile', id: FLASH_FIRE})), endsVolatile: FLASH_FIRE},
   bulletproof: flagBlocks('bullet'),
   soundproof: flagBlocks('sound'),
+  mountaineer: {blocksMove: (view, move) => move.type === 'Rock' && freshlyIn(view)},
   goodasgold: {blocksMove: (_view, move) => move.category === 'Status'},
   telepathy: {blocksMove: (view, move) => !acrossSides(view) && move.category !== 'Status'},
   wonderguard: {blocksMove: (view, move) => move.category !== 'Status' && !outlastsWonderGuard(view, move)},
-  infiltrator: {unreviewed: ['damage', 'status']},
+  infiltrator: {infiltrates: true},
   serenegrace: {scalesSecondary: () => 2},
   synchronize: {reflectsStatus: (_view, status) => status !== SLEEP && status !== FREEZE},
-  healer: {unreviewed: ['residual']},
   chlorophyll: {speed: inWeather(SUN)},
   swiftswim: {speed: inWeather(RAIN)},
   sandrush: {speed: inWeather(SAND), ...BLOCKS_WEATHER(SANDSTORM)},
@@ -538,6 +1031,7 @@ export const ABILITIES: Table = {
   rockypayload: typed('Rock', 0x1800),
   steelworker: typed('Steel', 0x1800),
   dragonsmaw: typed('Dragon', 0x1800),
+  firemane: typed('Fire', 0x1800),
   transistor: typed('Electric', 0x14cd),
   purepower: {damageOrder: 5, modifyStat: (_v, _m, stat) => (stat === 'atk' ? chained(0x2000) : null)},
   defeatist: {
@@ -572,7 +1066,7 @@ export const ABILITIES: Table = {
     ...immuneTo(BURN),
   },
   immunity: immuneTo(POISON, TOXIC),
-  pastelveil: {...immuneTo(POISON, TOXIC), allyBlocksStatus: (_view, _move, status) => status === POISON || status === TOXIC, unreviewed: ['start']},
+  pastelveil: {...immuneTo(POISON, TOXIC), allyBlocksStatus: (_view, _move, status) => status === POISON || status === TOXIC, curesOnEntry: [POISON, TOXIC]},
   insomnia: immuneTo(SLEEP),
   vitalspirit: immuneTo(SLEEP),
   limber: immuneTo(PARALYSIS),
@@ -605,6 +1099,40 @@ export const ABILITIES: Table = {
   },
   hydration: {residual: view => (selfVitals(view).status !== null && RAIN.includes(weather(view)?.id ?? ('' as ID)) ? CURE : null)},
   speedboost: {residual: view => (selfVitals(view).activeTurns > 0 ? raises({spe: 1}) : null)},
+  shedskin: {residual: view => (selfVitals(view).status !== null ? perhaps(SHED_SKIN, CURE) : null)},
+  healer: {
+    residual: view => inSequence(standingAround(view, 'allies').filter(ally => vitalsAt(view.state, ally).status !== null).map(ally => onto(ally, perhaps(HEALER, CURE)))),
+  },
+  baddreams: {
+    residual: view =>
+      inSequence(
+        standingAround(view, 'foes')
+          .filter(foe => vitalsAt(view.state, foe).status?.id === SLEEP || hasAbility(scope(view.state, foe), COMATOSE))
+          .map(foe => onto(foe, damages(maxhp(buildAt(view.state, foe)) / 8)))
+      ),
+  },
+  moody: {residual: view => moodSwing(selfVitals(view).boosts)},
+  harvest: {
+    residual: view => {
+      const vitals = selfVitals(view);
+      if (vitals.item !== null || vitals.lastItem?.isBerry !== true) return null;
+      const regrown = recovers(view.self);
+      return SUN.includes(weather(view)?.id ?? ('' as ID)) ? regrown : perhaps(HARVEST, regrown);
+    },
+  },
+  pickup: {
+    residual: view => {
+      if (selfVitals(view).item !== null) return null;
+      const spent = places(view.state).filter(place => {
+        const vitals = vitalsAt(view.state, place);
+        return !samePlace(place, view.self) && !fainted(vitals) && vitals.lastItem !== null && vitals.usedItemThisTurn;
+      });
+      return sampled(spent.map(recovers));
+    },
+  },
+  cudchew: {chews: true, residual: view => (selfVitals(view).chewing === null ? null : CHEW)},
+  cheekpouch: {ate: view => heals(maxhp(selfBuild(view)) / 3)},
+  liquidooze: {oozes: true},
   purifyingsalt: {
     blocksStatus: () => true,
     damageOrder: 6,
@@ -617,15 +1145,18 @@ export const ABILITIES: Table = {
   aftermath: {
     damagingHitOrder: 1,
     damagingHit: (view, move) =>
-      makesContact(move) && selfVitals(defending(view)).hp === 0 ? {kind: 'hurt', amount: selfBuild(attacking(view)).stats.hp / 4} : null,
+      makesContact(move) && selfVitals(defending(view)).hp === 0 && !dampened(view)
+        ? {kind: 'hurt', amount: selfBuild(attacking(view)).stats.hp / 4}
+        : null,
   },
   shielddust: {shieldsSecondary: () => true},
   pickpocket: {stealsWhenHit: (view, move) => makesContact(move) && !selfDirected(view)},
   magician: {stealsOnHit: (_view, move) => move.category !== 'Status' && move.id !== FLING},
   snowwarning: {startsWeather: view => (view.state.build.gen.num >= 9 ? 'snowscape' : 'hail') as ID},
   moxie: {knocksOut: () => ({atk: 1})},
-  unnerve: {forbidsEating: () => true, unreviewed: ['start', 'end']},
-  beastboost: {knocksOut: view => ({[bestStat(view)]: 1})},
+  unnerve: {forbidsEating: () => true},
+  beastboost: BEST_STAT_ON_KNOCKOUT,
+  eelevate: BEST_STAT_ON_KNOCKOUT,
   analytic: {damageOrder: 21, basePower: view => (movesLast(view) ? chained(5325) : null)},
   rivalry: {damageOrder: 24, basePower: view => rivalled(view)},
   stakeout: {
@@ -634,9 +1165,9 @@ export const ABILITIES: Table = {
   },
   chillingneigh: {knocksOut: () => ({atk: 1})},
   grimneigh: {knocksOut: () => ({spa: 1})},
-  asoneglastrier: {forbidsEating: () => true, knocksOut: () => ({atk: 1}), unreviewed: ['start', 'end']},
-  asonespectrier: {forbidsEating: () => true, knocksOut: () => ({spa: 1}), unreviewed: ['start', 'end']},
-  gluttony: {unreviewed: ['start']},
+  asoneglastrier: {forbidsEating: () => true, knocksOut: () => ({atk: 1})},
+  asonespectrier: {forbidsEating: () => true, knocksOut: () => ({spa: 1})},
+  gluttony: awaiting('quarter-health berries'),
   unseenfist: {
     piercesProtect: (view, move) => (makesContact(move) ? (playsChampions(view.state.build.gen) ? CHAMPIONS_UNSEEN_FIST : 'whole') : null),
   },
@@ -645,12 +1176,168 @@ export const ABILITIES: Table = {
     sourceDamagingHit: (view, move) =>
       makesContact(move) && !hasAbility(defending(view), SHIELD_DUST) ? {kind: 'inflict', afflictions: [{status: POISON, chance: THIRTY}]} : null,
   },
+  toxicchain: {
+    sourceDamagingHit: view => (hasAbility(defending(view), SHIELD_DUST) ? null : {kind: 'inflict', afflictions: [{status: TOXIC, chance: THIRTY}]}),
+  },
+  sandspit: {damagingHit: () => ({kind: 'weather', id: SANDSTORM})},
+  seedsower: {damagingHit: () => ({kind: 'terrain', id: GRASSY_TERRAIN})},
+  toxicdebris: {damagingHit: (_view, move) => (move.category === 'Physical' ? {kind: 'layer', id: TOXIC_SPIKES, most: 2} : null)},
+  mummy: spreadsOnContact(MUMMY),
+  lingeringaroma: spreadsOnContact(LINGERING_AROMA),
+  wanderingspirit: {damagingHit: (_view, move) => (makesContact(move) ? {kind: 'swapAbilities'} : null)},
+  rattled: {
+    ...retaliatesWith({spe: 1}, typedAs('Dark', 'Bug', 'Ghost')),
+    answersBoost: (_view, _move, stat, _stages, cause) => (cause === INTIMIDATE && stat === 'atk' ? {spe: 1} : null),
+  },
+  cursedbody: {damagingHit: curses},
+  perishbody: {damagingHit: perishes},
+  disguise: DISGUISE,
+  iceface: ICE_FACE,
+  gulpmissile: GULP_MISSILE,
+  heatproof: {
+    damageOrder: 6,
+    foeModifyStat: (_view, move, stat) => ((stat === 'atk' || stat === 'spa') && move.type === 'Fire' ? chained(0x800) : null),
+    scalesResidual: (_view, source) => (source === BURN ? 1 / 2 : null),
+    damageTaken: () => null,
+    blocksBacklash: () => false,
+  },
+  overcoat: {
+    blocksMove: (view, move) => move.flags['powder'] === 1 && !selfDirected(view),
+    blocksResidual: (_view, source) => source === SANDSTORM || source === HAIL,
+  },
+  windrider: {
+    absorbs: (view, move) => (move.flags['wind'] === 1 && !selfDirected(view) ? {kind: 'boost', boosts: {atk: 1}} : null),
+    sideStarted: (_view, started) => (started === TAILWIND ? {kind: 'boost', boosts: {atk: 1}} : null),
+  },
+  damp: {dampens: true, damageTaken: () => null, blocksResidual: () => false, blocksBacklash: () => false},
+  darkaura: aura('Dark'),
+  fairyaura: aura('Fairy'),
+  aurabreak: {breaksAuras: true},
+  angerpoint: {critTaken: () => ({atk: 12})},
+  berserk: halfway({spa: 1}, true),
+  angershell: halfway({atk: 1, spa: 1, spe: 1, def: -1, spd: -1}, false),
+  ripen: {
+    ripens: true,
+    damageOrder: -1,
+    foeModifyDamage: () => null,
+    changesBoost: () => null,
+    blocksResidual: () => false,
+    blocksBacklash: () => false,
+  },
+  magicbounce: {bounces: () => true},
+  rebound: {bounces: freshlyIn},
+  illusion: INERT,
+  schooling: {
+    residual: forming(schooled),
+    entryForme: view => {
+      settledForme(view, 'Wishiwashi');
+      return schooled(view);
+    },
+  },
+  shieldsdown: {
+    residual: forming(shielded),
+    entryForme: view => {
+      settledForme(view, 'Minior');
+      return shielded(view);
+    },
+    blocksStatus: view => meteor(defending(view)),
+    blocksVolatile: (view, _move, volatile) => volatile === 'yawn' && meteor(defending(view)),
+  },
+  zenmode: {
+    residual: forming(zen),
+    entryForme: view => {
+      settledForme(view, 'Darmanitan');
+      return zen(view);
+    },
+  },
+  powerconstruct: {
+    residual: forming(constructed),
+    entryForme: view => {
+      if (constructed(view) !== null) refuse(`${selfBuild(view).species.name} at half health or less would already be Zygarde-Complete`);
+      return null;
+    },
+  },
+  hungerswitch: {residual: forming(hungry)},
+  forecast: {
+    weatherChanges: forecast,
+    entryForme: view => {
+      settledForme(view, 'Castform');
+      return forecast(view);
+    },
+  },
+  stancechange: {stance: stanced},
+  zerotohero: awaiting('S1'),
+  terashift: {
+    entryForme: view => {
+      if (selfBuild(view).species.id === 'terapagos') refuse('Terapagos becomes Terapagos-Terastal as it enters; name that forme instead');
+      return null;
+    },
+  },
+  gorillatactics: {
+    tracks: {choiceLock: ''},
+    locksAbility: true,
+    damageOrder: 1,
+    modifyStat: (_view, _move, stat) => (stat === 'atk' ? chained(0x1800) : null),
+    disables: gorillaLocked,
+    prevents: (view, move) => (gorillaLocked(view, move) ? {stops: ALWAYS} : null),
+  },
+  slowstart: {
+    tracks: {counter: 5},
+    damageOrder: 5,
+    modifyStat: (view, _move, stat) => (stat === 'atk' && slowed(attacking(view)) ? chained(0x800) : null),
+    speed: view => (slowed(view) ? chained(0x800) : null),
+    residual: view => {
+      const counter = selfVitals(view).abilityState['counter'];
+      if (selfVitals(view).activeTurns === 0 || typeof counter !== 'number' || counter <= 0) return null;
+      return {kind: 'track', changes: {counter: counter > 1 ? counter - 1 : null}, state: null};
+    },
+  },
+  supremeoverlord: {
+    tracks: {fallen: null},
+    damageOrder: 21,
+    basePower: view => {
+      const power = overlordPower(attacking(view));
+      return power === null ? null : chained(power);
+    },
+  },
+  battlebond: {
+    tracks: {bondTriggered: null},
+    outlasting: ['bondTriggered'],
+    knocksOut: view => {
+      const vitals = selfVitals(view);
+      return selfBuild(view).species.id === BONDED && vitals.abilityState['bondTriggered'] !== true ? {atk: 1, spa: 1, spe: 1} : null;
+    },
+    knocksOutMarks: {bondTriggered: true},
+    declares: (view, move) => {
+      if (selfBuild(attacking(view)).species.id === ASH && move.id === 'watershuriken') {
+        refuse('Greninja-Ash throws three Water Shuriken, a past-generation forme this does not model');
+      }
+      return null;
+    },
+  },
+  cutecharm: {damagingHit: (_view, move) => (makesContact(move) ? {kind: 'foeVolatile', id: ATTRACT, chance: THIRTY} : null)},
+  electromorphosis: {damagingHitOrder: 1, damagingHit: () => ({kind: 'volatile', id: CHARGE})},
+  windpower: {
+    damagingHitOrder: 1,
+    damagingHit: (_view, move) => (move.flags['wind'] === 1 ? {kind: 'volatile', id: CHARGE} : null),
+    sideStarted: (_view, started) => (started === TAILWIND ? {kind: 'volatile', id: CHARGE} : null),
+  },
+  innardsout: {
+    damagingHitOrder: 1,
+    damagingHit: (view, move, damage) => {
+      if (selfVitals(defending(view)).hp > 0) return null;
+      if (move.multihit !== undefined || hasAbility(attacking(view), PARENTAL_BOND)) {
+        refuse(`Innards Out after the multi-hit move "${move.name}" adds up every hit, which this does not keep`);
+      }
+      return {kind: 'hurt', amount: damage};
+    },
+  },
   static: contactStatus({status: PARALYSIS, chance: THIRTY}),
   flamebody: contactStatus({status: BURN, chance: THIRTY}),
   poisonpoint: contactStatus({status: POISON, chance: THIRTY}),
   effectspore: {
     damagingHit: (view, move) =>
-      makesContact(move) && !typeBlocks(view.state.build.gen.num, POWDER, selfVitals(attacking(view)).types)
+      makesContact(move) && !powderProof(attacking(view))
         ? {
             kind: 'inflict',
             afflictions: [
@@ -679,4 +1366,25 @@ export const ABILITIES: Table = {
       return multihit === declared.multihit && !declared.multiaccuracy ? null : {multihit, multiaccuracy: false};
     },
   },
+  armortail: HOLDS_BACK_PRIORITY,
+  queenlymajesty: HOLDS_BACK_PRIORITY,
+  dazzling: HOLDS_BACK_PRIORITY,
+  stalwart: HOLDS_ITS_AIM,
+  propellertail: HOLDS_ITS_AIM,
+  longreach: {reshapes: (_view, move) => (makesContact(move) ? withoutContact(move) : null)},
+  stickyhold: {keepsItem: heldOnto},
+  corrosion: {corrodes: true},
+  spicyspray: {damagingHit: () => ({kind: 'inflict', afflictions: [{status: BURN, chance: ALWAYS}]})},
+  steadfast: {flinchBoost: {spe: 1}},
+  colorchange: {recolors: recoloredBy},
+  heavymetal: {weighs: (_view, weight) => weight * 2},
+  lightmetal: {weighs: (_view, weight) => Math.trunc(weight / 2)},
+  terashell: {shells: shelled},
+  dancer: {dances: true},
+  persistent: {lengthens: (_view, set) => PERSISTENT_DURATIONS[set] ?? null},
+  imposter: {transformsOnEntry: true},
+  multitype: {typedBy: {species: 'Arceus', field: 'onPlate'}},
+  rkssystem: {typedBy: {species: 'Silvally', field: 'onMemory'}},
+  emergencyexit: LEAVES_WHEN_HURT,
+  wimpout: LEAVES_WHEN_HURT,
 };

@@ -4,12 +4,12 @@ import type {BattleSnapshot, FieldSnapshot, MoveSlotSnapshot, OracleScenario, Po
 import {oracleScenario, runTurn} from './oracle';
 import type {BattleVitals, FieldVitals, PokemonVitals, SideVitals} from '../state';
 
-type Home<V> = keyof V | 'build' | 'derived' | 'elsewhere';
+type Home<V> = keyof V | readonly (keyof V)[] | 'build' | 'derived' | 'elsewhere';
 
 type Origin<T, V> = {readonly [K in keyof T]-?: Home<V>};
 
 const POKEMON: Origin<PokemonSnapshot, PokemonVitals> = {
-  species: 'megaEvolved',
+  species: ['megaEvolved', 'forme'],
   maxhp: 'build',
   fainted: 'derived',
   active: 'elsewhere',
@@ -26,6 +26,12 @@ const POKEMON: Origin<PokemonSnapshot, PokemonVitals> = {
   volatiles: 'volatiles',
   activeTurns: 'activeTurns',
   hurtThisTurn: 'hurtThisTurn',
+  usedItemThisTurn: 'usedItemThisTurn',
+  chewing: 'chewing',
+  lastMove: 'lastMove',
+  busted: 'busted',
+  spent: 'spent',
+  abilityState: 'abilityState',
 };
 
 const MOVE_SLOT: Origin<MoveSlotSnapshot, Pick<PokemonVitals, 'pp'>> = {
@@ -67,6 +73,13 @@ const POKEMON_VITALS: {readonly [K in keyof PokemonVitals]-?: true} = {
   megaEvolved: true,
   activeTurns: true,
   hurtThisTurn: true,
+  usedItemThisTurn: true,
+  chewing: true,
+  lastMove: true,
+  forme: true,
+  busted: true,
+  spent: true,
+  abilityState: true,
   volatiles: true,
   pp: true,
 };
@@ -79,19 +92,23 @@ const BATTLE_VITALS: {readonly [K in keyof BattleVitals]-?: true} = {turn: true,
 
 const ELSEWHERE = new Set(['build', 'derived', 'elsewhere']);
 
-function unclassified(value: object, origin: {readonly [key: string]: string}): string[] {
+type Homes = {readonly [key: string]: string | readonly string[]};
+
+function unclassified(value: object, origin: Homes): string[] {
   return Object.keys(value).filter(name => origin[name] === undefined);
 }
 
-function targets(...origins: {readonly [key: string]: string}[]): Set<string> {
+function targets(...origins: Homes[]): Set<string> {
   const named = new Set<string>();
   for (const origin of origins) {
-    for (const home of Object.values(origin)) if (!ELSEWHERE.has(home)) named.add(home);
+    for (const home of Object.values(origin)) {
+      for (const each of typeof home === 'string' ? [home] : home) if (!ELSEWHERE.has(each)) named.add(each);
+    }
   }
   return named;
 }
 
-function unreached(modelled: object, ...origins: {readonly [key: string]: string}[]): string[] {
+function unreached(modelled: object, ...origins: Homes[]): string[] {
   const named = targets(...origins);
   return Object.keys(modelled).filter(name => !named.has(name));
 }

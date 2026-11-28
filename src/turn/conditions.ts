@@ -1,10 +1,13 @@
 import type {ID, Move} from '@pkmn/data';
-import type {BoostTable} from '../mechanics';
+import type {BoostTable, ConditionFields, Opening} from '../mechanics';
 import {toID} from '@pkmn/data';
-import {CONDITIONS, consultedBy, participation, scope} from '../mechanics';
+import {ABILITIES, CONDITIONS, STRONG_WEATHERS, consultedBy, ignoringAbility, participation, scope} from '../mechanics';
 import {refuse} from '../refuse';
-import type {Battle, ConditionState, Participant, Target, Where} from '../state';
-import {clearAt, condition, fresh, holdsAt, writeAt} from '../state';
+import {abilityEnded} from './end';
+import {terrainChanged, weatherChanged} from './forme';
+import {shifted} from './boosts';
+import type {Battle, ConditionState, Participant, SideIndex, Target, Where} from '../state';
+import {borneAt, clearAt, condition, counter, fainted, fresh, hasCondition, holdsAt, places, readAt, vitalsAt, writeAt} from '../state';
 
 export type Setting = {
   readonly kind: 'sideCondition' | 'pseudoWeather' | 'terrain' | 'weather';
@@ -114,7 +117,9 @@ export function inflictingOf(move: Move): ID | null {
   return toID(status);
 }
 
-export const PRIMARY_VOLATILES: readonly string[] = ['confusion', 'focusenergy', 'gastroacid', 'taunt', 'followme', 'ragepowder', 'helpinghand'];
+export const GENDER_GATED: readonly string[] = ['attract'];
+
+export const PRIMARY_VOLATILES: readonly string[] = ['confusion', 'focusenergy', 'gastroacid', 'taunt', 'disable', 'attract', 'followme', 'ragepowder', 'helpinghand'];
 
 const ENDS_ABILITY: readonly string[] = ['gastroacid'];
 
@@ -133,8 +138,12 @@ export function volatilingOf(move: Move): ID | null {
 }
 
 export function opened(battle: Battle, target: Participant, volatile: ID): Battle {
-  if (ENDS_ABILITY.includes(volatile)) consultedBy(scope(battle, target), 'end');
-  return battle;
+  return ENDS_ABILITY.includes(volatile) ? abilityEnded(battle, target) : battle;
+}
+
+export function weatherHeld(battle: Battle, id: ID): boolean {
+  const sky = battle.vitals.field.weather;
+  return sky !== null && STRONG_WEATHERS.includes(sky.id) && !STRONG_WEATHERS.includes(id);
 }
 
 function onto(move: Move, at: Target, setting: Setting): Target {
@@ -158,6 +167,15 @@ export function lengthened(battle: Battle, setter: Participant, opened: Conditio
   return opened;
 }
 
+export function layerAdded(battle: Battle, side: SideIndex, id: ID, most: number): Battle {
+  const where: Where = {site: 'side', side};
+  participation(CONDITIONS, 'side condition', id, 'residual');
+  const held = readAt(battle, where, id);
+  const layers = held === null ? 0 : (counter(held, 'layers') ?? 1);
+  if (layers >= most) return battle;
+  return writeAt(battle, where, condition(id, {...(held?.state ?? fresh(battle.build.gen, id).state), layers: layers + 1}), `a layer of "${id}"`);
+}
+
 export function sets(battle: Battle, at: Target, move: Move, setting: Setting, setter: Participant): Battle | null {
   const opened = lengthened(battle, setter, fresh(battle.build.gen, setting.id));
   const where = addressFor(setting, onto(move, at, setting));
@@ -165,9 +183,63 @@ export function sets(battle: Battle, at: Target, move: Move, setting: Setting, s
   if (where.site === 'side' && LAYERED.includes(setting.id)) {
     refuse(`the move "${move.name}" stacks in layers, which this does not model`);
   }
+  if (where.site === 'weather' && weatherHeld(battle, setting.id)) return null;
   if (holdsAt(battle, where, setting.id)) {
     if (where.site !== 'pseudoWeather' || !TOGGLED.includes(setting.id)) return null;
     return clearAt(battle, where, setting.id, `the move "${move.name}"`);
   }
-  return writeAt(battle, where, opened, `the move "${move.name}"`);
+  const written = writeAt(battle, where, opened, `the move "${move.name}"`);
+  if (where.site === 'weather') return weatherChanged(written);
+  if (where.site === 'terrain') return terrainChanged(written);
+  return where.site === 'side' ? sideStarted(written, where.side, setting.id) : written;
+}
+
+export function startedState(battle: Battle, place: Participant, id: ID, state: ConditionFields, opening: Opening): ConditionFields | null {
+  const opens = CONDITIONS[id]?.opens;
+  return opens === undefined ? state : opens(scope(battle, place), state, opening);
+}
+
+export function volatileOpened(battle: Battle, place: Participant, id: ID, opening?: Opening): Battle {
+  const vitals = vitalsAt(battle, place);
+  if (fainted(vitals) || hasCondition(vitals.volatiles, id)) return battle;
+  participation(CONDITIONS, 'volatile', id, 'residual');
+  const opened = fresh(battle.build.gen, id);
+  if (opening === undefined) {
+    if (CONDITIONS[id]?.opens !== undefined) refuse(`the volatile "${id}" starts at a point whose timing this does not track`);
+    return writeAt(battle, borneAt('volatile', place), opened, `the volatile "${id}"`);
+  }
+  const state = startedState(battle, place, id, opened.state, opening);
+  return state === null ? battle : writeAt(battle, borneAt('volatile', place), condition(id, state), `the volatile "${id}"`);
+}
+
+function sideStarted(battle: Battle, side: SideIndex, started: ID): Battle {
+  let next = battle;
+  for (const place of places(battle).filter(held => held.side === side)) {
+    if (fainted(vitalsAt(next, place))) continue;
+    const view = scope(next, place);
+    if (ignoringAbility(view)) continue;
+    const answer = ABILITIES[vitalsAt(next, place).ability.id]?.sideStarted?.(view, started) ?? null;
+    if (answer === null) continue;
+    next = answer.kind === 'volatile' ? volatileOpened(next, place, answer.id) : shifted(next, place, place, null, answer.boosts).battle;
+  }
+  return next;
+}
+
+const BOOSTED_ALONGSIDE: readonly string[] = ['charge'];
+
+export type Charging = {
+  readonly boosts: BoostTable;
+  readonly volatile: ID;
+};
+
+export function chargingOf(move: Move): Charging | null {
+  const declared = move as unknown as Declared;
+  const volatile = declared['volatileStatus'];
+  if (typeof volatile !== 'string' || declared['boosts'] === undefined || !BOOSTED_ALONGSIDE.includes(toID(volatile))) return null;
+  for (const field of EFFECT_FIELDS) {
+    if (field === 'boosts' || field === 'volatileStatus' || declared[field] === undefined) continue;
+    refuse(`the move "${move.name}" also sets "${field}", which this does not model`);
+  }
+  if (move.target !== 'self') refuse(`the move "${move.name}" sets "${volatile}" on something other than its user, which this does not model`);
+  return {boosts: declared['boosts'] as BoostTable, volatile: toID(volatile)};
 }

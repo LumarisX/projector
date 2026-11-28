@@ -8,6 +8,14 @@ const BLISSEY: PokemonSpec = {species: 'Blissey', ability: 'Natural Cure'};
 
 const USER: PokemonSpec = {species: 'Garchomp', ability: 'Sand Veil'};
 
+const MENTAL_LOAD: PokemonSpec = {
+  ...BLISSEY,
+  item: 'Mental Herb',
+  moves: ['Ice Beam', 'Tackle'],
+  lastMove: 'Tackle',
+  volatiles: ['taunt', {id: 'disable', state: {duration: 3, move: 'tackle'}}],
+};
+
 function spec(holder: PokemonSpec, move = 'Splash', attacker: PokemonSpec = USER, field?: BattleSpec['field'], reply = 'Splash'): BattleSpec {
   const base: BattleSpec = {gen, p1: {team: attacker, action: move}, p2: {team: holder, action: reply}};
   return field === undefined ? base : {...base, field};
@@ -17,34 +25,89 @@ function projecting(scenario: BattleSpec): () => unknown {
   return () => projectTurn(resolve(scenario));
 }
 
-describe('a Pokemon carrying what its own ability or item cures is refused, not played out', () => {
-  const cases: readonly {readonly what: string; readonly holder: PokemonSpec; readonly reply?: string}[] = [
+const BREAKER: PokemonSpec = {...USER, ability: 'Mold Breaker'};
+
+function broken(move: string, ability: string, reply = 'Splash'): BattleSpec {
+  return spec({...BLISSEY, ability, moves: [reply]}, move, {...BREAKER, moves: [move]}, undefined, reply);
+}
+
+describe('a turn cannot start on what an ability cures the moment it is held', () => {
+  const cases: readonly {readonly what: string; readonly holder: PokemonSpec}[] = [
     {what: 'Limber holding paralysis', holder: {...BLISSEY, ability: 'Limber', status: 'par'}},
     {what: 'Insomnia holding sleep', holder: {...BLISSEY, ability: 'Insomnia', status: {id: 'slp', state: {time: 2, startTime: 3}}}},
-    {what: 'Vital Spirit holding sleep', holder: {...BLISSEY, ability: 'Vital Spirit', status: {id: 'slp', state: {time: 2, startTime: 3}}}},
-    {what: 'Immunity holding bad poison', holder: {...BLISSEY, ability: 'Immunity', status: 'tox'}},
-    {what: 'Pastel Veil holding poison', holder: {...BLISSEY, ability: 'Pastel Veil', status: 'psn'}},
-    {what: 'Water Veil holding a burn', holder: {...BLISSEY, ability: 'Water Veil', status: 'brn'}},
-    {what: 'Water Bubble holding a burn', holder: {...BLISSEY, ability: 'Water Bubble', status: 'brn'}},
-    {what: 'Magma Armor frozen', holder: {...BLISSEY, ability: 'Magma Armor', status: 'frz'}},
     {what: 'Own Tempo confused', holder: {...BLISSEY, ability: 'Own Tempo', volatiles: [{id: 'confusion', state: {time: 3}}]}},
-    {what: 'Mental Herb under Taunt', holder: {...BLISSEY, item: 'Mental Herb', volatiles: ['taunt']}, reply: 'Ice Beam'},
+    {what: 'Oblivious taunted', holder: {...BLISSEY, ability: 'Oblivious', volatiles: ['taunt']}},
   ];
 
-  for (const {what, holder, reply} of cases) {
+  for (const {what, holder} of cases) {
     it(`refuses ${what}`, () => {
-      expect(projecting(spec(holder, 'Splash', USER, undefined, reply))).toThrow(/does not model the cure/);
+      expect(projecting(spec(holder))).toThrow(/so no turn starts that way/);
     });
   }
 
-  it('refuses before anything moves, so a holder knocked out first is still refused', () => {
-    expect(projecting(spec({...BLISSEY, ability: 'Limber', status: 'par', hp: 1}, 'Tackle'))).toThrow(/does not model the cure/);
+  it('allows a held item that cures, since the sim lets a turn start that way', () => {
+    expect(projecting(spec({...BLISSEY, item: 'Mental Herb', volatiles: ['taunt']}, 'Splash', USER, undefined, 'Ice Beam'))).not.toThrow();
   });
+});
 
-  it('leaves alone a holder carrying something its entry does not cure', () => {
-    expect(projecting(spec({...BLISSEY, ability: 'Limber', status: 'brn'}))).not.toThrow();
-    expect(projecting(spec({...BLISSEY, item: 'Mental Herb', volatiles: ['focusenergy']}))).not.toThrow();
-  });
+describe('a Pokemon carrying what its own ability or item cures is cured the way the sim does', () => {
+  const cases: readonly {readonly what: string; readonly holder: PokemonSpec; readonly reply?: string}[] = [
+    {what: 'Mental Herb under Taunt', holder: {...BLISSEY, item: 'Mental Herb', volatiles: ['taunt']}, reply: 'Ice Beam'},
+    {what: 'Mental Herb under Taunt and Disable at once', holder: MENTAL_LOAD, reply: 'Ice Beam'},
+    {what: 'Mental Herb holding nothing it cures', holder: {...BLISSEY, item: 'Mental Herb', volatiles: ['focusenergy']}},
+    {what: 'Limber holding a burn it does not cure', holder: {...BLISSEY, ability: 'Limber', status: 'brn'}},
+  ];
+
+  for (const {what, holder, reply} of cases) {
+    it(`agrees on ${what}`, () => {
+      expect(turnDifference(spec(holder, 'Splash', USER, undefined, reply))).toBeNull();
+    }, 300_000);
+  }
+
+  const midTurn: readonly {readonly what: string; readonly scenario: BattleSpec}[] = [
+    {what: 'Mold Breaker Thunder Wave through Limber', scenario: broken('Thunder Wave', 'Limber', 'Tackle')},
+    {what: 'Mold Breaker Spore through Insomnia', scenario: broken('Spore', 'Insomnia', 'Tackle')},
+    {what: 'Mold Breaker Spore through Vital Spirit', scenario: broken('Spore', 'Vital Spirit')},
+    {what: 'Mold Breaker Toxic through Immunity', scenario: broken('Toxic', 'Immunity')},
+    {what: 'Mold Breaker Toxic through Pastel Veil', scenario: broken('Toxic', 'Pastel Veil')},
+    {what: 'Mold Breaker Will-O-Wisp through Water Veil', scenario: broken('Will-O-Wisp', 'Water Veil')},
+    {what: 'Mold Breaker Will-O-Wisp through Water Bubble', scenario: broken('Will-O-Wisp', 'Water Bubble')},
+    {what: 'Mold Breaker Will-O-Wisp through Thermal Exchange', scenario: broken('Will-O-Wisp', 'Thermal Exchange')},
+    {what: 'Mold Breaker Ice Beam freezing through Magma Armor', scenario: broken('Ice Beam', 'Magma Armor')},
+    {what: 'Mold Breaker Confuse Ray through Own Tempo', scenario: broken('Confuse Ray', 'Own Tempo', 'Tackle')},
+    {
+      what: 'Mold Breaker Taunt through Oblivious',
+      scenario: spec({...BLISSEY, ability: 'Oblivious', hp: 300, moves: ['Recover']}, 'Taunt', {...BREAKER, moves: ['Taunt']}, undefined, 'Recover'),
+    },
+    {
+      what: 'Mold Breaker Taunt through Oblivious holding Mental Herb',
+      scenario: spec(
+        {...BLISSEY, ability: 'Oblivious', item: 'Mental Herb', hp: 300, moves: ['Recover']},
+        'Taunt',
+        {...BREAKER, moves: ['Taunt']},
+        undefined,
+        'Recover'
+      ),
+    },
+    {
+      what: 'a faster Taunt shaken off by Mental Herb before a status move',
+      scenario: spec({...BLISSEY, item: 'Mental Herb', moves: ['Calm Mind']}, 'Taunt', {...USER, moves: ['Taunt']}, undefined, 'Calm Mind'),
+    },
+    {
+      what: 'a faster Disable shaken off by Mental Herb before the disabled move',
+      scenario: spec({...BLISSEY, item: 'Mental Herb', moves: ['Tackle'], lastMove: 'Tackle'}, 'Disable', {...USER, moves: ['Disable']}, undefined, 'Tackle'),
+    },
+    {
+      what: 'cursed body disabling a mental herb holder',
+      scenario: spec({...BLISSEY, ability: 'Cursed Body'}, 'Tackle', {...USER, item: 'Mental Herb', moves: ['Tackle']}),
+    },
+  ];
+
+  for (const {what, scenario} of midTurn) {
+    it(`agrees on ${what}`, () => {
+      expect(turnDifference(scenario)).toBeNull();
+    }, 300_000);
+  }
 });
 
 describe('the status immunities answer the way the sim does', () => {

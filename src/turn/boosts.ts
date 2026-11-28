@@ -1,9 +1,10 @@
 import type {BoostID, Move} from '@pkmn/data';
-import {consultedBy, consultedIn, engagement, scope} from '../mechanics';
-import type {BoostTable, Engagement, Participation} from '../mechanics';
+import {MIRROR_ARMOR, consultedBy, consultedIn, engagement, scope} from '../mechanics';
+import type {Answering, BoostCause, BoostTable, Engagement} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
-import {BOOST_IDS, fainted, places, sideVitals, slotAt, vitalsAt, withBoosts, withCopy, withoutCopying, withVitalsAt} from '../state';
+import {BOOST_IDS, fainted, opposing, places, sideVitals, slotAt, vitalsAt, withBoosts, withCopy, withoutCopying, withVitalsAt} from '../state';
+import {unseen} from './target';
 
 const MAX_STAGE = 6;
 
@@ -27,7 +28,7 @@ function capped(current: number, stages: number): number {
   return Math.max(-MAX_STAGE, Math.min(MAX_STAGE, current + stages)) - current;
 }
 
-function consulted(view: Engagement): readonly Participation[] {
+function consulted(view: Engagement): readonly Answering<'boost'>[] {
   return consultedIn(view, 'boost').map(({entry}) => entry);
 }
 
@@ -53,13 +54,27 @@ function raised(battle: Battle, target: Participant, stat: BoostID, stages: numb
   return withVitalsAt(battle, target, withBoosts(vitals, {[stat]: vitals.boosts[stat] + stages}));
 }
 
-function answered(battle: Battle, source: Participant, target: Participant, move: Move | null, shift: Shift): Battle {
+function answered(battle: Battle, source: Participant, target: Participant, move: Move | null, shift: Shift, cause: BoostCause): Battle {
   let next = battle;
   for (const entry of consulted(engagement(battle, source, target))) {
-    const reply = entry.answersBoost?.(engagement(next, source, target), move, shift.stat, shift.stages) ?? null;
+    const reply = entry.answersBoost?.(engagement(next, source, target), move, shift.stat, shift.stages, cause) ?? null;
     if (reply !== null) next = shifted(next, target, target, move, reply).battle;
   }
   return next;
+}
+
+function turnedBy(view: Engagement, shift: Shift, cause: BoostCause): BoostTable | null {
+  if (shift.stages === 0) return null;
+  for (const entry of consulted(view)) {
+    const turned = entry.turnsBoost?.(view, shift.stat, shift.stages, cause) ?? null;
+    if (turned !== null) return turned;
+  }
+  return null;
+}
+
+function reflectedBy(view: Engagement, shift: Shift, cause: BoostCause): boolean {
+  if (shift.stages === 0) return false;
+  return consulted(view).some(entry => entry.reflectsBoost?.(view, shift.stat, shift.stages, cause) ?? false);
 }
 
 function copiedBy(battle: Battle, target: Participant, stat: BoostID, stages: number): Battle {
@@ -84,24 +99,57 @@ export function copiesApplied(battle: Battle): Battle {
   return next;
 }
 
-export function shifted(battle: Battle, source: Participant, target: Participant, move: Move | null, wanted: BoostTable, copy = false): Shifting {
+const FOES_GONE = 6;
+
+export function foesRemain(battle: Battle, place: Participant): boolean {
+  if (battle.build.gen.num < FOES_GONE) return true;
+  const foe = opposing(place.side);
+  return unseen(battle, foe) || sideVitals(battle, foe).pokemon.some(vitals => !fainted(vitals));
+}
+
+export function shifted(
+  battle: Battle,
+  source: Participant,
+  target: Participant,
+  move: Move | null,
+  wanted: BoostTable,
+  copy = false,
+  cause: BoostCause = null
+): Shifting {
   if (fainted(vitalsAt(battle, target))) return {battle, moved: false};
   const view = engagement(battle, source, target);
-  const guarding = consultedIn(view, 'allied').filter(({role}) => role === 'targetAlly');
-  const kept = declaredShifts(view, move, wanted).filter(
-    shift =>
-      !consulted(view).some(entry => entry.blocksBoost?.(view, move, shift.stat, shift.stages) ?? false) &&
-      !guarding.some(({entry}) => entry.allyBlocksBoost?.(view, move, shift.stat, shift.stages) ?? false)
-  );
   let next = battle;
   let moved = false;
+  const untouched: Shift[] = [];
+  for (const shift of declaredShifts(view, move, wanted)) {
+    const turned = turnedBy(view, shift, cause);
+    if (turned === null) {
+      untouched.push(shift);
+      continue;
+    }
+    const after = shifted(next, target, target, null, turned);
+    next = after.battle;
+    moved = moved || after.moved;
+  }
+  const guarding = consultedIn(view, 'allied').filter(({role}) => role === 'targetAlly');
+  const kept: Shift[] = [];
+  for (const shift of untouched) {
+    if (consulted(view).some(entry => entry.blocksBoost?.(view, move, shift.stat, shift.stages, cause) ?? false)) continue;
+    const allyBlocked = guarding.some(({entry}) => entry.allyBlocksBoost?.(view, move, shift.stat, shift.stages, cause) ?? false);
+    if (reflectedBy(view, shift, cause)) {
+      if (allyBlocked) refuse(`an ally guards a stat its holder's ability would reflect, and which goes first is an order this does not model`);
+      next = shifted(next, target, source, null, {[shift.stat]: shift.stages}, false, MIRROR_ARMOR).battle;
+      continue;
+    }
+    if (!allyBlocked) kept.push(shift);
+  }
   for (const shift of kept) {
     const applied = capped(vitalsAt(next, target).boosts[shift.stat], shift.stages);
     if (applied === 0) continue;
     next = raised(next, target, shift.stat, applied);
     moved = true;
     if (applied > 0 && !copy) next = copiedBy(next, target, shift.stat, applied);
-    next = answered(next, source, target, move, shift);
+    next = answered(next, source, target, move, shift, cause);
   }
   return {battle: next, moved};
 }

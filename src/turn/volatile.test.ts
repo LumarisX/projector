@@ -47,6 +47,11 @@ describe('a status move that sets a volatile answers the way the sim does', () =
       what: 'a Prankster Gastro Acid into a Dark type',
       spec: spec('Gastro Acid', {species: 'Umbreon', ability: 'Guts', status: 'brn'}, {species: 'Whimsicott', ability: 'Prankster'}, 'Tackle'),
     },
+    {what: 'Gastro Acid into Flash Fire, whose end clears its own volatile', spec: spec('Gastro Acid', {ability: 'Flash Fire', volatiles: ['flashfire']})},
+    {
+      what: 'Gastro Acid into Neutralizing Gas, whose end wakes the user’s Download',
+      spec: spec('Gastro Acid', {ability: 'Neutralizing Gas'}, {ability: 'Download', boosts: {atk: 1}}),
+    },
     {what: 'Taunt stopping a slower status move', spec: spec('Taunt', {}, {}, 'Calm Mind')},
     {what: 'Taunt after its target has moved, which lasts a turn longer', spec: spec('Taunt', {}, SNORLAX, 'Calm Mind')},
     {what: 'Taunt into a target already taunted', spec: spec('Taunt', {volatiles: [{id: 'taunt', state: {duration: 2}}]}, {}, 'Ice Beam')},
@@ -64,14 +69,6 @@ describe('a status move that sets a volatile answers the way the sim does', () =
 });
 
 describe('a volatile whose arrival does something unmodelled is refused', () => {
-  it('refuses Gastro Acid into Flash Fire, whose end clears its own volatile', () => {
-    expect(() => projectTurn(resolve(spec('Gastro Acid', {ability: 'Flash Fire'})))).toThrow(/"flashfire" has not been reviewed for end/);
-  });
-
-  it('refuses Gastro Acid into Neutralizing Gas, whose end wakes every other ability', () => {
-    expect(() => projectTurn(resolve(spec('Gastro Acid', {ability: 'Neutralizing Gas'})))).toThrow(/"neutralizinggas" has not been reviewed for end/);
-  });
-
   it('refuses a taunted Pokemon choosing a status move', () => {
     expect(() => projectTurn(resolve(spec('Tackle', {volatiles: ['taunt']}, {}, 'Calm Mind')))).toThrow(/could not have chosen "Calm Mind"/);
   });

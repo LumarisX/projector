@@ -1,5 +1,9 @@
 import {ABILITIES} from '../src/mechanics/abilities';
-import {HOOKS} from '../src/mechanics/hooks';
+import {CONDITIONS} from '../src/mechanics/conditions';
+import {AWAITED, HOOKS} from '../src/mechanics/hooks';
+import {ITEMS} from '../src/mechanics/items';
+import {PERFORMED} from '../src/turn/statusmoves';
+import {CALLING, MODELLED_HANDLERS, RANDOM_RESOLUTION, RETARGETING, SCRIPTED, SELF_DAMAGING} from '../src/turn/variant';
 import {unreviewedEntries, unsupportedAbilities} from '../src/test/census';
 import {coverageGaps} from '../src/test/scenarios';
 
@@ -38,6 +42,38 @@ if (process.argv.includes('--all')) {
 }
 console.log('');
 
+const quietTables = [
+  {kind: 'ability', table: ABILITIES},
+  {kind: 'item', table: ITEMS},
+  {kind: 'condition', table: CONDITIONS},
+] as const;
+
+const marked = quietTables.flatMap(({kind, table}) => Object.entries(table).map(([id, entry]) => ({kind, id, entry})));
+
+const governed = marked.filter(({entry}) => entry.governedBy !== undefined);
+
+console.log(`supported, with their effect read in an engine step rather than a hook (${governed.length})`);
+for (const {kind, id, entry} of governed) console.log(`  ${`${kind} ${id}`.padEnd(28)}${entry.governedBy}`);
+console.log('');
+
+for (const awaited of AWAITED) {
+  const waiting = marked.filter(({entry}) => entry.awaits === awaited);
+  if (waiting.length === 0) continue;
+  console.log(`supported as inert until ${awaited} (${waiting.length})`);
+  for (const {kind, id} of waiting) console.log(`  ${kind} ${id}`);
+  console.log('');
+}
+
+console.log('move coverage');
+console.log(`  performed by hand        ${Object.keys(PERFORMED).length}`);
+console.log(`  handlers read elsewhere  ${MODELLED_HANDLERS.length - Object.keys(PERFORMED).length}`);
+console.log(`  refused, stripped        ${SCRIPTED.length}`);
+console.log(`  refused, self-damaging   ${SELF_DAMAGING.length}`);
+console.log(`  refused, random          ${RANDOM_RESOLUTION.length}`);
+console.log(`  refused, retargeting     ${RETARGETING.length}`);
+console.log(`  refused, calling         ${CALLING.length}`);
+console.log('');
+
 const held = unreviewedEntries();
 
 const label = (entry: (typeof held)[number]): string => `${entry.kind} ${entry.id}`;
@@ -50,5 +86,6 @@ console.log('');
 const unsettled = coverageGaps();
 
 console.log(`supported, but with no differential scenario that settles it (${unsettled.length})`);
-for (const gap of unsettled) console.log(`  ${`${gap.kind} ${gap.id}`.padEnd(widest)}${gap.standing} — ${gap.why}`);
+const gapWidth = unsettled.reduce((width, gap) => Math.max(width, `${gap.kind} ${gap.id}`.length), 0) + 2;
+for (const gap of unsettled) console.log(`  ${`${gap.kind} ${gap.id}`.padEnd(gapWidth)}${gap.standing} — ${gap.why}`);
 console.log('');

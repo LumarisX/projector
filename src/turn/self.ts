@@ -1,10 +1,10 @@
 import type {Move} from '@pkmn/data';
 import {consultedBy, scope} from '../mechanics';
-import type {Backlash, BoostTable, Participation, Scope} from '../mechanics';
+import type {Answering, Backlash, BoostTable, Scope} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
 import {buildAt, maxhp, vitalsAt, withDamage, withHp, withVitalsAt} from '../state';
-import {shifted} from './boosts';
+import {foesRemain, shifted} from './boosts';
 import {mended} from './heal';
 
 const CHLOROBLAST = 'chloroblast';
@@ -69,10 +69,10 @@ export function selfDropped(battle: Battle, place: Participant, effects: SelfEff
 
 export function selfRaised(battle: Battle, place: Participant, effects: SelfEffects): Battle {
   const declared = effects.afterwards;
-  return declared === null ? battle : shifted(battle, place, place, effects.move, declared).battle;
+  return declared === null || !foesRemain(battle, place) ? battle : shifted(battle, place, place, effects.move, declared).battle;
 }
 
-function consulted(view: Scope): readonly Participation[] {
+function consulted(view: Scope): readonly Answering<'self'>[] {
   return consultedBy(view, 'self').map(({entry}) => entry);
 }
 
@@ -89,13 +89,27 @@ export function hurt(battle: Battle, place: Participant, move: Move, cause: Back
   return withVitalsAt(battle, place, withDamage(vitalsAt(battle, place), Math.max(1, Math.floor(raw))));
 }
 
-export function drained(battle: Battle, place: Participant, effects: SelfEffects, dealt: number): Battle {
+function oozing(battle: Battle, drainedFrom: Participant): boolean {
+  return consulted(scope(battle, drainedFrom)).some(entry => entry.oozes === true);
+}
+
+export function drained(battle: Battle, place: Participant, effects: SelfEffects, dealt: number, drainedFrom: Participant): Battle {
   const drain = effects.drain;
   if (drain === null || dealt <= 0) return battle;
   const share = (dealt * drain[0]) / drain[1];
   const raw = battle.build.gen.num > 4 ? Math.round(share) : Math.max(1, Math.floor(share));
   if (raw === 0) return battle;
-  return healed(battle, place, raw <= 1 ? 1 : Math.trunc(raw));
+  const amount = raw <= 1 ? 1 : Math.trunc(raw);
+  if (!oozing(battle, drainedFrom)) return healed(battle, place, amount);
+  return vitalsAt(battle, place).hp === 0 ? battle : hurt(battle, place, effects.move, 'punishment', amount);
+}
+
+export function drainedBySubstitute(battle: Battle, place: Participant, effects: SelfEffects, absorbed: number, drainedFrom: Participant): Battle {
+  const drain = effects.drain;
+  if (drain === null || absorbed <= 0) return battle;
+  const amount = Math.ceil((absorbed * drain[0]) / drain[1]);
+  if (!oozing(battle, drainedFrom)) return healed(battle, place, amount);
+  return vitalsAt(battle, place).hp === 0 ? battle : hurt(battle, place, effects.move, 'punishment', amount);
 }
 
 export function backlashed(battle: Battle, place: Participant, effects: SelfEffects, landed: boolean, dealt: number): Battle {

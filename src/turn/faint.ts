@@ -1,15 +1,17 @@
-import type {Move} from '@pkmn/data';
-import {consultedBy, scope} from '../mechanics';
+import type {ID, Move} from '@pkmn/data';
+import {ABILITIES, consultedBy, ignoringAbility, scope} from '../mechanics';
 import type {BoostTable} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, BattleState, Participant} from '../state';
-import {fainted, places, samePlace, vitalsAt} from '../state';
+import {borneAt, clearAt, fainted, hasCondition, places, samePlace, vitalsAt, withAbilityState, withVitalsAt} from '../state';
+import {commandsAlly} from './start';
 import {abilitySet, flagged} from './abilitychange';
-import {shifted} from './boosts';
-
-const NO_ABILITY = 'noability';
+import {foesRemain, shifted} from './boosts';
+import {abilityUnlocked, weatherAbandoned} from './end';
 import {wipedOut} from './residual';
 import {struckBy, targeting} from './target';
+
+const NO_ABILITY = 'noability';
 
 function fellBetween(before: BattleState, after: BattleState): readonly Participant[] {
   return places(after).filter(held => !fainted(vitalsAt(before, held)) && fainted(vitalsAt(after, held)));
@@ -47,6 +49,55 @@ export function unheired(before: BattleState, after: BattleState): void {
   }
 }
 
+function mournful(battle: BattleState, place: Participant): boolean {
+  return ABILITIES[vitalsAt(battle, place).ability.id]?.faintBoosts !== undefined;
+}
+
+function counted(after: Battle, holder: Participant, fell: readonly Participant[]): number {
+  if (foesRemain(after, holder)) return fell.length;
+  if (fell.some(held => held.side === holder.side)) {
+    refuse(`Pokemon fell on both sides as the last foe of a Soul-Heart holder did, and which faints it counts is an order this does not model`);
+  }
+  return fell.length - 1;
+}
+
+function mourned(before: Battle, after: Battle, fell: readonly Participant[]): Battle {
+  if (fell.length > 1 && fell.some(held => mournful(after, held) && heirsOf(after, held).length > 0)) {
+    refuse(`an ally takes Soul-Heart from a Pokemon that fainted beside others, and how many of those faints it then counts is an order this does not model`);
+  }
+  let next = after;
+  for (const holder of places(after)) {
+    if (fainted(vitalsAt(after, holder)) || !mournful(after, holder)) continue;
+    if (ignoringAbility(scope(before, holder)) && !ignoringAbility(scope(after, holder))) {
+      refuse(`Soul-Heart wakes as Neutralizing Gas faints, and which faints it counts is an order this does not model`);
+    }
+    const boosts = consultedBy(scope(after, holder), 'inherit')
+      .map(({entry}) => entry.faintBoosts)
+      .find(found => found !== undefined);
+    if (boosts === undefined) continue;
+    const copying = next.copying?.length ?? 0;
+    for (let count = 0; count < counted(after, holder, fell); count++) next = shifted(next, holder, holder, null, boosts).battle;
+    if ((next.copying?.length ?? 0) > copying) refuse(`Opportunist copies a boost Soul-Heart gains as a Pokemon faints, at a point this does not model`);
+  }
+  return next;
+}
+
+const COMMANDING = 'commanding' as ID;
+
+function commandEnded(battle: Battle): Battle {
+  return places(battle).reduce((next, place) => {
+    const vitals = vitalsAt(next, place);
+    if (fainted(vitals) || !hasCondition(vitals.volatiles, COMMANDING) || commandsAlly(next, place)) return next;
+    return clearAt(next, borneAt('volatile', place), COMMANDING, 'the end of a command');
+  }, battle);
+}
+
+export function fallen(before: Battle, after: Battle): Battle {
+  const fell = fellBetween(before, after);
+  if (fell.length === 0) return after;
+  return commandEnded(fell.reduce((next, place) => abilityUnlocked(weatherAbandoned(next, place), place), mourned(before, after, fell)));
+}
+
 function rewarded(battle: Battle, place: Participant, move: Move): BoostTable | null {
   const view = scope(battle, place);
   let wanted: BoostTable | null = null;
@@ -68,5 +119,14 @@ export function knockedOut(before: Battle, after: Battle, place: Participant, mo
   const struck = struckBy(before, place, move);
   const aimed = struck.length > 1 ? struck : aim.kind === 'slot' ? [aim.place] : [];
   if (only === undefined || !aimed.some(held => samePlace(held, only)) || samePlace(only, place)) return after;
-  return shifted(after, place, place, move, wanted).battle;
+  const marks = marksOf(after, place, move);
+  const boosted = shifted(after, place, place, move, wanted).battle;
+  return marks.reduce((next, mark) => withVitalsAt(next, place, withAbilityState(vitalsAt(next, place), mark)), boosted);
+}
+
+function marksOf(battle: Battle, place: Participant, move: Move): readonly {readonly [key: string]: string | number | boolean | null}[] {
+  const view = scope(battle, place);
+  return consultedBy(view, 'self')
+    .filter(({entry}) => entry.knocksOutMarks !== undefined && entry.knocksOut?.(view, move) !== null)
+    .map(({entry}) => entry.knocksOutMarks ?? {});
 }

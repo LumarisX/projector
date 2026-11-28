@@ -1,6 +1,6 @@
 import {toID, type ID, type Move} from '@pkmn/data';
 import {maxhp} from '../state';
-import {ALWAYS, INERT, chained, damages, heals, hitsKey, inflicts, type Participation, type Retort, type Table} from './hooks';
+import {ALWAYS, awaiting, chained, damages, governedBy, heals, hitsKey, inflicts, type Participation, type Retort, type Table} from './hooks';
 import {attacking, defending, hasAbility, selfBuild, selfVitals, type Engagement} from './scope';
 import {UNSHAKEABLE, barbed, endures, matchup} from './abilities';
 import {certain, evenly, flatMap} from '../probability';
@@ -160,10 +160,10 @@ function locking(item: Participation): Participation {
   return {...item, locksChoice: () => true};
 }
 
-const NEUTRAL = ['heavydutyboots', 'abilityshield'];
-
-const neutral: {[id: string]: Participation} = {};
-for (const id of NEUTRAL) neutral[id] = INERT;
+const neutral: {[id: string]: Participation} = {
+  heavydutyboots: awaiting('S1'),
+  abilityshield: governedBy('mechanics/scope'),
+};
 
 const MENTAL: readonly ID[] = ['attract', 'taunt', 'encore', 'torment', 'disable', 'healblock'] as ID[];
 
@@ -238,7 +238,7 @@ export const ITEMS: Table = {
   razorfang: FLINCHES,
   flameorb: selfInflicts('brn'),
   toxicorb: selfInflicts('tox'),
-  airballoon: {unreviewed: ['damage', 'hit', 'damagingHit']},
+  airballoon: {damagingHit: () => ({kind: 'pop'}), popsBehindSubstitute: true},
   scopelens: KEENER,
   razorclaw: KEENER,
   leek: heldBy(['Farfetch’d', 'Sirfetch’d']),

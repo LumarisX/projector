@@ -1,6 +1,6 @@
 import type {ID, Move} from '@pkmn/data';
 import {consultedIn, engagement, hitsKey} from '../mechanics';
-import type {HitDeclaration, Participation} from '../mechanics';
+import type {Answering, HitDeclaration} from '../mechanics';
 import type {Distribution, Weighted} from '../probability';
 import {branch, certain, evenly} from '../probability';
 import {refuse} from '../refuse';
@@ -63,7 +63,7 @@ export function bonded(battle: Battle, place: Participant, move: Move): boolean 
 export function declaredHits(battle: Battle, place: Participant, move: Move): Distribution<number> {
   if (move.id === BEAT_UP) refuse(`the move "${move.name}" draws its hits from the party, which this does not model`);
   const view = engagement(battle, place, attacked(battle, place, move));
-  const consulted: readonly Participation[] = consultedIn(view, 'hits').map(({entry}) => entry);
+  const consulted: readonly Answering<'hits'>[] = consultedIn(view, 'hits').map(({entry}) => entry);
   let declared: HitDeclaration = {
     multihit: bonded(battle, place, move) ? BONDED_HITS : (move.multihit ?? null),
     multiaccuracy: move.multiaccuracy === true,

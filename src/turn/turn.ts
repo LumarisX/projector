@@ -1,3 +1,4 @@
+import {commanding, scope} from '../mechanics';
 import type {Distribution} from '../probability';
 import {certain, flatMap, map} from '../probability';
 import {refuse} from '../refuse';
@@ -28,12 +29,15 @@ import {MOVE_ORDER, movePriority, rankedActions, rankedOrder, type Rank} from '.
 import {actionSpeed} from './speed';
 import {residuals, wipedOut} from './residual';
 import {unheired} from './faint';
-import {updated} from './update';
+import {regressed} from './regress';
+import {startsUncured, updated} from './update';
+import {startsSettled} from './start';
 
 function acts(battle: Battle, place: Participant, queued: Queued, pending: readonly Participant[]): Distribution<Battle> {
-  return map(carriedOut(battle, place, queued, pending), battleKey, execution =>
-    wipedOut(execution.battle) ? execution.battle : updated(execution.battle)
-  );
+  return map(carriedOut(battle, place, queued, pending), battleKey, execution => {
+    const after = regressed(battle, execution.battle);
+    return wipedOut(after) ? after : updated(after);
+  });
 }
 
 type Waiting = {
@@ -124,7 +128,11 @@ function following(battle: Battle, queue: Queue): Distribution<ResolvedBattle> {
 
 export function projectTurn(battle: Battle): Distribution<ResolvedBattle> {
   bystanding(battle);
-  for (const place of places(battle)) if (!fainted(vitalsAt(battle, place))) chosen(battle, place, declaredMove(battle, place));
-  const opening = updated(megaEvolved(battle));
+  startsUncured(battle);
+  startsSettled(battle);
+  for (const place of places(battle)) {
+    if (!fainted(vitalsAt(battle, place)) && !commanding(scope(battle, place))) chosen(battle, place, declaredMove(battle, place));
+  }
+  const opening = updated(uncopied(megaEvolved(battle)));
   return flatMap(rankedActions(opening), resolvedKey, ranked => following(opening, queueOf(opening, ranked)));
 }

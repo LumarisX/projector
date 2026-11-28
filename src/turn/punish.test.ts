@@ -116,13 +116,3 @@ describe('what a hit sets off in its target matches the sim, whole turn', () => 
     }, 300_000);
   }
 });
-
-describe('a target is refused whatever answer this cannot make for it', () => {
-  function executing(defender: PokemonSpec, move = 'Dragon Claw'): () => unknown {
-    return () => executeMove(resolve(spec(GARCHOMP, move, defender)), ATTACKER);
-  }
-
-  it('refuses an Air Balloon, which is immune to Ground before any of this', () => {
-    expect(executing({species: 'Blissey', ability: 'Natural Cure', item: 'Air Balloon'})).toThrow(/"airballoon" has not been reviewed/);
-  });
-});

@@ -1,6 +1,7 @@
-import type {ID} from '@pkmn/data';
+import type {ID, StatID} from '@pkmn/data';
 import type {BattleState, ConditionSet, ConditionState, Participant, PokemonBuild, PokemonVitals} from '../state';
 import {buildAt, fainted, hasCondition, opposing, places, samePlace, sideVitals, vitalsAt} from '../state';
+import {POWDER, typeBlocks} from './status';
 
 export type Scope = {
   readonly state: BattleState;
@@ -29,11 +30,13 @@ export function foeConditions(view: Scope): ConditionSet {
 
 const WEATHER_SUPPRESSORS: readonly ID[] = ['airlock', 'cloudnine'] as ID[];
 
+export const ENDING = 'ending';
+
 export function weatherSuppressed(state: BattleState): boolean {
   return places(state).some(place => {
     if (fainted(vitalsAt(state, place))) return false;
     const held = scope(state, place);
-    return WEATHER_SUPPRESSORS.some(id => hasAbility(held, id));
+    return WEATHER_SUPPRESSORS.some(id => hasAbility(held, id)) && selfVitals(held).abilityState[ENDING] !== true;
   });
 }
 
@@ -70,21 +73,19 @@ export function suppressed(view: Scope): boolean {
   return flagged(view, 'breakable');
 }
 
-function stillStanding(state: BattleState, place: Participant): boolean {
+export function stillStanding(state: BattleState, place: Participant): boolean {
   if (!fainted(vitalsAt(state, place))) return true;
   return state.active?.standing.some(held => samePlace(held, place)) ?? false;
 }
 
-type Gas = 'live' | 'spent';
-
-function gasAt(state: BattleState, place: Participant): Gas | null {
+function gasLiveAt(state: BattleState, place: Participant): boolean {
   const vitals = vitalsAt(state, place);
-  if (vitals.ability.id !== NEUTRALIZING_GAS || hasCondition(vitals.volatiles, GASTRO_ACID)) return null;
-  return stillStanding(state, place) ? 'live' : 'spent';
+  if (vitals.ability.id !== NEUTRALIZING_GAS || hasCondition(vitals.volatiles, GASTRO_ACID) || vitals.abilityState[ENDING] === true) return false;
+  return stillStanding(state, place);
 }
 
-function gassed(view: Scope, gas: Gas): boolean {
-  return places(view.state).some(place => gasAt(view.state, place) === gas);
+function gassed(view: Scope): boolean {
+  return places(view.state).some(place => gasLiveAt(view.state, place));
 }
 
 type Exposure = 'kept' | 'acid' | 'exposed';
@@ -93,8 +94,14 @@ function exposure(view: Scope): Exposure {
   const vitals = selfVitals(view);
   if (flagged(view, 'cantsuppress')) return 'kept';
   if (hasCondition(vitals.volatiles, GASTRO_ACID)) return 'acid';
-  if (holds(view, ABILITY_SHIELD) || vitals.ability.id === NEUTRALIZING_GAS) return 'kept';
+  if (holds(view, ABILITY_SHIELD) || vitals.ability.id === NEUTRALIZING_GAS || commanding(view)) return 'kept';
   return 'exposed';
+}
+
+const COMMANDING = 'commanding' as ID;
+
+export function commanding(view: Scope): boolean {
+  return hasCondition(selfVitals(view).volatiles, COMMANDING);
 }
 
 export function abilityKept(view: Scope): boolean {
@@ -102,17 +109,19 @@ export function abilityKept(view: Scope): boolean {
 }
 
 export function ignoringAbility(view: Scope): boolean {
-  if (!hasCondition(selfVitals(view).volatiles, GASTRO_ACID) && !gassed(view, 'live')) return false;
+  if (!hasCondition(selfVitals(view).volatiles, GASTRO_ACID) && !gassed(view)) return false;
   const exposed = exposure(view);
-  return exposed === 'acid' || (exposed === 'exposed' && gassed(view, 'live'));
-}
-
-export function reawakened(view: Scope): boolean {
-  return exposure(view) === 'exposed' && !gassed(view, 'live') && gassed(view, 'spent');
+  return exposed === 'acid' || (exposed === 'exposed' && gassed(view));
 }
 
 export function hasAbility(view: Scope, id: ID): boolean {
   return selfVitals(view).ability.id === id && !ignoringAbility(view);
+}
+
+const OVERCOAT = 'overcoat' as ID;
+
+export function powderProof(view: Scope): boolean {
+  return typeBlocks(view.state.build.gen.num, POWDER, selfVitals(view).types) || hasAbility(view, OVERCOAT);
 }
 
 const PLUS = 'plus' as ID;
@@ -127,6 +136,38 @@ export function holds(view: Scope, id: ID): boolean {
   return selfVitals(view).item?.id === id;
 }
 
+const KLUTZ = 'klutz' as ID;
+
+const MAGIC_ROOM = 'magicroom' as ID;
+
+const WONDER_ROOM = 'wonderroom' as ID;
+
+type ItemFlags = {readonly ignoreKlutz?: boolean; readonly isPrimalOrb?: boolean};
+
+export function itemIgnored(view: Scope): boolean {
+  const item = selfVitals(view).item;
+  if (item === null) return false;
+  const flags = view.state.build.gen.items.get(item.id) as unknown as ItemFlags | undefined;
+  if (flags?.isPrimalOrb === true) return false;
+  if (pseudoWeather(view).some(condition => condition.id === MAGIC_ROOM)) return true;
+  return hasAbility(view, KLUTZ) && flags?.ignoreKlutz !== true;
+}
+
+export function defencesSwapped(view: Scope): boolean {
+  return pseudoWeather(view).some(condition => condition.id === WONDER_ROOM);
+}
+
+export function storedStat(view: Scope, stat: StatID): number {
+  const stats = selfBuild(view).stats;
+  if (defencesSwapped(view) && stat === 'def') return stats.spd;
+  if (defencesSwapped(view) && stat === 'spd') return stats.def;
+  return stats[stat];
+}
+
+export function wields(view: Scope, id: ID): boolean {
+  return holds(view, id) && !itemIgnored(view);
+}
+
 const GRAVITY = 'gravity' as ID;
 
 const LEVITATE = 'levitate' as ID;
@@ -138,7 +179,7 @@ export function grounded(view: Scope): boolean {
   const vitals = selfVitals(view);
   if (vitals.types.includes('Flying')) return false;
   if (hasAbility(view, LEVITATE) && !suppressed(view)) return false;
-  return vitals.item?.id !== AIR_BALLOON;
+  return vitals.item?.id !== AIR_BALLOON || itemIgnored(view);
 }
 
 export type Engagement = {

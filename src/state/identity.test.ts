@@ -40,6 +40,7 @@ function build(species: string, ability: Ability, moves: readonly string[]): Pok
       return {move, maxpp: Math.floor((move.pp * 8) / 5)};
     }),
     mega: null,
+    formes: {},
   };
 }
 
@@ -56,6 +57,13 @@ function vitals(member: PokemonBuild, ability: Ability, item: Item | null): Poke
     megaEvolved: false,
     activeTurns: 1,
     hurtThisTurn: false,
+    usedItemThisTurn: false,
+    chewing: null,
+    lastMove: null,
+    forme: null,
+    busted: false,
+    spent: [],
+    abilityState: {},
     volatiles: NO_CONDITIONS,
     pp: member.moves.map(slot => slot.maxpp),
   };

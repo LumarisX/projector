@@ -1,6 +1,7 @@
 import {BORNE, CONSULTED, type Site} from './consult';
 import {CONDITIONS} from './conditions';
-import {HOOKS, declaredHooks, type Hook, type Participation} from './hooks';
+import {declaredHooks} from './fields';
+import {HOOKS, type Hook, type Participation} from './hooks';
 import {TABLES, sitesOf} from '../test/census';
 
 type Reach = (hook: Hook) => readonly Site[];

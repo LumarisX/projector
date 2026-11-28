@@ -29,6 +29,10 @@ export function unselectableByRule(gen: Generation, move: Move, activeTurns: num
   return playsChampions(gen) && !firstTurnOut(activeTurns) && CHAMPIONS_FIRST_TURN_ONLY.includes(move.id);
 }
 
+export function usedTwiceInARow(move: Move, lastMove: string | null): boolean {
+  return (move.flags as unknown as {readonly [flag: string]: number | undefined})['cantusetwice'] === 1 && lastMove === move.id;
+}
+
 export const CHAMPIONS_FULL_PARALYSIS: Chance = [1, 8];
 
 export const CHAMPIONS_UNSEEN_FIST = 'quarter';

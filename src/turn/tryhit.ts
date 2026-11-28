@@ -1,7 +1,7 @@
 import type {ID, Move} from '@pkmn/data';
 import {refuse} from '../refuse';
-import {abilityKept, consultedIn, defending, engagement, selfDirected} from '../mechanics';
-import type {Absorption, Engagement, Participation} from '../mechanics';
+import {abilityKept, commanding, consultedIn, defending, engagement, selfDirected, selfVitals} from '../mechanics';
+import type {Absorption, Answering, Engagement} from '../mechanics';
 import type {Battle, Participant} from '../state';
 import {borneAt, fresh, hasCondition, samePlace, vitalsAt, writeAt} from '../state';
 import {shifted} from './boosts';
@@ -15,7 +15,7 @@ export type Tried = {
   readonly stopped: boolean;
 };
 
-function consulted(view: Engagement): readonly Participation[] {
+function consulted(view: Engagement): readonly Answering<'hit'>[] {
   return consultedIn(view, 'hit').map(({entry}) => entry);
 }
 
@@ -33,14 +33,25 @@ function absorbed(battle: Battle, place: Participant, target: Participant, move:
 
 const PROTECTION = 'protect' as ID;
 
+export const SUBSTITUTE = 'substitute' as ID;
+
+const HELPING_HAND = 'helpinghand';
+
+export function behindSubstitute(battle: Battle, place: Participant, target: Participant, move: Move): boolean {
+  if (samePlace(place, target) || !hasCondition(vitalsAt(battle, target).volatiles, SUBSTITUTE)) return false;
+  return move.flags['bypasssub'] !== 1 && move.infiltrates !== true;
+}
+
 export const OWN_TRY_HIT: {readonly [move: string]: (view: Engagement) => boolean} = {
   gastroacid: view => abilityKept(defending(view)),
+  disable: view => selfVitals(defending(view)).lastMove === null,
   helpinghand: view => !(view.state.active?.pending.some(place => samePlace(place, view.target)) ?? false),
 };
 
 export function tryHit(battle: Battle, place: Participant, move: Move, target: Participant = attacked(battle, place, move)): Tried {
   const view = engagement(battle, place, target);
   if (selfDirected(view)) return {battle, stopped: false};
+  if (commanding(defending(view)) && move.id !== HELPING_HAND) return {battle, stopped: true};
   if (OWN_TRY_HIT[move.id]?.(view) ?? false) return {battle, stopped: true};
   const entries = consulted(view);
   const priority = priorityOf(battle, place, move);
@@ -56,5 +67,6 @@ export function tryHit(battle: Battle, place: Participant, move: Move, target: P
     const absorption = entry.absorbs?.(view, move) ?? null;
     if (absorption !== null) return {battle: absorbed(battle, place, target, move, absorption), stopped: true};
   }
+  if (move.category === 'Status' && behindSubstitute(battle, place, target, move)) return {battle, stopped: true};
   return {battle, stopped: false};
 }

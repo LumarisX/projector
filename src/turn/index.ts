@@ -8,7 +8,9 @@ export {VARIABLE_POWER, basePowerOf, damageAt, damageKey, damageRoll, damagesAt,
 
 export {EFFECT_FIELDS, LAYERED, SETTINGS, TOGGLED, boostingOf, sets, settingOf, type Setting} from './conditions';
 
-export {NO_EFFECT, executeMove, executionKey, ppCost, type Execution} from './execute';
+export {executeMove, executionKey, ppCost, type Execution} from './execute';
+
+export {NO_EFFECT, PERFORMED, type Performed, type Performer} from './statusmoves';
 
 export {endured, enduring, interceptors, struck} from './endure';
 
@@ -21,6 +23,8 @@ export {awaitingReplacement, gathered, residualOrder, residuals, type Residual} 
 export {backlashed, drained, hurt, recoiled, selfDropped, selfEffects, selfRaised, tolled, type SelfEffects} from './self';
 
 export {pickpocketed, pilfered, taken} from './steal';
+
+export {actsOnStart} from './start';
 
 export {declaredHits, rolledHits} from './hits';
 

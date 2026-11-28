@@ -1,5 +1,5 @@
 import type {ID} from '@pkmn/data';
-import {CONDITIONS, chain, consultedBy, modify, participation, scope, truncate, type Participation, type Scope} from '../mechanics';
+import {CONDITIONS, chain, consultedBy, modify, participation, scope, truncate, type Answering, type Scope} from '../mechanics';
 import {foeConditions} from '../mechanics';
 import type {BattleState, Participant} from '../state';
 import {buildAt, vitalsAt} from '../state';
@@ -17,7 +17,7 @@ export function boosted(stat: number, stage: number): number {
   return clamped >= 0 ? Math.floor(stat * factor) : Math.floor(stat / factor);
 }
 
-export function consultedForSpeed(view: Scope): readonly Participation[] {
+export function consultedForSpeed(view: Scope): readonly Answering<'speed'>[] {
   for (const condition of foeConditions(view)) participation(CONDITIONS, 'side condition', condition.id, 'speed');
   return consultedBy(view, 'speed')
     .map(({entry}) => entry)

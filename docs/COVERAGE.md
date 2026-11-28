@@ -16,12 +16,562 @@ a type chart as a gap.
 | | supported | not yet | |
 | --- | --- | --- | --- |
 | moves | **393** of 685 | 292 | 308 of 471 damaging (65%), 85 of 214 status (40%) — recounted 2026-10-09 |
-| abilities | **151** | 160 | standard gen 9 only; past-gen entries excluded |
+| abilities | **320** (all) | 0 | every ability in the gen 9, past, CAP and future data has an entry, and no table entry refuses a hook it has not been reviewed for (`npm run todo`), counted 2026-11-27 |
 | items | **77** | 177 | *not* gen 9 only — five of the 77 are past-generation, see below |
 | conditions | **37** | 57 | distinct ids a gen 9 move can set that the table has no entry for |
 
 Nothing in the "not yet" column answers wrongly — all of it refuses with a reason. That is the property
 this document exists to keep true.
+
+## Three kinds of quiet entry (2026-11-28)
+
+An entry with no hook of its own is one of three things, and the tables now say which:
+
+- `INERT`: nothing it does is in scope (Frisk, Ball Fetch, No Ability, Illusion).
+- `governedBy('<file>')`: an engine step reads it by id instead of through a hook (Magic Room and Wonder Room in
+  `mechanics/scope`, Trick Room in `turn/speed`). `tables.test.ts` fails if the named file stops reading it.
+- `awaiting('<phase>')`: inert until that piece of `MILESTONE-2.md` (or Stellar Tera, or quarter-health berries)
+  exists. `npm run todo` lists them by phase, so "supported" no longer hides work still to do.
+
+## Nothing refuses a hook it has not been reviewed for (2026-11-27)
+
+`npm run todo` lists no unreviewed hooks now. The 12 entries that refused one are modelled, and so is Commander's commanding
+state. The edge cases are in `src/test/abilities.test.ts`.
+
+- **Zen Mode's end** acts only on a standing holder, and Zen Mode cannot be suppressed, swapped or overwritten. So it is
+  reached only by switching out. It is a `CANNOT_BE_REACHED` exemption gated on the switching moves.
+- **Infiltrator** (`infiltrates`): `modified` marks the move `infiltrates`. Reflect, Light Screen, Aurora Veil, Safeguard and
+  Mist already read that mark, and Substitute now does too.
+- **Air Balloon**: Ground immunity was already in `grounded`. A damaging hit now pops it through a new retort, `pop`. The
+  item goes without `lastItem` or `usedItemThisTurn`, since the sim clears it directly, but Unburden and Symbiosis still
+  answer. It also pops when a Substitute takes the hit (`popsBehindSubstitute`, the sim's `onAfterSubDamage`).
+- **Magic Room**: `itemIgnored` returns true for every held item except the primal orbs. That also fixes Klutz, which
+  ignored a primal orb before. A choice lock is not enforced while the item is ignored, as the sim's `choicelock` skips it.
+  Starting Magic Room runs `End` on every active item, and no supported item does anything on `End`.
+- **Wonder Room** (`storedStat`, `defencesSwapped`): damage and confusion read the other defensive stat's stored value, and
+  boosts and modifiers stay with the stat asked for (`calculateStat`). Download keeps the stored stat and swaps the boosts
+  instead (`getStat` unmodified). That Download case has no differential scenario.
+- **Protean, Libero** (`shiftsType`, tracked `abilityState.protean` / `.libero`): `typeShifted` runs at the sim's
+  PrepareHit.
+  - It comes after TryMove, the target check and the move's own `onTry`, and before Protect, Magic Bounce, immunity and
+    accuracy.
+  - It runs for status moves too. For Protect it runs only when the stall roll holds, and for the guards only when
+    something still moves.
+  - Ally Switch, whose counter is decided inside the same step, refuses.
+  - It acts once a switch-in. It is skipped when the holder already has that single type, is terastallized, or is
+    Arceus or Silvally.
+- **Substitute** (`intercepts`, `behindSubstitute`, `substituteStruck`):
+  - A status move stops at the end of `tryHit`, after Protect and the absorbing abilities, unless it bypasses subs:
+    sound moves, `bypasssub`, Infiltrator.
+  - A damaging move computes its damage with no resist berry (`Landing.substitute`), and the sub absorbs up to its HP.
+  - Recoil and drain come from what the sub took, and the drain rounds up, as the sim's handler does.
+  - Self drops, Life Orb, Magician and self boosts still apply.
+  - Secondaries, contact and on-hit effects, Berserk, Color Change and Pickpocket do not.
+  - Refused for now: a multi-hit move or Parental Bond into a sub, a spread move with a sub among its targets, and
+    Disguise or Ice Face behind a sub.
+  - `charged` used to rebuild the landing from crit and type alone, which dropped the flag. It now takes the landing.
+- **Commander** (`commanding`, `commanded` marked `governedBy`; `commanding()` in scope):
+  - A commanding Tatsugiri takes no action and does not mega evolve. The oracle sends `pass` for it.
+  - Every hit check misses it (`onInvulnerability: false`), Perish Song included. Helping Hand is the one exception.
+  - Neutralizing Gas does not reach it.
+  - The command ends at the faint point after its Dondozo falls (`commandEnded` in `fallen`).
+  - A turn that starts with a Tatsugiri beside a Dondozo refuses unless both volatiles are already there. Starting a
+    command mid-turn still refuses.
+- **Embody Aspect** (`embodies`, tracked `abilityState.embodied`): when its ability starts, a terastallized Ogerpon Tera
+  forme takes the boost once. Within a turn that happens only when Neutralizing Gas ends, which is what the four scenarios
+  compare. A turn that starts with an exposed, terastallized Ogerpon not yet embodied refuses.
+- **The oracle builds terastallized Pokémon now.** `ActiveState.terastallized` sets the sim's `terastallized`, and the
+  snapshot shows a terastallized Pokémon's types as `getTypes()` does. This found a real bug: a terastallized attacker
+  lost STAB on its own types. A Fairy-Tera Dragapult's Dragon Claw did half what the sim does.
+  - STAB now counts the types it had before terastallizing.
+  - A matching Tera type gives 2× and then goes through `modifySTAB`, so Adaptability gives 2.25.
+  - Stellar refuses.
+- **Checks.** Each new piece was broken on purpose in three rounds. Two tests were not catching anything at first, and
+  were sharpened until they did:
+  - The resist berry case needed a sub big enough not to break on every roll.
+  - The drain case needed an odd amount, so that rounding up and down differ.
+  - Two Light Screen and Wonder Room cases had aimed Shadow Ball at Snorlax, which it cannot touch.
+
+## Every ability has an entry (2026-11-27)
+
+The last 15 abilities from the no-handler list are in the table. `npm run todo` now reports 320 supported and none
+unsupported. The 12 entries that still refuse a hook they have not been reviewed for are unchanged. The edge cases are
+in `src/test/abilities.test.ts`.
+
+- **Tera Shell** (`shells`, under `damage`): the sim's `runEffectiveness`. It applies when the holder is
+  Terapagos-Terastal at full HP, the move does damage and is not Struggle, and the move is not already resisted. Then
+  the move is not very effective, which takes Collision Course's boost off as well. Every later hit of the same move
+  is resisted too, as the sim's `abilityState.resisted` does. `effectiveness` takes the battle as it stood at the first
+  hit (`firstHit`, passed from `deliver`). Mold Breaker gets past it.
+- **Dancer** (`dances`, under `copy`): the sim's loop at the end of `runMove`. `used` became `usedAs` and `danced`.
+  - After a dance that did something (`landed`) and was not itself a copy, every other standing Dancer copies it,
+    slowest stored Speed first. Two at the same speed refuse, since the sim breaks that tie by how long each has had
+    the ability.
+  - A foe Dancer aims its copy at the user. An ally Dancer aims it at the user's target when that target is on the
+    other side.
+  - The copy runs the move by id through `attempted`, so paralysis, flinch, sleep and Gravity still apply. It goes
+    through `resolvedFrom`, which runs the refusal checks and `modified` like any other use. It spends no PP, sets
+    no `lastMove` and is not counted as moving. Choice items and Gorilla Tactics still lock onto it.
+  - The copy stops once the battle is over, and a fainted Dancer is skipped.
+  - In doubles, a dance that was drawn away from its declared target refuses when an ally Dancer would copy it.
+- **Persistent** (CAP, `lengthens`): Gravity, Heal Block, Magic Room, Safeguard, Trick Room and Wonder Room last 7
+  turns and Tailwind 6, read off each condition's `durationCallback`. `conditions.test.ts` now holds abilities to the
+  rule it held items to: every supported reader of a duration lengthens it. That check caught Trick Room and Wonder Room
+  missing from the first version.
+- **Multitype, RKS System** (`typedBy`): the sim's Arceus and Silvally species conditions take the type from the held
+  plate or memory, or Normal without one. A Pokémon whose forme disagrees with its item refuses at turn start. An
+  Arceus-Fire with no plate is Normal in the sim. A matching forme and item is inert.
+- **Imposter** (`transformsOnEntry`): an active holder refuses at turn start, since it would have transformed as it
+  came in and Transform is not modelled. On the bench, or handed over mid-turn, it does nothing, as in the sim.
+- **Emergency Exit, Wimp Out** (`leavesWhenHurt`): they refuse when a holder stands with a Pokémon able to come in,
+  at turn start and when the ability is handed over. With no one to come in they do nothing, as in the sim
+  (`canSwitch`). The sim checks for the half-HP crossing at about eight places, so a trigger-exact version waits on
+  switching.
+- **Quiet entries:** Arena Trap, Shadow Tag and Run Away are `awaiting('S2')` (they trap, and nothing switches within
+  a turn), Suction Cups `awaiting('S3')`, Teraform Zero `awaiting('Stellar Tera')` (it acts as Terapagos terastallizes
+  into its Stellar forme, which a turn does not model), and Ball Fetch and Honey Gather plain `INERT`. Suction Cups'
+  census exemption is gated on Circle Throw, Dragon Tail, Roar and Whirlwind staying refused.
+- **Gravity bug found on the way:** the sim's Gravity stops a gravity-flagged move in `onBeforeMove` as well as
+  disabling it. The table had only `disables`, so a Gravity set mid-turn let a slower Pokémon's Splash through. It now
+  `prevents` as well. The census checks at hook level, and `disables` and `prevents` share the `prevent` hook, which is
+  why it went unnoticed.
+- **Tests that needed an unsupported ability** now use `src/test/unknown.ts`, a mod with one ability the table does
+  not know, `Unmodelled Trait`. No real ability is unsupported anymore.
+- **Checks.** Each new piece was broken on purpose in two rounds, and a test failed for every one. The order of two
+  Dancers at different speeds has no oracle case: one cheap enough to enumerate cannot show the order, and a damaging
+  one went past the 400,000-run budget.
+
+## Thirteen abilities that had no handler, and two new hooks (2026-11-27)
+
+Thirteen of the 28 abilities `npm run todo` listed with no handler change a battle, so they are modelled instead of
+called inert. Each has a differential scenario in `src/test/scenarios.ts`. The edge cases are in
+`src/test/abilities.test.ts`.
+
+- **Armor Tail, Queenly Majesty, Dazzling** (`forbidsFoeMove`, under `prevent`): the sim's `onFoeTryMove`. It runs
+  after targeting and Pressure, and before Magic Bounce, the move's own `onTry` and Protect. `heldBack` runs at the top of
+  `performed` and asks every standing foe of the user. A move with priority above 0 is stopped when its final target
+  stands on the holder's side, after redirection, and for a spread move the last target struck.
+  - A `foeSide` move always passes. So does an `all` move, except Perish Song, Flower Shield and Rototiller. A Prankster
+    Rain Dance goes through, and a Prankster Perish Song does not.
+  - A move aimed at its own user passes, and so does the holder's partner's move, since the handler is `onFoe`.
+  - All three are `breakable`, so Mold Breaker passes them.
+- **Stalwart, Propeller Tail** (`reshapes`, under `type`): `modified` sets `tracksTarget`, as the sim's `onModifyMove`
+  does. Redirection already skipped such a move.
+  - A tracking move now follows its target through an Ally Switch. `swapped` writes `followed` onto every action aimed
+    at the two swapped places. `named` uses it when the move tracks and the Pokémon it follows still stands. This is the
+    sim's `originalTarget`.
+  - Pressure is counted on the target the move keeps, not the redirector it ignores. `ppCost` now reads the modified
+    move, as the sim takes `pressureTargets` after ModifyMove.
+- **Long Reach** (`reshapes`): `modified` drops the move's `contact` flag. Everything that reads contact sees the move
+  without it: Rough Skin, Pickpocket, Tough Claws, the contact statuses.
+- **Sticky Hold** (`keepsItem`, new hook `take`): `taken` asks the Pokémon losing the item. It keeps the item from a
+  taker other than itself, unless it has fainted or holds a Sticky Barb. That covers Pickpocket and Magician. A Symbiosis
+  holder gives its own item, so it passes. A move that ignores abilities (Sunsteel Strike) takes past it.
+  - Knock Off, Trick, Switcheroo, Thief, Covet, Bug Bite, Pluck, Incinerate and Corrosive Gas are still refused as moves.
+  - The census signature for `take` is `onTakeItem` reading `activeMove`. The plates, Booster Energy and the other
+    item-lock rules stay in `takeable`.
+- **Corrosion** (`corrodes`, under `status`): `takesStatus` skips the Poison and Steel immunity to poison and badly
+  poisoned when the status's source holds it. That is `setStatus`'s `source?.hasAbility('corrosion')`. Every status path
+  passes the source as the attacker: moves, secondaries, the contact abilities, Synchronize, and Toxic Orb on its own
+  holder.
+- **Spicy Spray** (Future): burns whatever damages it, contact or not, through `damagingHit`.
+- **Steadfast** (`flinchBoost`, under `prevent`): flinch's `Interference` carries `flinches`. When it stops the move,
+  each `flinchBoost` the flincher carries goes through `shifted` with the ability id as the cause.
+- **Color Change** (`recolors`, under `hit`): the sim's `onAfterMoveSecondary`, consulted beside Berserk (`halfway`)
+  after the last hit.
+  - A holder that stands and is hit by a damaging move takes that move's type, as long as it does not already have it.
+  - Sheer Force on a move with secondaries negates it, as it negates the whole AfterMoveSecondary event.
+  - A terastallized holder, Arceus and Silvally keep their types.
+- **Heavy Metal, Light Metal** (`weighs`, new hook `weight`): `weightOf` in `src/turn/power.ts` runs every `weighs` the
+  Pokémon carries over its species weight in hectograms, then floors at 1. Light Metal truncates. Two weight changers on
+  one Pokémon refuse, since nothing models their order. Both are `breakable`, so Mold Breaker's Low Kick ignores a
+  target's Heavy Metal.
+- **Checks.** Each new piece was broken on purpose in two batches, and a test failed for every one. That includes the
+  `all`-move exceptions, the foe-only and partner rules, Ally Switch following, Pressure on the kept target, the fainted
+  Sticky Hold holder, and Sheer Force on Color Change.
+- **A Gorilla Tactics bug the new draws turned up.** The sim's `onEnd` sets `choiceLock` to `''`, and `End` runs when the
+  holder faints and when Gastro Acid lands. The projector kept the lock in both cases. `abilityUnlocked` in
+  `src/turn/end.ts` now runs from `ended` and from `fallen`. Generated seed 74 found it: a Regieleki knocked out after
+  locking into Rising Voltage. It is also in `abilitystate.test.ts`.
+- **Generated battles** no longer give an ability with a residual to a Pokémon under a Perish Song count. A count that
+  ends ahead of that residual is a refusal this already documents.
+- **Left with no handler (15):**
+  - Inert until switching exists: Arena Trap, Shadow Tag, Run Away.
+  - No effect in battle: Ball Fetch, Honey Gather.
+  - The species already settles the type: Multitype, RKS System.
+  - Not standard gen 9 (CAP): Persistent.
+  - Need a mechanic the projector refuses: Imposter (Transform), Emergency Exit and Wimp Out (a switch mid-turn), Suction
+    Cups (forced switches, which refuse), Teraform Zero (Tera).
+  - Real but not yet modelled: Dancer and Tera Shell.
+
+## Entry abilities mid-turn, and the end of Neutralizing Gas (2026-11-27)
+
+Every entry ability a move can hand over (Skill Swap, Entrainment, Role Play, Doodle, Trace, Receiver) now acts when it
+arrives. The same start effects run when Neutralizing Gas ends. Cases are in `src/test/entry.test.ts`,
+`src/turn/neutralize.test.ts` and `src/turn/volatile.test.ts`. The differential scenarios hand each ability over by Skill
+Swap and declare what it already did as the battle was built.
+
+- **New start effects** (in `acted`, `src/turn/start.ts`):
+  - `entryDrops` replaces `intimidates`: lower every standing foe, skipping a Substitute. The cause is the ability id.
+    Intimidate is `{atk: -1}` and Supersweet Syrup is `{evasion: -1}` once a battle, so Mirror Armor reflects Syrup too.
+  - `entryBoost` (Intrepid Sword, Dauntless Shield) and `downloads`. Download sums the boosted, unmodified Defense and
+    Special Defense of the standing foes: Special Attack if Defense is the lower or they are equal, else Attack.
+  - Ally effects for doubles: `copiesAlly` (Costar copies boosts and the four crit volatiles, as a direct write),
+    `clearsAllies` (Curious Medicine) and `hostsAllies` (Hospitality heals a quarter).
+  - `clearsScreens` (Screen Cleaner, both sides) and `curesOnEntry` (Pastel Veil: itself and its allies).
+  - Weather on start: `suppressesWeather` (Air Lock, Cloud Nine) reruns `weatherChanged`. An entry with `weatherChanges`
+    (Forecast, Flower Gift) rechecks its own forme, which a Castform handed Forecast used to miss silently. `paradox`
+    (Protosynthesis, Quark Drive) reacts at once. It is outcome-equivalent to the next update, which charges it as well.
+  - `announces` (Anticipation, Forewarn) does nothing. Forewarn's `sample` draws a branch the oracle merges.
+- **Once a battle.** `PokemonVitals.spent` holds the once-a-battle abilities a Pokémon has used; the sim keeps
+  `swordBoost`, `shieldBoost` and `syrupTriggered` on the Pokémon. It defaults to the ability an active Pokémon starts
+  with, and `PokemonSpec.spent` overrides it. The oracle reads and writes the three flags (`SPENT_FLAGS`).
+- **End effects** (`src/turn/end.ts`):
+  - `endsVolatile` (Flash Fire, Protosynthesis, Quark Drive) removes the volatile.
+  - Opportunist drops the copies it has pending.
+  - Unnerve and As One's start and end only set the flag `forbidsEating` already reads.
+  - Air Lock and Cloud Nine set `abilityState.ending`, recheck the weather, then clear it. The sim lifts the suppression
+    for that check, so for a moment a Castform turns or an Ice Face comes back.
+- **Neutralizing Gas ends** (`src/turn/restart.ts`): when its holder faints (at the faint points the sim processes,
+  `restarted`) and when its ability ends (Gastro Acid, Mummy, Worry Seed and the like, `gasEnded`).
+  - The holder is marked `ending`, as the sim does. Then every Pokémon whose ability is exposed (not `cantsuppress`, no
+    Ability Shield, no Gastro Acid) starts its ability in speed order.
+  - Refused: two that act on start at the same speed; two gas holders falling together; a gas that ends while another
+    holder keeps it.
+  - The old blanket refusal of a woken weather setter or entry ability is gone. The checks for effects the sim gathered
+    before the gas ended remain (Sheer Force's backlash, a residual order).
+- **Three sim facts this turned up**, all in `Battle.singleEvent`:
+  - `End` reaches a suppressed ability (`eventid !== 'End'`). So a gas holder doused with Gastro Acid still runs the gas's
+    end when it faints, and restarts every ability on the field, including ones it never held down. Applying Gastro Acid
+    to a gas holder runs that end too, so `resolve` starts such a holder at `ending` (the oracle builds it that way).
+  - Mold Breaker suppresses only `SwitchIn`, not `Start`. Start consultation (`UNBROKEN` in consult) ignores
+    `suppressed`. A gas knocked out by a Mold Breaker user holding an Ability Shield still lets its partner's Pastel Veil
+    cure that user.
+  - In singles, end-of-turn effects run while a fainted Pokémon waits for its replacement. `residuals` skipped them in
+    singles since the first version, so a knockout with a bench behind it lost a sandstorm, Leftovers or a burn. That is
+    fixed (`residual.test.ts`).
+- **Scenarios.** The weather and terrain setters (Drizzle, Drought, Sand Stream, Snow Warning, the four Surges) get
+  Skill Swap scenarios under a different weather or terrain. `npm run todo` shows 12 abilities refusing a hook, down from
+  34. Embody Aspect still refuses start: it acts as Ogerpon terastallizes into its Tera forme, which is not modelled.
+  Zen Mode's end can never be reached (`cantsuppress`, and its holder only leaves it by fainting, when the handler bails).
+- **Generated battles** leave out every ability that acts on start (`actsOnStart`) or is once a battle. The oracle fires
+  them as it builds the battle, and a random draw cannot declare what they did.
+
+## The last abilities that needed a hook (2026-11-27)
+
+`npm run todo` lists none under "needs a hook" now. What is left is the 28 whose sim handlers map to no hook.
+
+- **Fire Mane** (Future) is `typed('Fire', 0x1800)`, the Dragon's Maw shape at the sim's priority 5. It reads the type
+  after a change, so a Weather Ball the sun turns Fire is boosted.
+- **Eelevate** (Future) is Beast Boost: `getBestStat(true, true)` after a knockout by a move, and nothing once the last
+  foe falls (the gen 6+ boost rule). Its `breakable` flag does nothing to its own move, since from gen 8 Mold Breaker
+  never suppresses the active Pokémon. A Sunsteel Strike knockout shows that.
+- **Rebound** (CAP) is Magic Bounce gated on `activeTurns === 0`, and **Mountaineer** (CAP) turns Rock moves aside under
+  the same gate. `bounces` became a predicate for it. An active Pokémon's `activeTurns` is at least 1 in the sim and in
+  the spec, because `endTurn` counts the turn that is starting. So both are inert until something can come in mid-turn,
+  and their scenarios say so. Mountaineer's Stealth Rock clause is a `CANNOT_BE_REACHED` exemption in the census. It
+  lapses if any move that brings a Pokémon in stops refusing: Baton Pass, Chilly Reception, Circle Throw, Dragon Tail,
+  Flip Turn, Parting Shot, Roar, Shed Tail, Teleport, U-turn, Volt Switch and Whirlwind. No ejecting item is supported.
+- **Illusion** is inert in a projection. The sim reads `pokemon.illusion` for what the foe is shown, for Transform and
+  Imposter (both refused), for Z-moves, and for an Ogerpon terastallizing. Its census exemption is gated on Transform.
+  The cases compare a disguised Zoroark that takes a hit, takes Gastro Acid, and takes Mummy.
+- `capGen` joins `pastGen` and `futureGen` in `src/test/dex.ts`. The table test accepts CAP ids. Tests that needed an
+  unsupported ability use Imposter now.
+
+## The entry and status groups landed (2026-11-27)
+
+What `npm run todo` listed under switching and entry, and under status, is in. Cases are compared against the oracle in
+`src/test/entry.test.ts`.
+
+- **Intimidate fires mid-turn** (`intimidates`, run in `started`): when a move hands it over (Skill Swap, Entrainment,
+  Role Play, Trace) or a Pokémon mega evolves into it. It lowers every standing foe, skipping one behind a substitute.
+  Boost hooks now take a **cause**, the effect behind the change, so the answers to Intimidate are real:
+  - Inner Focus, Oblivious, Own Tempo and Scrappy block it. They no longer refuse every other boost.
+  - Rattled answers it with +1 Speed.
+  - **Guard Dog** turns it into +1 Attack (`turnsBoost`). Like the sim's priority 2, this runs before Clear Amulet and
+    the other guards.
+  - A copy Opportunist would take from a mega evolution refuses.
+  - The oracle fires entry abilities as it builds the battle, so each scenario declares the boosts that left.
+- **Mirror Armor** sends a foe's drop back to its source (`reflectsBoost`), the capped amount, stat by stat, before
+  anything lands on the holder. It runs after Clear Amulet and Mist, which stop it first. It ignores its own drops and a
+  drop it already reflected. An ally guard that would block the same stat refuses, since the order there is unclear.
+- **Soul-Heart** gains +1 Special Attack for every Pokémon that faints while it stands (`faintBoosts`). This happens at
+  the sim's faint step: after a move, after a confusion self-hit, and after each residual handler. A faint the sim
+  settles later (a count that runs out) refuses.
+- **A finding that affects every boost:** in gen 6+, the sim's `boost()` does nothing once the target has no foe left,
+  and that count drops as each faint is processed. So Soul-Heart gains nothing from the faint that empties the foe side.
+  The same rule applies to a move's `selfBoost`, which lands after the move's faints are settled. Scale Shot knocking
+  out the last foe raises nothing (`foesRemain` in `src/turn/boosts.ts`). This was wrong before.
+- **Comatose** blocks every status. Hex and Infernal Parade double against it, and Bad Dreams hurts it. Sleep Talk,
+  Snore, Dream Eater, Wake-Up Slap, Nightmare and Rest also read it, and those moves still refuse.
+- **Poison Puppeteer** confuses a target its Pecharunt poisons with a move: a status move, a spread status move or a
+  secondary (`puppeted`, branching over confusion's lengths). It does nothing for any other species or for an ability's
+  poisoning.
+- **Liquid Voice** makes sound moves Water.
+- **Desolate Land, Primordial Sea and Delta Stream:**
+  - The three strong weathers are in the table. Heavy rain and extreme sun fail Fire and Water attacks
+    (`forbidsMove`, read where the sim's `TryMove` runs, after PP is spent). Extreme sun still keeps off freezes.
+    Delta Stream takes the Flying part out of a super-effective hit (`windShelters`), which `matchup` reads too, so
+    Weakness Policy stays shut.
+  - Ordinary weather from a move or an ability fails under a strong one.
+  - The weather ends when its last standing holder faints, loses its ability, or is hit by Gastro Acid (`abilityEnded`
+    in `src/turn/end.ts`, the one place an ability's end now acts).
+  - A strong weather with no holder on the field refuses at turn start. Its duration is absent, not 0, as in the sim
+    (`fresh`).
+- **Truant** loafs while its holder carries the `truant` volatile, and marks the next turn when it acts. A prevention
+  can now add or clear a volatile (`marks`). Sleep and freeze come first. Gaining Truant mid-turn marks a holder that
+  will not move again this turn.
+- **Unburden** adds its volatile when its holder uses up an item or has one taken. As in the sim, this also happens
+  when the item turns out to be untakeable. The volatile doubles Speed while the holder has no item, and drops when the
+  ability ends.
+- **Klutz** ignores the holder's item at every consult, in residuals, for Air Balloon's grounding and for Utility
+  Umbrella. Items the sim marks `ignoreKlutz` still work. Gaining Klutz with an unsupported item refuses.
+- **Mimicry** takes the terrain's type at entry, whenever a move, an ability or the end of the turn changes the
+  terrain, and when it starts mid-turn. It never changes a terastallized Pokémon, Arceus or Silvally. A fainted Pokémon
+  now returns to its species' types, as the sim's `clearVolatile` does (`regressed`).
+- **Trace** copies a foe's ability at every update and as it starts. A turn that starts with Trace facing a traceable
+  foe refuses, since the sim would have copied it already. So does Trace under an Ability Shield, which stops it
+  looking. Two foes with different traceable abilities refuse, since the sim picks one at random.
+- **Commander** is inert unless its Tatsugiri stands beside a Dondozo in doubles. That case refuses for now: the
+  commanding state (a skipped action, an untargetable Tatsugiri, a Dondozo that cannot switch) is not modelled.
+- Neutralizing Gas waking any of these entry abilities refuses.
+
+## Every forme-changing ability landed (2026-11-26)
+
+- **A forme a Pokémon starts the turn in is worked out, not named** (`entryForme`, applied as `resolve` finishes): the
+  spec names the base species and its health or the weather decides, as the sim's `onStart` and the last residual
+  left it. Wishiwashi schools above a quarter (level 20 and up), Minior is a Meteor above half, Darmanitan is Zen at
+  half or less (with the `zenmode` volatile the sim adds), Castform takes the weather's forme and Cherrim blooms in
+  sun. Naming one of those formes refuses, as does a Zygarde at half or less that has not completed and a Terapagos
+  that has not shifted. Morpeko and Aegislash may be named in either forme, as either is reachable.
+- **The same rules run at the end of the turn** (`forme` residues, order 29) for Schooling, Shields Down, Zen Mode,
+  Power Construct and Hunger Switch; Forecast and Flower Gift answer `weatherChanges`, now also run when weather runs
+  out. Stance Change answers `stance`, read where the sim's `ModifyMove` runs, before choice locks.
+- **Permanent forme changes** (Power Construct; Disguise and Ice Face keep their ability) take the forme's max HP, the
+  sim's `updateMaxHp`: Zygarde-Complete's health rises by the difference. One that would hand over a different ability
+  refuses. A temporary forme with other max HP refuses.
+- **Shields Down** keeps every status and Yawn off a Meteor. **Flower Gift** raises its holder's Attack and Special
+  Defense in sun (`reaches: 'ally'`, so a partner refuses). **Zero to Hero** and **Tera Shift** are inert, as nothing
+  switches within a turn.
+- Past species (Darmanitan, Wishiwashi, Zygarde, Castform, Cherrim, Aegislash) are checked through `pastGen`, gen 9 with
+  past species, which the National Dex formats reach. The oracle starts a Pokémon in its forme by changing into it
+  (`ActiveState.species`). Forecast with Utility Umbrella is written but the item is not supported yet.
+
+## The hit, damage and self group landed, with ability state of its own (2026-11-26)
+
+- **Heatproof** halves Fire attacks (`foeModifyStat`) and its burn (`scalesResidual`, a new residual hook applied
+  where residual damage is dealt). **Overcoat** blocks powder moves and sandstorm and hail chip; `powderProof` now
+  answers for the attacker's own powder immunity too, so an Overcoat attacker is not drawn by Rage Powder and shrugs
+  off Effect Spore. **Wind Rider** takes a wind move as +1 Attack (`absorbs`) and rises when Tailwind starts on its side
+  (`sideStarted` now answers with a volatile or a boost). **Damp** keeps Aftermath off from anywhere on the field,
+  unless a Mold Breaker move is running; the explosion moves it also stops still refuse on their own.
+- **Dark Aura, Fairy Aura and Aura Break**: `fieldBasePower`, read from every active Pokémon's ability, each aura once
+  however many hold it, turned to 0.75× by an Aura Break that a Mold Breaker attacker is not ignoring.
+- **Anger Point** maxes Attack on a critical hit it survives (`critTaken`, read right after the damage).
+- **Berserk and Anger Shell** answer after the move's secondaries (`halfway`) when its hits took them from above half to
+  half or below; against Sheer Force they do not. Their healing berries are held back from the hit to that point
+  (`holdsHealingBerries`, passed to the mid-move updates as `withheld`), so the boost comes before the Sitrus. A
+  confusion hit leaves the berry held in the sim until a later damage, which this does not track, so it refuses;
+  Berserk under Dragon Darts counts only the last dart, so it refuses too.
+- **Ability state** (`abilityState` on vitals and spec): the sim's `abilityState` keys an ability keeps, read back by
+  the oracle from a fixed list (`TRACKED_ABILITY_STATE`). An entry's `tracks` says which keys and what `onStart`
+  leaves in them; an ability change to or from one refuses, as the sim resets and restarts it. **Gorilla Tactics**
+  (1.5× Attack, locks onto its first move like a choice item, `choiceLock`), **Slow Start** (halves Attack and Speed
+  while `counter` runs, counting down at the end of turns it was in), **Supreme Overlord** (`fallen`, set by the spec,
+  as the oracle starts every battle with no one fallen) and **Battle Bond** (+1 Attack, Special Attack and Speed on a
+  knockout, once, `bondTriggered`; Greninja-Ash's three-hit Water Shuriken refuses).
+- **Ripen** doubles a Sitrus Berry and turns a resist berry's half into a quarter; no boosting berry is modelled yet.
+- **Magic Bounce** sends a reflectable status move back at its user in singles, as the sim's `useMove` (no PP, no last
+  move): after Protect, ignored by Mold Breaker, once only between two holders. Hazards bouncing onto the user's side,
+  doubles, and a choice item locking the holder refuse.
+- Fixed on the way: the side-start and weather-change steps consulted every Pokémon's `start` hooks, so an unreviewed
+  start (Unnerve, Protosynthesis) refused a Tailwind; both now read only the ability that answers. And who answers a
+  damaging hit is now read from the battle before the hit: a holder the hit knocks out loses its volatiles here at
+  once, so a Gastro Acid'd Lingering Aroma came back on and spread; in the sim the volatiles stay until the faint is
+  settled. A generated seed found it.
+
+## Forme changes landed: Disguise, Ice Face and Gulp Missile (2026-11-26)
+
+- **A build carries the formes it can reach in battle** (`formes`: every battle-only forme of its base species, megas
+  and primals aside), and the vitals say which one it is in (`forme`, with `permanent`). `shownBuild` picks it for
+  stats, species and the snapshot. A forme change resets types to the forme's; a non-permanent one (Cramorant's)
+  reverts when its holder faints, as `clearVolatile` resets to `baseSpecies`. A forme change on a terastallized
+  Pokémon refuses, as the oracle cannot set one up. The sim's `abilityState.busted` is new state (`busted`), read back
+  by the oracle; changing ability clears it.
+- **Disguise** (Mimikyu): a hit does no damage (`damageTaken`, `hitOrder` 1, ahead of Sturdy) and marks it busted;
+  the hit cannot crit and is neutral (`neutralizes`, read in `effectiveness`, so a resist berry is not eaten); the next
+  update makes it Mimikyu-Busted and takes 1/8 (`transforms`, an update hook). A confusion hit counts, as in the sim,
+  where it is a move effect. The damaging-hit answers still run on the zeroed hit (Rocky Helmet). The crit block has
+  no case that shows it: the hit does no damage either way.
+- **Ice Face** (Eiscue): the same against physical hits only, turning into Eiscue-Noice with no damage; snow or hail
+  starting (`weatherChanges`, a start hook, run where a move or an ability writes the weather) brings the face back.
+  The oracle cannot start a turn on Eiscue-Noice under falling snow, as setting the weather at setup restores it.
+- **Gulp Missile** (Cramorant): a Surf that lands turns it Gulping, or Gorging at half health or less
+  (`sourcePrimaryHit`, before damage); a damaging hit on it then spits for 1/4 of the attacker's health and a Defense
+  drop or paralysis, and reverts it (`sequence` and `forme` retorts). Dive is not modelled.
+- **Illusion is set aside**: it only changes what the opponent is shown, which a perfect-information projection never
+  reads, and breaking it changes no state the sim reports.
+
+## Perish Song, Attract, Instruct and the twice-in-a-row moves landed (2026-11-26)
+
+- **Perish Song and Perish Body.** `perishsong` is a volatile that faints its holder when its count runs out
+  (`faintsAtEnd`, read where a duration ends). The move asks every active Pokémon's try-hit (Soundproof) and skips one
+  already counting; Perish Body starts the count on both on a contact hit, unless the attacker is already counting.
+  A duration that ends skips the sim's `faintMessages`, so a Pokémon it faints is not settled yet: the residual fold
+  now carries such Pokémon (`Pass.unsettled`), and the battle is over only once a residual that settles faints has
+  run. So two counts ending together faint both, and a Speed Boost after a count ends still runs. A later residual
+  held by the Pokémon the count fainted refuses. Fainting now also clears `hurtThisTurn`, as `clearVolatile` does.
+- **Attract and Cute Charm.** `attract` remembers its source as a position (`source: "side:position"`, which the
+  oracle snapshot now reads for this one volatile), starts only between a male and a female, stops its holder half
+  the time at the before-move step (priority 2), and ends at the next update once its source faints (`cures` on the
+  volatile itself, which update runs before abilities and items). Oblivious keeps it off; with that block removed,
+  Oblivious's cure at the next update leaves the turn in the same state, so no case can see the block. The oracle
+  cannot start a turn on an infatuation, so every case applies it mid-turn (src/test/attract.test.ts).
+- **Instruct** repeats its target's last move, so it now answers on a move used before the projection, and fails on a
+  target with none (including one full paralysis stopped). The queue can only repeat a Pokémon's chosen action, so a
+  last move that differs from it refuses, and so does a doubles target still to move, whose old aim is not tracked.
+- **Gigaton Hammer and Blood Moon** no longer refuse: the sim disables one only at selection, when it was the last
+  move used (`usedTwiceInARow`, read where choices are checked and in the comparison's disabled slots).
+
+## Cures landed: Mental Herb and the status-curing abilities (2026-11-26)
+
+- **Every `cures` entry now answers** instead of refusing, in the update step (`curesHeld`). An ability clears what
+  it cures; Mental Herb clears all six of Attract, Taunt, Encore, Torment, Disable and Heal Block and is used up
+  (`withItemSpent`, then Symbiosis). Abilities go before items, the sim's Update `subOrder` 7 against 8.
+- **A status move that lands now runs an update before the move ends**, as the sim's hit loop does for every move.
+  It matters under Mold Breaker: Oblivious is still suppressed then, so a Mental Herb holder spends the herb on a
+  Mold Breaker Taunt before Oblivious would have cured it.
+- **A turn cannot start on what an ability cures** (`startsUncured`): Limber holding paralysis, Own Tempo confused,
+  Oblivious taunted. The sim cures it the moment it is held and the oracle cannot build such a battle, so these
+  refuse. A held Mental Herb is different: the sim lets a turn start with it and a Taunt, and that answers.
+- Checked mid-turn through Mold Breaker: Limber, Insomnia, Vital Spirit, Immunity, Pastel Veil, Water Veil, Water
+  Bubble, Thermal Exchange, Magma Armor, Own Tempo and Oblivious. The ability-before-item order has no case that
+  can show it yet: the only way both cure at once is the Mold Breaker case, where the ability is suppressed.
+
+## Disable landed, with Cursed Body and the last move a Pokémon used (2026-11-26)
+
+- **`lastMove` is new state on every Pokémon**, the sim's `pokemon.lastMove`. It is written where the sim's
+  `moveUsed` runs: after the before-move checks pass and PP is spent (`spend`), so a move stopped by paralysis,
+  flinch or sleep leaves the older one in place. Fainting clears it with the volatiles (`withHp`). A spec can set it
+  (`lastMove`), only to a move the Pokémon knows and only on an active one, as switching out clears it. The oracle
+  sets and reads it back, so every differential test now checks it.
+- **`disable` is a condition** that names the move it holds (`state.move`). It refuses that move as a choice and
+  stops it at the before-move step (`onBeforeMovePriority` 7). It starts on the target's last move and fails when
+  there is none, or when that move's slot has no PP left. It runs 5 turns, one less when its target still moves this
+  turn or is the Pokémon moving now (Cursed Body), which is the sim's `onStart`.
+- **`opens` now gets an `Opening`** (`stillToMove`, `moving`) and may return null to fail the start. Taunt reads
+  `stillToMove` as before. `volatileOpened` refuses a volatile that declares `opens` unless its caller says when it
+  starts.
+- **The move Disable answers.** Its own try-hit (no last move) is in `OWN_TRY_HIT`, though nothing visible separates
+  it from the start failing: either way the move fails and the state is the same.
+- **Cursed Body** answers a damaging hit with a 3-in-10 chance of disabling the attacker's move, through a new
+  `foeVolatile` retort. It skips an attacker already disabled before rolling, a future move and Struggle, and rolls
+  again on each hit of a multi-hit move until it lands. It still works when the hit knocks its holder out, and the
+  attacker's Aroma Veil keeps it off.
+- Still refused: Magic Bounce, which is not in the ability table. (Mental Herb's cure landed the same day, above.)
+- Opened up by `lastMove`: Instruct on a move used before the projection, and Gigaton Hammer and Blood Moon, both
+  taken the same day, above.
+
+## Charge landed, with Electromorphosis, Wind Power and a hook after the move (2026-11-26)
+
+- **`charge` is a condition**: its holder's Electric moves take a 2× base power modifier (`damageOrder` 9, the sim's
+  `onBasePowerPriority`); a target's charge does nothing, as `foeBasePower` is what a target answers.
+- **`expires` is a new `self` hook, read after the move**, the sim's `AfterMove` and `MoveAborted`. A volatile that
+  declares it is cleared from the user. The two read different moves, and so does this: `AfterMove` sees the active
+  move after Galvanize or Normalize changed its type (`used` passes the resolved move), `MoveAborted` sees the base
+  move (`carriedOut` passes the declared one). So a Galvanize Tackle is powered by charge and spends it, a Normalize
+  Thunderbolt does neither, and full paralysis stopping a Thunderbolt spends it. A miss spends it too.
+- **The move Charge answers** (`chargingOf`): its boost first, then the volatile on the user, as `runMoveEffects`
+  orders them. A second Charge keeps the volatile and still raises; at +6 it still charges. Keyed on the volatile
+  (`BOOSTED_ALONGSIDE`), not the move, so Defense Curl, Minimize, Flatter, Swagger and Tar Shot still refuse.
+- **Electromorphosis and Wind Power** open charge on the holder through a new `volatile` retort, at
+  `damagingHitOrder` 1; not on a holder the hit knocked out, as the sim's `addVolatile` refuses a Pokemon at 0 HP.
+- **`sideStarted` is a new `start` hook**: when a move puts a side condition down, each standing Pokémon on that side
+  is asked. Wind Power answers Tailwind, set by its holder or its partner; a foe's Tailwind does nothing.
+- **The census reads three more handlers**: `onAfterMove` and `onMoveAborted` as `self`, `onSideConditionStart` as
+  `start`. Nothing already in the tables was quietly ignoring them.
+
+`src/test/charge.test.ts` holds seventeen cases. Dropping the aborted-move expiry, the side-condition notice, or
+the 2× each fails the cases that should fail.
+
+## The on-hit abilities that change the field or an ability landed (2026-11-26)
+
+Toxic Chain, Sand Spit, Seed Sower, Toxic Debris, Mummy, Lingering Aroma, Wandering Spirit, Rattled and Innards Out,
+from the `damagingHit` group of `npm run todo`. `Retort` gained `weather`, `terrain`, `layer`, `foeAbility` and
+`swapAbilities`, settled in `punish.ts`.
+
+- **Sand Spit and Seed Sower** set the field through `weatherBrought`/`terrainBrought` (`start.ts`, the same path
+  Drizzle takes), so a weather already up is left as it was and Smooth Rock on the holder lengthens it.
+- **Toxic Debris** writes the first layered side condition (`layerAdded` in `conditions.ts`): a layer on the
+  attacker's side, or the foes' when its partner hit it, up to two. Moves that lay spikes still refuse.
+- **Toxic Chain** is Poison Touch without the contact check: an attacker-side `inflict`, which Shield Dust stops.
+  It and a target's on-hit ability at the same order still refuse as a speed tie, as before.
+- **Mummy and Lingering Aroma** overwrite the attacker's ability through `abilitySet` (Ability Shield, abilities that
+  cannot be suppressed, the End and Start events); **Wandering Spirit** goes through `abilitiesSwapped`.
+- **A swap now checks `stillStanding`, not HP**, as the sim's `skillSwap` checks the `fainted` flag, which is not
+  set until the move is over. A Wandering Spirit knocked out by the hit still swaps.
+- **A Pokémon that faints goes back to its base ability** (`regressed` in `regress.ts`, after every action and after
+  the residuals), as the sim's `clearVolatile` does at faint. This was wrong before for any ability change followed
+  by a faint; Wandering Spirit is the case that showed it. A mega is put back to the mega's ability, which no
+  comparison checks yet.
+- **Innards Out** hurts by the damage that knocked its holder out. After a multi-hit move, or under Parental Bond,
+  the sim adds every earlier hit's damage, which this does not keep, so it refuses there.
+- **Rattled** answers a Bug, Dark or Ghost hit. Its Intimidate half needs a switch; the census exempts it through
+  `ANSWERS_AN_ENTRY`, which holds only while Intimidate's scenario still awaits an entry.
+
+`src/test/onhit.test.ts` holds the edge cases. Perturbing the layer cap, Innards Out's amount and Toxic Chain's
+chance each fails the cases that should fail.
+
+This group is closed: Electromorphosis and Wind Power landed with Charge, Cursed Body with Disable, Cute Charm and
+Perish Body with their volatiles, and Gulp Missile with forme changes, above; Illusion is set aside.
+
+## The residual abilities landed, with residuals that branch (2026-11-26)
+
+Shed Skin, Healer, Bad Dreams, Moody, Harvest, Pickup, Cud Chew, Cheek Pouch and Liquid Ooze. Most of the residual
+group that `npm run todo` listed roll dice or reach another Pokémon, so the residual step changed first.
+
+- **A residual is a distribution now.** `applied`, `ran` and `weatheredAt` return `Distribution<Battle>` and
+  `residuals` folds them with `flatMap`. A `Residue` can be a `chance` (Shed Skin 33/100, Healer 3/10, Harvest
+  1/2 outside the sun), a `sample` (Moody, Pickup: `sampled` drops to the one option or `null`, as the sim's
+  `sample` over one item decides nothing), an `onto` that settles on another Pokémon (Bad Dreams on each sleeping
+  foe, Healer on its partner), a `sequence`, a `recover` that takes a spent item back, and a `chew`.
+- **The sim only rolls when the roll can matter, and so does this.** Shed Skin rolls only with a status, Healer
+  only for a statused partner, Harvest only with a spent berry and no item. A roll whose sides are the same state
+  would merge anyway, but the hook not offering it keeps the tree the sim's shape.
+- **Moody** raises one stat below +6 by two, then lowers a different one above −6 by one, each drawn evenly. The
+  second draw's size depends on the first, so the pairs are not even; the residue nests a `sample` per raised stat
+  rather than flattening them.
+- **Bad Dreams** damages through `worn` with its own id as the source, so Magic Guard blocks it and Poison Heal
+  does not convert it. It reaches every standing foe, awake ones passed over, a sleeping ally untouched.
+- **`usedItemThisTurn` is on `PokemonVitals`, keyed**, for Pickup. Every place an item is spent now goes through
+  `withItemSpent` (eaten, Focus Sash, Weakness Policy, Booster Energy), which sets it with `lastItem`; it clears
+  where `hurtThisTurn` does. A theft (`steal.ts`) does not set it, as the sim's `takeItem` does not.
+- **`chewing` is on `PokemonVitals`, keyed**, for Cud Chew: the berry and the counter the sim keeps in the
+  ability's state. A berry eaten during a move starts it at 2; one eaten during the residuals (the weather update
+  or the final one) at 1, the sim's `!this.queue.peek()`, so a berry that sandstorm made it eat is eaten again the
+  same turn. The second eat skips Unnerve, as the sim's does. `withAbility` clears it on every ability change
+  (Skill Swap, Entrainment, a mega), as the sim's `setAbility` does; fainting keeps it. The spec takes `chewing`,
+  so a later turn can start from one.
+- **`ate` and `chews` are new `update` hooks**, consulted in `eatenAt` between the berry's own effect and the item
+  being spent, the sim's `EatItem` point. Cheek Pouch's heal lands there, which is before a resist berry's
+  softened hit: `residuals.test.ts` holds the case where only that order reaches full HP.
+- **The oracle starts from a spent item and a chew.** `ActiveState` takes `lastItem` and `chewing`; the adapter no
+  longer refuses an already consumed item. It refuses a Pokemon that has used its item this turn, as it does one
+  hurt this turn. The snapshot carries both new fields, which invalidated the whole oracle cache once.
+- **Healer** was `unreviewed: ['residual']`; Wonder Room is now what `residual.test.ts` uses for that refusal.
+
+`src/test/residuals.test.ts` holds the cases one scenario per entry cannot reach: doubles for Healer, Bad Dreams
+and Pickup's draw between two foes, Moody at the stage limits, Harvest in sun and from an earlier turn, Cud Chew's
+three counters. Perturbing each chance, Bad Dreams' fraction, Moody's "not the raised stat", Cheek Pouch's third,
+Pickup's this-turn check and the residual-phase counter each fails the cases that should fail.
+
+**Liquid Ooze** came along, as an `oozes` flag in the `self` hooks read off the drained Pokémon in `drained`, which
+now takes whom the move drained. The drainer takes the heal as damage with `hurt`'s `punishment` cause, so Magic
+Guard blocks it; it lands at full HP and when the drain knocked the holder out, as the sim's `TryHeal` runs before
+either check; Mold Breaker does not break it. A spread drain heals from one foe and is hurt by the other in
+target order. Leech Seed and Strength Sap are not supported; whichever lands first has to read `oozes` too.
+
+Left from the residual group: Hunger Switch, Schooling, Zen Mode, Shields Down and Power Construct change forme.
 
 ## Assurance landed, on a hurt-this-turn mark (2026-10-30)
 
@@ -1192,7 +1742,7 @@ that survives the turn.
 Every one is a condition a gen 9 move can set that the table has no entry for at all. They divide the
 same way:
 
-- **Volatiles with their own behaviour** — Leech Seed, Yawn, Salt Cure, Encore, Disable, Torment,
+- **Volatiles with their own behaviour** — Leech Seed, Yawn, Salt Cure, Encore, Torment,
   Taunt's neighbours, the protect family, `partiallytrapped`, `lockedmove`, `mustrecharge`. Each is a
   small state machine of its own, and several are the only thing standing between a batch of moves and
   being answerable. **L3 individually, but the cheap ones are worth taking first.**

@@ -1,4 +1,4 @@
-import type {Ability, BoostID, BoostsTable, Item, TypeName} from '@pkmn/data';
+import type {Ability, BoostID, BoostsTable, ID, Item, TypeName} from '@pkmn/data';
 import type {ConditionSet, ConditionState} from './conditions';
 import {NO_CONDITIONS} from './conditions';
 
@@ -18,8 +18,29 @@ export type PokemonVitals = {
   readonly megaEvolved: boolean;
   readonly activeTurns: number;
   readonly hurtThisTurn: boolean;
+  readonly usedItemThisTurn: boolean;
+  readonly chewing: Chewing | null;
+  readonly lastMove: ID | null;
+  readonly forme: Forme | null;
+  readonly busted: boolean;
+  readonly spent: readonly ID[];
+  readonly abilityState: AbilityState;
   readonly volatiles: ConditionSet;
   readonly pp: readonly number[];
+};
+
+export type AbilityState = {readonly [key: string]: string | number | boolean};
+
+export const NO_ABILITY_STATE: AbilityState = {};
+
+export type Forme = {
+  readonly id: ID;
+  readonly permanent: boolean;
+};
+
+export type Chewing = {
+  readonly berry: Item;
+  readonly counter: number;
 };
 
 export type SideVitals = {
@@ -63,7 +84,11 @@ export function withBoosts(vitals: PokemonVitals, boosts: Partial<BoostsTable>):
 export function withHp(vitals: PokemonVitals, hp: number): PokemonVitals {
   if (hp === vitals.hp) return vitals;
   if (hp > 0) return {...vitals, hp};
-  return {...vitals, hp, volatiles: NO_CONDITIONS, boosts: NO_BOOSTS};
+  return {...vitals, hp, volatiles: NO_CONDITIONS, boosts: NO_BOOSTS, lastMove: null, hurtThisTurn: false};
+}
+
+export function withLastMove(vitals: PokemonVitals, lastMove: ID): PokemonVitals {
+  return vitals.lastMove === lastMove ? vitals : {...vitals, lastMove};
 }
 
 export function withDamage(vitals: PokemonVitals, damage: number): PokemonVitals {
@@ -76,6 +101,40 @@ export function withDamage(vitals: PokemonVitals, damage: number): PokemonVitals
 
 export function withoutHurt(vitals: PokemonVitals): PokemonVitals {
   return vitals.hurtThisTurn ? {...vitals, hurtThisTurn: false} : vitals;
+}
+
+export function withoutItemUse(vitals: PokemonVitals): PokemonVitals {
+  return vitals.usedItemThisTurn ? {...vitals, usedItemThisTurn: false} : vitals;
+}
+
+export function withItemSpent(vitals: PokemonVitals): PokemonVitals {
+  if (vitals.item === null) return vitals;
+  return {...vitals, item: null, lastItem: vitals.item, usedItemThisTurn: true};
+}
+
+export function withAbility(vitals: PokemonVitals, ability: Ability): PokemonVitals {
+  return {...vitals, ability, chewing: null, busted: false, abilityState: NO_ABILITY_STATE};
+}
+
+export function withAbilityState(vitals: PokemonVitals, changes: {readonly [key: string]: string | number | boolean | null}): PokemonVitals {
+  const next: {[key: string]: string | number | boolean} = {...vitals.abilityState};
+  for (const [key, value] of Object.entries(changes)) {
+    if (value === null) delete next[key];
+    else next[key] = value;
+  }
+  return {...vitals, abilityState: next};
+}
+
+export function withBusted(vitals: PokemonVitals, busted: boolean): PokemonVitals {
+  return vitals.busted === busted ? vitals : {...vitals, busted};
+}
+
+export function withSpent(vitals: PokemonVitals, id: ID): PokemonVitals {
+  return vitals.spent.includes(id) ? vitals : {...vitals, spent: [...vitals.spent, id].sort()};
+}
+
+export function withChewing(vitals: PokemonVitals, chewing: Chewing | null): PokemonVitals {
+  return {...vitals, chewing};
 }
 
 export function withStatus(vitals: PokemonVitals, status: ConditionState | null): PokemonVitals {

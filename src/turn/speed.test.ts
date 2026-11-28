@@ -1,5 +1,6 @@
 import {Dex as SimDex} from '@pkmn/sim';
 import {gen} from '../test/dex';
+import {UNKNOWN_ABILITY, unknownGen} from '../test/unknown';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec, SideSpec} from '../spec';
 import {participant} from '../state';
@@ -105,9 +106,8 @@ describe('effective speed is the number the sim orders on', () => {
   });
 
   it('refuses an ability it has never been shown', () => {
-    expect(() => reading({gen, p1: side({species: 'Flutter Mane', ability: 'Slow Start'}), p2: side(SLOW)})).toThrow(
-      /ability "slowstart" is not supported/
-    );
+    const battle = resolve({gen: unknownGen, p1: side({species: 'Flutter Mane', ability: UNKNOWN_ABILITY}), p2: side(SLOW)});
+    expect(() => actionSpeed(battle, participant(0, 0))).toThrow(/ability "unmodelledtrait" is not supported/);
   });
 
   it('refuses an item it has never been shown', () => {

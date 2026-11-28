@@ -28,6 +28,8 @@ export const SAND: readonly ID[] = [SANDSTORM];
 
 export const SNOW: readonly ID[] = [HAIL, 'snowscape' as ID];
 
+export const STRONG_WEATHERS: readonly ID[] = ['desolateland', 'primordialsea', 'deltastream'] as ID[];
+
 export const PRANKSTER = 'prankster' as ID;
 
 export const POWDER = 'powder' as ID;

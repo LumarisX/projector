@@ -30,7 +30,42 @@ export type ActiveState = {
   readonly volatiles?: readonly OracleCondition[];
   readonly pp?: readonly number[];
   readonly activeTurns?: number;
+  readonly lastItem?: string;
+  readonly chewing?: {readonly berry: string; readonly counter: number};
+  readonly lastMove?: string;
+  readonly abilityState?: {readonly [key: string]: string | number | boolean};
+  readonly spent?: readonly string[];
+  readonly species?: string;
+  readonly terastallized?: string;
 };
+
+export const SPENT_FLAGS: {readonly [ability: string]: string} = {
+  dauntlessshield: 'shieldBoost',
+  intrepidsword: 'swordBoost',
+  supersweetsyrup: 'syrupTriggered',
+};
+
+export const TRACKED_ABILITY_STATE: {readonly [ability: string]: readonly string[]} = {
+  gorillatactics: ['choiceLock'],
+  slowstart: ['counter'],
+  supremeoverlord: ['fallen'],
+  battlebond: ['bondTriggered'],
+  neutralizinggas: ['ending'],
+  protean: ['protean'],
+  libero: ['libero'],
+  embodyaspectcornerstone: ['embodied'],
+  embodyaspecthearthflame: ['embodied'],
+  embodyaspectteal: ['embodied'],
+  embodyaspectwellspring: ['embodied'],
+};
+
+export const UNSET_WHEN_FALSE: readonly string[] = ['ending'];
+
+const ON_THE_POKEMON: readonly string[] = ['bondTriggered'];
+
+export function trackedHome(pokemon: Pokemon, key: string): {[key: string]: unknown} {
+  return (ON_THE_POKEMON.includes(key) ? pokemon : pokemon.abilityState) as unknown as {[key: string]: unknown};
+}
 
 export const SOURCE_DEPENDENT: readonly string[] = [
   'attract',
@@ -172,12 +207,58 @@ function applyActiveState(battle: Battle, side: 'p1' | 'p2', position: number, s
     });
   }
 
+  if (state.spent !== undefined) {
+    const flags = pokemon as unknown as {[flag: string]: unknown};
+    for (const [ability, flag] of Object.entries(SPENT_FLAGS)) flags[flag] = state.spent.includes(ability);
+  }
+
   if (state.activeTurns !== undefined) {
     pokemon.activeTurns = state.activeTurns;
     pokemon.activeMoveActions = state.activeTurns - 1;
   }
 
+  if (state.lastItem !== undefined) {
+    const item = battle.dex.items.get(state.lastItem);
+    if (!item.exists) throw new Error(`oracle setup: ${side} has no item "${state.lastItem}" to have spent`);
+    pokemon.lastItem = item.id;
+  }
+
+  if (state.chewing !== undefined) {
+    const berry = battle.dex.items.get(state.chewing.berry);
+    if (!berry.isBerry) throw new Error(`oracle setup: ${side} cannot chew "${state.chewing.berry}"`);
+    const held = pokemon.abilityState as unknown as {berry?: unknown; counter?: number};
+    held.berry = berry;
+    held.counter = state.chewing.counter;
+  }
+
+  if (state.abilityState !== undefined) {
+    for (const key of TRACKED_ABILITY_STATE[pokemon.ability] ?? []) {
+      const home = trackedHome(pokemon, key);
+      const value = state.abilityState[key];
+      if (value === undefined) delete home[key];
+      else home[key] = value;
+    }
+  }
+
+  if (state.lastMove !== undefined) {
+    const move = battle.dex.moves.get(state.lastMove);
+    if (!move.exists) throw new Error(`oracle setup: ${side} has no move "${state.lastMove}" to have used`);
+    pokemon.lastMove = battle.dex.getActiveMove(move.id);
+  }
+
+  if (state.terastallized !== undefined) {
+    if (pokemon.teraType !== state.terastallized) throw new Error(`oracle setup: ${side} has tera type ${pokemon.teraType}, not ${state.terastallized}`);
+    pokemon.terastallized = state.terastallized;
+    pokemon.knownType = true;
+    pokemon.canTerastallize = null;
+  }
+
   if (state.volatiles !== undefined) applyVolatiles(battle, pokemon, side, state.volatiles);
+
+  if (state.species !== undefined && pokemon.species.name !== state.species) {
+    pokemon.formeChange(state.species);
+    if (pokemon.species.name !== state.species) throw new Error(`oracle setup: ${side} is ${pokemon.species.name} after changing into ${state.species}`);
+  }
 
   if (state.boosts !== undefined) {
     pokemon.setBoost(state.boosts);

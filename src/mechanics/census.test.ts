@@ -1,8 +1,8 @@
 import {SIGNATURES, TABLES, entryFor, onlyLogs, participatesIn, sitesOf} from '../test/census';
 import {gen} from '../test/dex';
-import {championsGen} from '../test/champions';
 import {CONSULTED} from './consult';
-import {HOOKS, declaredHooks, type Hook, type Participation} from './hooks';
+import {declaredHooks} from './fields';
+import {HOOKS, type Hook, type Participation} from './hooks';
 import {ITEMS} from './items';
 import {resolve} from '../spec';
 import {participant} from '../state';
@@ -10,7 +10,28 @@ import {executeMove} from '../turn';
 
 const ATTACKER = participant(0, 0);
 
-const CANNOT_BE_REACHED: {readonly [entry: string]: {readonly hook: Hook; readonly by: () => readonly string[]}} = {};
+const SWITCHING_MOVES: readonly string[] = [
+  'batonpass',
+  'chillyreception',
+  'circlethrow',
+  'dragontail',
+  'flipturn',
+  'partingshot',
+  'roar',
+  'shedtail',
+  'teleport',
+  'uturn',
+  'voltswitch',
+  'whirlwind',
+];
+
+const CANNOT_BE_REACHED: {readonly [entry: string]: {readonly hooks: readonly Hook[]; readonly by: () => readonly string[]}} = {
+  'ability "liquidooze"': {hooks: ['residual'], by: () => ['leechseed', 'strengthsap']},
+  'ability "mountaineer"': {hooks: ['residual', 'self'], by: () => SWITCHING_MOVES},
+  'ability "illusion"': {hooks: ['damagingHit', 'end'], by: () => ['transform']},
+  'ability "suctioncups"': {hooks: [], by: () => ['circlethrow', 'dragontail', 'roar', 'whirlwind']},
+  'ability "zenmode"': {hooks: ['end'], by: () => SWITCHING_MOVES},
+};
 
 function readsAbility(kind: string, id: string, ability: string): boolean {
   const entry = entryFor(kind, id) as {readonly [name: string]: unknown} | undefined;
@@ -18,17 +39,18 @@ function readsAbility(kind: string, id: string, ability: string): boolean {
 }
 
 const READ_BY_ITEMS: {readonly [entry: string]: {readonly ability: string; readonly hooks: readonly Hook[]}} = {
-  'ability "gluttony"': {ability: 'gluttony', hooks: ['hit', 'residual', 'self']},
+  'ability "gluttony"': {ability: 'gluttony', hooks: ['hit', 'residual', 'self', 'start']},
 };
 
 const KEPT_TO_ITS_HOLDER: {readonly [entry: string]: string} = {
   'ability "magnetpull"': 'traps, and nothing switches within a turn',
+  'ability "arenatrap"': 'traps, and nothing switches within a turn',
+  'ability "shadowtag"': 'traps, and nothing switches within a turn',
   'ability "noguard"': 'answers only a move used by or aimed at its holder',
   'ability "unaware"': 'answers only a move used by or aimed at its holder',
   'ability "unnerve"': 'is read off every standing foe wherever eating is asked',
   'ability "asoneglastrier"': 'carries Unnerve, which is read off every standing foe wherever eating is asked',
   'ability "asonespectrier"': 'carries Unnerve, which is read off every standing foe wherever eating is asked',
-  'ability "flowergift"': 'does anything only for a Cherrim, and neither gen 9 nor Champions has one',
   'ability "sapsipper"': "answers an ally's Grass move aimed at its side, and the only such moves aim at the party, which targeting refuses",
   'condition "reflect"': 'is consulted as the target side condition',
   'condition "lightscreen"': 'is consulted as the target side condition',
@@ -51,6 +73,14 @@ function accountedFor(participation: Participation, name: string): boolean {
   if (declared.includes('copy') && COPYING.test(name)) return true;
   if (declared.includes('inherit') && name === 'onAllyFaint') return true;
   if (participation.ruins !== undefined && /^onAnyModify(Atk|Def|SpA|SpD)$/.test(name)) return true;
+  if (participation.fieldBasePower !== undefined && /^onAnyBasePower(Priority)?$/.test(name)) return true;
+  if (participation.breaksAuras === true && name === 'onAnyTryPrimaryHit') return true;
+  if (participation.dampens === true && /^onAny(Damage|TryMove)$/.test(name)) return true;
+  if (participation.bounces !== undefined && name === 'onAllyTryHitSide') return true;
+  if (participation.faintBoosts !== undefined && /^onAnyFaint(Priority)?$/.test(name)) return true;
+  if (participation.holdsWeather !== undefined && name === 'onAnySetWeather') return true;
+  if (participation.puppeteers === true && name === 'onAnyAfterSetStatus') return true;
+  if (participation.forbidsFoeMove !== undefined && name === 'onFoeTryMove') return true;
   if (declared.includes('allied') && ALLIED.has(name.replace(/Priority$/, ''))) return true;
   return name.replace(/Priority$/, '') === SWITCHING_IN;
 }
@@ -103,7 +133,7 @@ function inertButShouldNotBe(hook: Hook): readonly string[] {
       if (!sitesOf(kind, id).some(site => reached.includes(site))) continue;
       const entry = entryFor(kind, id);
       const named = `${kind} "${id}"`;
-      if (CANNOT_BE_REACHED[named]?.hook === hook) continue;
+      if (CANNOT_BE_REACHED[named]?.hooks.includes(hook) ?? false) continue;
       if (READ_BY_ITEMS[named]?.hooks.includes(hook) ?? false) continue;
       if (entry !== undefined && participatesIn(entry, signature)) offenders.push(named);
     }
@@ -125,6 +155,8 @@ describe('nothing in the tables is called inert for a hook the dex says it parti
     expect(participatesIn(entryFor('condition', 'followme')!, SIGNATURES.redirect)).toBe(true);
     expect(participatesIn(entryFor('ability', 'friendguard')!, SIGNATURES.allied)).toBe(true);
     expect(participatesIn(entryFor('ability', 'pastelveil')!, SIGNATURES.allied)).toBe(true);
+    expect(participatesIn(entryFor('condition', 'charge')!, SIGNATURES.self)).toBe(true);
+    expect(participatesIn(entryFor('ability', 'windpower')!, SIGNATURES.start)).toBe(true);
   });
 
   it('does not mistake an unrelated handler of the same name for participation', () => {
@@ -179,10 +211,6 @@ describe('nothing in the tables is called inert for a hook the dex says it parti
 
   it('declares every entry whose handlers reach a Pokemon other than its holder', () => {
     expect(undeclaredReach()).toEqual([]);
-  });
-
-  it('has no Cherrim in any generation it answers for, so Flower Gift stays inert', () => {
-    expect([gen.species.get('Cherrim'), championsGen.species.get('Cherrim')]).toEqual([undefined, undefined]);
   });
 
   it('finds handlers that reach past their holder, so a clean sweep is not an empty one', () => {

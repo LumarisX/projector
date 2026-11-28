@@ -96,7 +96,15 @@ function declaredBy(battle: Battle, place: Participant): Participant | null {
   return actionAt(battle.commitment, place).declaredTarget;
 }
 
+function followedBy(battle: Battle, place: Participant, move: Move): Participant | null {
+  if (move.tracksTarget !== true) return null;
+  const followed = actionAt(battle.commitment, place).followed;
+  return followed === undefined || fainted(vitalsAt(battle, followed)) ? null : followed;
+}
+
 function named(battle: Battle, place: Participant, move: Move): Participant {
+  const followed = followedBy(battle, place, move);
+  if (followed !== null) return followed;
   const declared = declaredBy(battle, place);
   const foes = foesOf(battle, place);
   if (declared === null) {

@@ -1,4 +1,5 @@
 import {gen} from '../test/dex';
+import {UNKNOWN_ABILITY, unknownGen} from '../test/unknown';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
 import {support} from '../probability';
@@ -183,20 +184,13 @@ describe('what the boost step does is visible in the states it reaches', () => {
 describe('a boost this cannot answer for is refused rather than dropped', () => {
   const used = (attacker: PokemonSpec, move: string, defender: PokemonSpec) => () => executeMove(resolve(spec(attacker, move, defender)), ATTACKER);
 
-  it('refuses a drop aimed through a Substitute', () => {
-    expect(used(GARCHOMP, 'Growl', {...BLISSEY, volatiles: ['substitute']})).toThrow(/"substitute" has not been reviewed for hit/);
-  });
-
-  it('refuses a drop aimed at an ability it has not reviewed for boosts', () => {
-    expect(used(GARCHOMP, 'Growl', {species: 'Slowbro', ability: 'Own Tempo'})).toThrow(/has not been reviewed for boost/);
-  });
-
   it('refuses a drop aimed at an ability it has never been shown', () => {
-    expect(used(GARCHOMP, 'Growl', {species: 'Corviknight', ability: 'Mirror Armor'})).toThrow(/not supported/);
+    const unknown = {...spec(GARCHOMP, 'Growl', {species: 'Ditto', ability: UNKNOWN_ABILITY}), gen: unknownGen};
+    expect(() => executeMove(resolve(unknown), ATTACKER)).toThrow(/"unmodelledtrait" is not supported/);
   });
 
   it('refuses a status move that boosts and sets something else at once', () => {
-    expect(used(GARCHOMP, 'Charge', BLISSEY)).toThrow(/also sets "volatileStatus"/);
+    expect(used(GARCHOMP, 'Defense Curl', BLISSEY)).toThrow(/also sets "volatileStatus"/);
   });
 
   it('refuses a boost move that aims where singles gives it nothing', () => {

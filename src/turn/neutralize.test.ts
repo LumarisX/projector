@@ -78,6 +78,74 @@ describe('the gas lasts until the hits end, then wakes what it neutralized', () 
       what: 'Guts waking quietly when the holder falls to its burn',
       spec: spec(fallingGas({status: 'brn'}), 'Splash', {...DRAGAPULT, ability: 'Guts'}),
     },
+    {
+      what: 'Sand Stream setting the weather as it wakes',
+      spec: spec({...DRAGAPULT, ability: 'Sand Stream'}, 'Tackle', fallingGas()),
+    },
+    {
+      what: 'Protosynthesis charging in the sun as it wakes',
+      spec: spec({species: 'Flutter Mane', ability: 'Protosynthesis'}, 'Moonblast', fallingGas(), 'Splash', {weather: 'sunnyday'}),
+    },
+    {
+      what: 'Download raising its holder as it wakes',
+      spec: spec({...DRAGAPULT, ability: 'Download'}, 'Tackle', fallingGas()),
+    },
+    {
+      what: 'Intimidate firing as the gas ends at the end of the hits, before recoil',
+      spec: {
+        gen,
+        gameType: 'doubles',
+        p1: {
+          team: [
+            {...DRAGAPULT, ability: 'Intimidate'},
+            {...BLISSEY, moves: ['Splash']},
+          ],
+          active: [0, 1],
+          action: [{move: 'Double-Edge', target: {side: 1, position: 0}}, 'Splash'],
+        },
+        p2: {team: [{...GAS, hp: 1}, {species: 'Snorlax', ability: 'Natural Cure'}], active: [0, 1], action: ['Splash', 'Splash']},
+      },
+    },
+    {
+      what: 'a doused holder falling still restarting every ability it never held down',
+      spec: {
+        gen,
+        gameType: 'doubles',
+        p1: {
+          team: [
+            {...DRAGAPULT, ability: 'Download', boosts: {atk: 1}},
+            {...BLISSEY, moves: ['Splash']},
+          ],
+          active: [0, 1],
+          action: [{move: 'Tackle', target: {side: 1, position: 0}}, 'Splash'],
+        },
+        p2: {
+          team: [{...GAS, hp: 1, volatiles: ['gastroacid']}, {species: 'Snorlax', ability: 'Natural Cure'}],
+          active: [0, 1],
+          action: ['Splash', 'Splash'],
+        },
+      },
+    },
+    {
+      what: 'two woken entry abilities taking turns by speed',
+      spec: {
+        gen,
+        gameType: 'doubles',
+        p1: {
+          team: [
+            {...DRAGAPULT, ability: 'Drought'},
+            {species: 'Clefable', ability: 'Drizzle', moves: ['Splash']},
+          ],
+          active: [0, 1],
+          action: [{move: 'Tackle', target: {side: 1, position: 0}}, 'Splash'],
+        },
+        p2: {
+          team: [{...GAS, hp: 1}, {species: 'Snorlax', ability: 'Natural Cure'}],
+          active: [0, 1],
+          action: ['Splash', 'Splash'],
+        },
+      },
+    },
   ];
 
   for (const {what, spec: scenario} of cases) {
@@ -88,9 +156,25 @@ describe('the gas lasts until the hits end, then wakes what it neutralized', () 
 });
 
 describe('an ability the end of the gas wakes into something this does not model', () => {
-  it('refuses Sand Stream, which sets the weather when it wakes', () => {
-    const scenario = spec({...DRAGAPULT, ability: 'Sand Stream'}, 'Tackle', fallingGas());
-    expect(() => projectTurn(resolve(scenario))).toThrow(/"sandstream" it wakes brings weather/);
+  it('refuses two woken abilities that act at the same speed', () => {
+    const twin = {...DRAGAPULT, ability: 'Intimidate'};
+    const scenario: BattleSpec = {
+      gen,
+      gameType: 'doubles',
+      p1: {team: [twin, {...twin, moves: ['Splash']}], active: [0, 1], action: [{move: 'Tackle', target: {side: 1, position: 0}}, 'Splash']},
+      p2: {team: [{...GAS, hp: 1}, BLISSEY], active: [0, 1], action: ['Splash', 'Splash']},
+    };
+    expect(() => projectTurn(resolve(scenario))).toThrow(/same speed/);
+  });
+
+  it('refuses two gas holders falling together', () => {
+    const scenario: BattleSpec = {
+      gen,
+      gameType: 'doubles',
+      p1: {team: [{...DRAGAPULT, ability: 'Intimidate'}, BLISSEY], active: [0, 1], action: ['Hyper Voice', 'Splash']},
+      p2: {team: [{...GAS, hp: 1}, {...GAS, hp: 1}], active: [0, 1], action: ['Splash', 'Splash']},
+    };
+    expect(() => projectTurn(resolve(scenario))).toThrow(/faint together/);
   });
 
   it('refuses Sheer Force with Life Orb, whose exemption the sim settled while the gas was out', () => {

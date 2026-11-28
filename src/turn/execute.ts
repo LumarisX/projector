@@ -1,44 +1,29 @@
-import type {Ability, ID, Move} from '@pkmn/data';
-import {
-  CONDITIONS,
-  FREEZE,
-  POWDER,
-  SLEEP,
-  acrossSides,
-  consultedBy,
-  consultedIn,
-  defending,
-  engagement,
-  modify,
-  plusOrMinus,
-  scope,
-  selfVitals,
-  statusStates,
-  typeBlocks,
-} from '../mechanics';
-import type {BoostTable, Engagement, Landing, Participation} from '../mechanics';
+import type {ID, Move} from '@pkmn/data';
+import {FREEZE, consultedBy, consultedIn, engagement, scope} from '../mechanics';
+import type {Answering, Engagement, Landing} from '../mechanics';
 import type {Distribution} from '../probability';
-import {certain, evenly, flatMap, label, map} from '../probability';
-import type {Battle, ConditionScalar, Participant} from '../state';
+import {certain, flatMap, label, map} from '../probability';
+import type {Action, Battle, Participant, SideIndex, Target} from '../state';
 import {
   actionAt,
+  atSlot,
   borneAt,
   buildAt,
   clearAt,
   condition,
+  counter,
   fainted,
+  getCondition,
   hasCondition,
-  maxhp,
   samePlace,
-  sameSlot,
   slotAt,
   withMoved,
-  withReorder,
   places,
   pp,
   vitalsAt,
-  vitalsKey,
   withActive,
+  withAbilityState,
+  withLastMove,
   withPp,
   withStanding,
   withVitalsAt,
@@ -49,48 +34,47 @@ import {enduring, interceptors, struck} from './endure';
 import {critical} from './crit';
 import {damagesAt, typeModOf, weakened} from './damage';
 import {eatenAt, updated} from './update';
+import {formeShifted} from './forme';
+import {priorityOf} from './order';
 import {bonded, bondedHit, declaredHits} from './hits';
 import {lands} from './accuracy';
 import {refuse} from '../refuse';
 import {punished, punishedAll} from './punish';
-import {backlashed, drained, recoiled, selfDropped, selfEffects, selfRaised, tolled, type SelfEffects} from './self';
-import {pickpocketed, pilfered} from './steal';
-import {inherited, knockedOut} from './faint';
-import {stallRaised, stalled, type Queued} from './protect';
-import {declaredMove, resolvedMoves} from './variant';
-import {attacked, crewOf, doubles, struckBy, targeting} from './target';
-import {boostingOf, carriedToTarget, declares, healingOf, inflictingOf, opened, sets, settingOf, volatilingOf, type Share} from './conditions';
-import {mended} from './heal';
+import {backlashed, drained, drainedBySubstitute, recoiled, selfDropped, selfEffects, selfRaised, tolled, type SelfEffects} from './self';
+import {symbiotic} from './symbiosis';
+import {pickpocketed, pilfered, suppressedBy} from './steal';
+import {fallen, inherited, knockedOut} from './faint';
+import type {Queued} from './protect';
+import {declaredMove, resolvedFrom, resolvedMoves} from './variant';
+import {wipedOut} from './residual';
+import {modified} from './modify';
+import {attacked, doubles, struckBy, targeting} from './target';
+import {carriedToTarget, declares, settingOf} from './conditions';
 import {attempted, chosen} from './prevent';
 import {failsToTry} from './try';
-import {afflicted, battleStateKey, secondaries, takesStatus, takesVolatile, volatileStates} from './secondary';
+import {battleStateKey, secondaries} from './secondary';
 import {copiesApplied, shifted} from './boosts';
-import {tryHit} from './tryhit';
+import {SUBSTITUTE, behindSubstitute, tryHit} from './tryhit';
 import {restarted} from './restart';
 import {bystanding} from './bystanders';
 import {immuneByType} from './immunity';
 import {ignoresAbility} from './breaks';
-import {ALLY_SWITCH, allySwitched} from './allyswitch';
-import {abilitiesSwapped, abilitySet, flagged} from './abilitychange';
+import {ALLY_SWITCH} from './allyswitch';
+import {executionKey, landedAmong, noTarget, settled, type Execution} from './execution';
+import {typeShifted} from './protean';
+import {preparesItself, statusMove} from './statusmoves';
 
-export type Execution = {
-  readonly battle: Battle;
-  readonly landed: boolean;
-};
+export {executionKey, type Execution} from './execution';
 
-export function executionKey(execution: Execution): string {
-  return `${execution.landed ? 'hit' : 'missed'}|${vitalsKey(execution.battle.vitals)}`;
-}
-
-function oneHit(battle: Battle, place: Participant, target: Participant, move: Move): Distribution<Execution> {
-  const typeMod = typeModOf(battle, place, move);
+function oneHit(battle: Battle, place: Participant, target: Participant, move: Move, firstHit: Battle): Distribution<Execution> {
+  const typeMod = typeModOf(battle, place, move, target, firstHit);
   const view = engagement(battle, place, target);
   const chain = interceptors(view);
   return label(
     flatMap(critical(battle, place, move), executionKey, crit =>
       label(
         map(damagesAt(battle, place, move, {crit, typeMod}), executionKey, damage => ({
-          battle: struck(weakenedBattle(battle, view, move, {crit, typeMod}), target, enduring(chain, view, move, damage)),
+          battle: critAnswered(struck(weakenedBattle(battle, view, move, {crit, typeMod}), target, enduring(chain, view, move, damage)), place, target, move, crit),
           landed: true,
         })),
         'crits',
@@ -100,6 +84,34 @@ function oneHit(battle: Battle, place: Participant, target: Participant, move: M
     'hits',
     1
   );
+}
+
+function withheldBy(battle: Battle, place: Participant, targets: readonly Participant[], move: Move, declared: number): readonly Participant[] {
+  if (move.multihit !== undefined || declared > 1 || suppressedBy(battle, place, move)) return [];
+  return targets.filter(target => !samePlace(target, place));
+}
+
+function halfway(battle: Battle, place: Participant, target: Participant, move: Move, dealt: number): Battle {
+  if (samePlace(place, target) || dealt <= 0 || suppressedBy(battle, place, move)) return battle;
+  const vitals = vitalsAt(battle, target);
+  const half = buildAt(battle, target).stats.hp / 2;
+  if (fainted(vitals) || vitals.hp > half || vitals.hp + dealt <= half) return battle;
+  const view = engagement(battle, place, target);
+  for (const {role, entry} of consultedIn(view, 'hit')) {
+    const boosts = role === 'target' ? (entry.halfway?.(view, move) ?? null) : null;
+    if (boosts !== null) return shifted(battle, target, target, move, boosts).battle;
+  }
+  return battle;
+}
+
+function critAnswered(battle: Battle, place: Participant, target: Participant, move: Move, crit: boolean): Battle {
+  if (!crit || fainted(vitalsAt(battle, target))) return battle;
+  const view = engagement(battle, place, target);
+  for (const {role, entry} of consultedIn(view, 'hit')) {
+    const boosts = role === 'target' ? (entry.critTaken?.(view, move) ?? null) : null;
+    if (boosts !== null) return shifted(battle, target, target, move, boosts).battle;
+  }
+  return battle;
 }
 
 function weakenedBattle(battle: Battle, view: Engagement, move: Move, landing: Landing): Battle {
@@ -125,29 +137,17 @@ function deliver(
     running = flatMap(running, executionKey, execution =>
       fainted(vitalsAt(execution.battle, target)) || fainted(vitalsAt(execution.battle, place))
         ? certain(execution, executionKey)
-        : flatMap(oneHit(execution.battle, place, target, striking), executionKey, struck => {
+        : flatMap(oneHit(execution.battle, place, target, striking, battle), executionKey, struck => {
             const dealt = dealtTo(execution.battle, struck.battle, target);
-            const healed = drained(struck.battle, place, effects, dealt);
+            const healed = drained(struck.battle, place, effects, dealt, target);
             const dropped = selfDropped(healed, place, effects);
             return map(
-              flatMap(secondaries(dropped, place, target, move), battleStateKey, after => punished(after, place, target, move, dealt)),
+              flatMap(secondaries(dropped, place, target, move), battleStateKey, after => punished(after, place, target, move, dealt, execution.battle)),
               executionKey,
-              after => ({...struck, battle: updated(after)})
+              after => ({...struck, battle: updated(after, 'turn', withheldBy(battle, place, [target], move, declared))})
             );
           })
     );
-  }
-  return running;
-}
-
-function placesKey(held: readonly Participant[]): string {
-  return held.map(place => `${place.side}:${place.position}`).join(',');
-}
-
-function landedAmong(battle: Battle, place: Participant, move: Move, targets: readonly Participant[]): Distribution<readonly Participant[]> {
-  let running: Distribution<readonly Participant[]> = certain([], placesKey);
-  for (const target of targets) {
-    running = flatMap(running, placesKey, hit => map(lands(battle, place, move, target), placesKey, landed => (landed ? [...hit, target] : hit)));
   }
   return running;
 }
@@ -160,7 +160,7 @@ function strikes(start: Battle, battle: Battle, place: Participant, move: Move, 
   const chain = interceptors(view);
   return flatMap(critical(start, place, move, target), executionKey, crit =>
     flatMap(damagesAt(start, place, move, {crit, typeMod}, target), executionKey, damage => {
-      const hit = struck(weakenedBattle(battle, view, move, {crit, typeMod}), target, enduring(chain, view, move, damage));
+      const hit = critAnswered(struck(weakenedBattle(battle, view, move, {crit, typeMod}), target, enduring(chain, view, move, damage)), place, target, move, crit);
       return strikes(start, hit, place, move, rest, crits + (crit ? 1 : 0));
     })
   );
@@ -175,16 +175,21 @@ function spreadHit(battle: Battle, place: Participant, move: Move, landed: reado
     flatMap(strikes(start, start, place, move, landed, 0), executionKey, hit => {
       const hits = landed.map(target => ({target, dealt: dealtTo(start, hit.battle, target)}));
       const total = hits.reduce((sum, {dealt}) => sum + dealt, 0);
-      const healed = hits.reduce((running, {dealt}) => drained(running, place, effects, dealt), hit.battle);
+      const healed = hits.reduce((running, {target, dealt}) => drained(running, place, effects, dealt, target), hit.battle);
       let running = certain(selfDropped(healed, place, effects), battleStateKey);
       for (const target of landed) running = flatMap(running, battleStateKey, next => secondaries(next, place, target, move));
       return map(
-        flatMap(running, battleStateKey, next => punishedAll(next, place, move, hits)),
+        flatMap(running, battleStateKey, next => punishedAll(next, place, move, hits, start)),
         executionKey,
         after => {
-          const done = restarted(withStanding(updated(after), []), 'hits');
-          const recoil = updated(recoiled(done, place, effects, total));
-          return {battle: selfRaised(tolled(recoil, place, effects, total), place, effects), landed: true};
+          const held = withheldBy(start, place, landed, move, 1);
+          const done = restarted(withStanding(updated(after, 'turn', held), []), 'hits');
+          const recoil = updated(recoiled(done, place, effects, total), 'turn', held);
+          const halved = hits.reduce(
+            (running, {target, dealt}) => recolored(halfway(running, place, target, move, dealt), place, target, move),
+            recoil
+          );
+          return {battle: selfRaised(tolled(halved, place, effects, total), place, effects), landed: true};
         }
       );
     }),
@@ -210,17 +215,32 @@ function spreadPerformed(battle: Battle, place: Participant, move: Move, targets
   stealsInSpread(battle, place, targets, move);
   const effects = selfEffects(move);
   if (failsToTry(battle, place, move)) return failed(battle, place, effects);
-  let tried = battle;
+  let tried = typeShifted(battle, place, move);
   const open: Participant[] = [];
   for (const target of targets) {
     const attempt = tryHit(tried, place, move, target);
     tried = attempt.battle;
     if (!attempt.stopped && !immuneByType(engagement(tried, place, target), move)) open.push(target);
   }
+  if (open.some(target => behindSubstitute(tried, place, target, move))) {
+    refuse(`"${move.name}" strikes a Substitute among several targets, which this does not model yet`);
+  }
   if (open.length === 0) return failed(tried, place, effects);
   return flatMap(landedAmong(tried, place, move, open), executionKey, landed =>
-    landed.length === 0 ? failed(tried, place, effects) : spreadHit(tried, place, move, landed, effects)
+    landed.length === 0 ? failed(tried, place, effects) : spreadHit(primed(tried, place, landed, move), place, move, landed, effects)
   );
+}
+
+function primed(battle: Battle, place: Participant, landed: readonly Participant[], move: Move): Battle {
+  let next = battle;
+  for (const target of landed) {
+    const view = engagement(next, place, target);
+    for (const {entry} of consultedBy(scope(next, place), 'self')) {
+      const shift = entry.sourcePrimaryHit?.(view, move) ?? null;
+      if (shift !== null) next = formeShifted(next, place, shift);
+    }
+  }
+  return next;
 }
 
 function delivered(
@@ -238,13 +258,7 @@ function delivered(
   }));
 }
 
-export const NO_EFFECT: readonly string[] = ['celebrate', 'holdhands', 'splash'];
-
 const PROTECT = 'protect' as ID;
-
-function disablesItself(move: Move): boolean {
-  return (move.flags as unknown as {readonly [flag: string]: number | undefined})['cantusetwice'] === 1;
-}
 
 function unmodelledEffect(battle: Battle, target: Participant, move: Move): string | null {
   const carried = carriedToTarget(move);
@@ -254,358 +268,16 @@ function unmodelledEffect(battle: Battle, target: Participant, move: Move): stri
   return declares(move, 'breaksProtect') && hasCondition(vitals.volatiles, PROTECT) ? 'breaksProtect' : null;
 }
 
-function settled(battle: Battle, landed: boolean): Distribution<Execution> {
-  return label(label(certain({battle, landed}, executionKey), 'hits', 0), 'crits', 0);
-}
-
-function boostMove(battle: Battle, place: Participant, move: Move, wanted: BoostTable): Distribution<Execution> {
-  const target = attacked(battle, place, move);
-  if (fainted(vitalsAt(battle, target))) return noTarget(battle);
-  const tried = tryHit(battle, place, move);
-  if (tried.stopped) return settled(tried.battle, false);
-  if (immuneToPowder(engagement(battle, place, target), move)) return settled(battle, false);
-  return flatMap(lands(battle, place, move), executionKey, landed => {
-    if (!landed) return settled(battle, false);
-    const shift = shifted(battle, place, target, move, wanted);
-    return settled(shift.battle, shift.moved);
-  });
-}
-
-function immuneToPowder(view: Engagement, move: Move): boolean {
-  if (move.flags['powder'] !== 1 || !acrossSides(view)) return false;
-  return typeBlocks(view.state.build.gen.num, POWDER, selfVitals(defending(view)).types);
-}
-
-function stateKey(state: {readonly [key: string]: ConditionScalar}): string {
-  return JSON.stringify(state);
-}
-
-function inflictMove(battle: Battle, place: Participant, move: Move, status: ID): Distribution<Execution> {
-  const target = attacked(battle, place, move);
-  if (fainted(vitalsAt(battle, target))) return noTarget(battle);
-  const tried = tryHit(battle, place, move);
-  if (tried.stopped) return settled(tried.battle, false);
-  const view = engagement(battle, place, target);
-  if (immuneByType(view, move) || immuneToPowder(view, move)) return settled(battle, false);
-  return flatMap(lands(battle, place, move), executionKey, landed => {
-    if (!landed || !takesStatus(view, move, status)) return settled(battle, false);
-    return flatMap(evenly(statusStates(battle.build.gen, status), stateKey), executionKey, state =>
-      settled(afflicted(battle, target, status, state, place, `the move "${move.name}"`), true)
-    );
-  });
-}
-
-type State = {readonly [key: string]: ConditionScalar};
-
-function stillToMove(battle: Battle, target: Participant, queued: Queued): boolean {
-  const pending = battle.active?.pending;
-  return pending === undefined ? queued === true : pending.some(place => samePlace(place, target));
-}
-
-function opening(battle: Battle, target: Participant, volatile: ID, state: State, queued: Queued): State {
-  return CONDITIONS[volatile]?.opens?.(scope(battle, target), state, stillToMove(battle, target, queued)) ?? state;
-}
-
-const RESTARTED: readonly string[] = ['helpinghand'];
-
-function volatileMove(battle: Battle, place: Participant, move: Move, volatile: ID, queued: Queued): Distribution<Execution> {
-  const target = attacked(battle, place, move);
-  if (fainted(vitalsAt(battle, target))) return noTarget(battle);
-  const tried = tryHit(battle, place, move);
-  if (tried.stopped) return settled(tried.battle, false);
-  if (RESTARTED.includes(volatile) && hasCondition(vitalsAt(battle, target).volatiles, volatile)) {
-    refuse(`the move "${move.name}" restarts "${volatile}" on a Pokemon that already has it, which this does not model`);
-  }
-  const view = engagement(battle, place, target);
-  if (immuneToPowder(view, move)) return settled(battle, false);
-  return flatMap(lands(battle, place, move), executionKey, landed => {
-    if (!landed || !takesVolatile(view, move, volatile)) return settled(battle, false);
-    const started = opened(battle, target, volatile);
-    return flatMap(evenly(volatileStates(started, volatile), stateKey), executionKey, state =>
-      settled(writeAt(started, borneAt('volatile', target), condition(volatile, opening(started, target, volatile, state, queued)), `the move "${move.name}"`), true)
-    );
-  });
-}
-
-type AbilityMove = {
-  readonly fails: (battle: Battle, user: Participant, target: Participant) => boolean;
-  readonly lands: (battle: Battle, user: Participant, target: Participant) => Battle | null;
-};
-
-function abilityOf(battle: Battle, place: Participant): Ability {
-  return vitalsAt(battle, place).ability;
-}
-
-function named(battle: Battle, id: string): Ability {
-  const ability = battle.build.gen.abilities.get(id);
-  if (ability === undefined) refuse(`this generation has no ability "${id}"`);
-  return ability;
-}
-
-function unsuppressable(battle: Battle, place: Participant): boolean {
-  return flagged(abilityOf(battle, place), 'cantsuppress');
-}
-
-function holdsAbility(battle: Battle, place: Participant, ...ids: readonly string[]): boolean {
-  return ids.includes(abilityOf(battle, place).id);
-}
-
-function sharing(battle: Battle, user: Participant, target: Participant): boolean {
-  return abilityOf(battle, user).id === abilityOf(battle, target).id;
-}
-
-function wokenBySeed(battle: Battle, target: Participant): Battle | null {
-  const set = abilitySet(battle, target, named(battle, 'insomnia'));
-  if (set === null) return null;
-  const status = vitalsAt(set, target).status;
-  return status !== null && status.id === SLEEP ? clearAt(set, borneAt('status', target), status.id, 'the move "Worry Seed"') : set;
-}
-
-function doodled(battle: Battle, user: Participant, target: Participant): Battle | null {
-  const copied = abilityOf(battle, target);
-  if (flagged(copied, 'failroleplay')) return null;
-  let next = battle;
-  let changed = false;
-  for (const place of places(battle)) {
-    if (place.side !== user.side || fainted(vitalsAt(next, place))) continue;
-    if (abilityOf(next, place).id === copied.id || unsuppressable(next, place)) continue;
-    const set = abilitySet(next, place, copied);
-    if (set === null) continue;
-    next = set;
-    changed = true;
-  }
-  return changed ? next : null;
-}
-
-export const ABILITY_MOVES: {readonly [id: string]: AbilityMove} = {
-  worryseed: {
-    fails: (battle, _user, target) => unsuppressable(battle, target) || holdsAbility(battle, target, 'truant', 'insomnia'),
-    lands: (battle, _user, target) => wokenBySeed(battle, target),
-  },
-  simplebeam: {
-    fails: (battle, _user, target) => unsuppressable(battle, target) || holdsAbility(battle, target, 'simple', 'truant'),
-    lands: (battle, _user, target) => abilitySet(battle, target, named(battle, 'simple')),
-  },
-  entrainment: {
-    fails: (battle, user, target) =>
-      sharing(battle, user, target) ||
-      unsuppressable(battle, target) ||
-      holdsAbility(battle, target, 'truant') ||
-      flagged(abilityOf(battle, user), 'noentrain'),
-    lands: (battle, user, target) => abilitySet(battle, target, abilityOf(battle, user)),
-  },
-  roleplay: {
-    fails: (battle, user, target) => sharing(battle, user, target) || flagged(abilityOf(battle, target), 'failroleplay') || unsuppressable(battle, user),
-    lands: (battle, user, target) => abilitySet(battle, user, abilityOf(battle, target)),
-  },
-  skillswap: {
-    fails: () => false,
-    lands: (battle, user, target) => abilitiesSwapped(battle, user, target),
-  },
-  doodle: {
-    fails: () => false,
-    lands: doodled,
-  },
-};
-
-function abilityMove(battle: Battle, place: Participant, move: Move, changing: AbilityMove): Distribution<Execution> {
-  const target = attacked(battle, place, move);
-  if (fainted(vitalsAt(battle, target))) return noTarget(battle);
-  const tried = tryHit(battle, place, move);
-  if (tried.stopped) return settled(tried.battle, false);
-  if (changing.fails(battle, place, target)) return settled(battle, false);
-  return flatMap(lands(battle, place, move), executionKey, landed => {
-    if (!landed) return settled(battle, false);
-    const after = changing.lands(battle, place, target);
-    return after === null ? settled(battle, false) : settled(after, true);
-  });
-}
-
-export const HAND_MODELLED: readonly string[] = ['junglehealing', 'magneticflux', 'afteryou', 'quash', 'instruct'];
-
-const QUEUE_ORDERS: {readonly [id: string]: number} = {afteryou: 3, quash: 201};
-
-const INSTRUCT = 'instruct';
-
-const INSTRUCTED_ORDER = 3;
-
-const UNREPEATABLE: readonly string[] = ['failinstruct', 'charge', 'recharge'];
-
-function queueMove(battle: Battle, place: Participant, move: Move, order: number): Distribution<Execution> {
-  const target = attacked(battle, place, move);
-  if (fainted(vitalsAt(battle, target))) return noTarget(battle);
-  const tried = tryHit(battle, place, move);
-  if (tried.stopped) return settled(tried.battle, false);
-  return flatMap(lands(battle, place, move), executionKey, landed => {
-    if (!landed || !doubles(battle) || !stillToMove(battle, target, null)) return settled(battle, false);
-    return settled(withReorder(battle, {slot: slotAt(battle, target), order, repeat: false}), true);
-  });
-}
-
-function instructMove(battle: Battle, place: Participant, move: Move): Distribution<Execution> {
-  const target = attacked(battle, place, move);
-  if (fainted(vitalsAt(battle, target))) return noTarget(battle);
-  const tried = tryHit(battle, place, move);
-  if (tried.stopped) return settled(tried.battle, false);
-  const slot = slotAt(battle, target);
-  if (!(battle.moved?.some(moved => sameSlot(moved, slot)) ?? false)) {
-    refuse(`the move "${move.name}" repeats its target's last move, and that move was used before the projection`);
-  }
-  const repeated = declaredMove(battle, target);
-  const flags = repeated.flags as unknown as {readonly [flag: string]: number | undefined};
-  const left = pp(vitalsAt(battle, target), actionAt(battle.commitment, target).slot);
-  return flatMap(lands(battle, place, move), executionKey, landed => {
-    if (!landed || UNREPEATABLE.some(flag => flags[flag] === 1) || left <= 0) return settled(battle, false);
-    return settled(withReorder(battle, {slot, order: INSTRUCTED_ORDER, repeat: true}), true);
-  });
-}
-
-const JUNGLE_HEALING = 'junglehealing';
-
-const MAGNETIC_FLUX = 'magneticflux';
-
-const FLUX: BoostTable = {def: 1, spd: 1};
-
-function healed(battle: Battle, target: Participant, share: Share): Battle {
-  const full = maxhp(buildAt(battle, target));
-  if (vitalsAt(battle, target).hp >= full) return battle;
-  return mended(battle, target, Math.round((full * share[0]) / share[1]));
-}
-
-function jungleHealed(battle: Battle, target: Participant, cause: string): Battle {
-  const mendedBattle = mended(battle, target, modify(maxhp(buildAt(battle, target)), 1, 4));
-  const status = vitalsAt(mendedBattle, target).status;
-  return status === null ? mendedBattle : clearAt(mendedBattle, borneAt('status', target), status.id, cause);
-}
-
-function healMove(battle: Battle, place: Participant, move: Move, share: Share): Distribution<Execution> {
-  const target = attacked(battle, place, move);
-  if (fainted(vitalsAt(battle, target))) return noTarget(battle);
-  const tried = tryHit(battle, place, move);
-  if (tried.stopped) return settled(tried.battle, false);
-  return flatMap(lands(battle, place, move), executionKey, landed => {
-    if (!landed) return settled(battle, false);
-    const after = healed(battle, target, share);
-    return settled(after, after !== battle);
-  });
-}
-
-function fluxMove(battle: Battle, place: Participant, move: Move): Distribution<Execution> {
-  const charged = places(battle).filter(held => held.side === place.side && !fainted(vitalsAt(battle, held)) && plusOrMinus(scope(battle, held)));
-  if (charged.length === 0) return settled(battle, false);
-  let next = battle;
-  let moved = false;
-  for (const held of charged) {
-    const shift = shifted(next, place, held, move, FLUX);
-    next = shift.battle;
-    moved = moved || shift.moved;
-  }
-  return settled(next, moved);
-}
-
-function affectedBy(battle: Battle, place: Participant, target: Participant, move: Move, queued: Queued): Distribution<Battle> {
-  const cause = `the move "${move.name}"`;
-  const wanted = boostingOf(move);
-  if (wanted !== null) return certain(shifted(battle, place, target, move, wanted).battle, battleStateKey);
-  const share = healingOf(move);
-  if (share !== null) return certain(healed(battle, target, share), battleStateKey);
-  if (move.id === JUNGLE_HEALING) return certain(jungleHealed(battle, target, cause), battleStateKey);
-  const view = engagement(battle, place, target);
-  const status = inflictingOf(move);
-  if (status !== null) {
-    if (!takesStatus(view, move, status)) return certain(battle, battleStateKey);
-    return map(evenly(statusStates(battle.build.gen, status), stateKey), battleStateKey, state => afflicted(battle, target, status, state, place, cause));
-  }
-  const volatile = volatilingOf(move);
-  if (volatile === null) refuse(`the status move "${move.name}" reaches more than one Pokemon with an effect this does not model yet`);
-  if (!takesVolatile(view, move, volatile)) return certain(battle, battleStateKey);
-  const started = opened(battle, target, volatile);
-  return map(evenly(volatileStates(started, volatile), stateKey), battleStateKey, state =>
-    writeAt(started, borneAt('volatile', target), condition(volatile, opening(started, target, volatile, state, queued)), cause)
-  );
-}
-
-function spreadStatus(battle: Battle, place: Participant, move: Move, targets: readonly Participant[], queued: Queued): Distribution<Execution> {
-  let tried = battle;
-  const open: Participant[] = [];
-  for (const target of targets) {
-    const attempt = tryHit(tried, place, move, target);
-    tried = attempt.battle;
-    const view = engagement(tried, place, target);
-    if (!attempt.stopped && !immuneByType(view, move) && !immuneToPowder(view, move)) open.push(target);
-  }
-  if (open.length === 0) return settled(tried, false);
-  return flatMap(landedAmong(tried, place, move, open), executionKey, landed => {
-    if (landed.length === 0) return settled(tried, false);
-    let running = certain(tried, battleStateKey);
-    for (const target of landed) running = flatMap(running, battleStateKey, next => affectedBy(next, place, target, move, queued));
-    return flatMap(running, executionKey, next => settled(next, true));
-  });
-}
-
-function stallMove(battle: Battle, place: Participant, move: Move, queued: Queued): Distribution<Execution> {
-  return flatMap(stalled(battle, place, move, queued), executionKey, stalling => settled(stalling.battle, stalling.held));
-}
-
-export const GUARDS: readonly string[] = ['wideguard', 'quickguard'];
-
-function guardMove(battle: Battle, place: Participant, move: Move, queued: Queued): Distribution<Execution> {
-  if (queued === null) refuse(`the move "${move.name}" fails if nothing moves after it, and in doubles what moves last is outside the projection`);
-  if (!queued) return settled(battle, false);
-  const setting = settingOf(move);
-  if (setting === null) refuse(`the move "${move.name}" names no side condition to set`);
-  const after = sets(battle, targeting(battle, place, move).at, move, setting, place);
-  if (after === null) refuse(`the move "${move.name}" is already up on its user's side, and whether a second one still raises the stall counter is not modelled`);
-  return settled(stallRaised(after, place, move), true);
-}
-
-function statusMove(battle: Battle, place: Participant, move: Move, queued: Queued): Distribution<Execution> {
-  if (move.stallingMove === true) return stallMove(battle, place, move, queued);
-  if (failsToTry(battle, place, move)) return settled(battle, false);
-  if (GUARDS.includes(move.id)) return guardMove(battle, place, move, queued);
-  if (move.id === ALLY_SWITCH) return flatMap(allySwitched(battle, place, move), executionKey, switching => settled(switching.battle, switching.swapped));
-  if (move.id === MAGNETIC_FLUX) return fluxMove(battle, place, move);
-  const order = QUEUE_ORDERS[move.id];
-  if (order !== undefined) return queueMove(battle, place, move, order);
-  if (move.id === INSTRUCT) return instructMove(battle, place, move);
-  const changing = ABILITY_MOVES[move.id];
-  if (changing !== undefined) return abilityMove(battle, place, move, changing);
-  const spread = struckBy(battle, place, move);
-  if (spread.length > 1) return spreadStatus(battle, place, move, spread, queued);
-  const crew = crewOf(battle, place, move);
-  if (crew.length > 0) return spreadStatus(battle, place, move, crew, queued);
-  const share = healingOf(move);
-  if (share !== null) return healMove(battle, place, move, share);
-  const at = targeting(battle, place, move).at;
-  const setting = settingOf(move);
-  if (setting !== null) {
-    const after = sets(battle, at, move, setting, place);
-    return after === null ? settled(battle, false) : settled(after, true);
-  }
-  const wanted = boostingOf(move);
-  if (wanted !== null) return boostMove(battle, place, move, wanted);
-  const inflicted = inflictingOf(move);
-  if (inflicted !== null) return inflictMove(battle, place, move, inflicted);
-  const volatile = volatilingOf(move);
-  if (volatile !== null) return volatileMove(battle, place, move, volatile, queued);
-  if (!NO_EFFECT.includes(move.id)) refuse(`the move "${move.name}" changes the battle in ways this does not model`);
-  return settled(battle, true);
-}
-
 function failed(battle: Battle, place: Participant, effects: SelfEffects): Distribution<Execution> {
   return settled(backlashed(battle, place, effects, false, 0), false);
 }
 
-function noTarget(battle: Battle): Distribution<Execution> {
-  return settled(battle, false);
-}
-
-function deductors(view: Engagement): readonly Participation[] {
+function deductors(view: Engagement): readonly Answering<'pp'>[] {
   return consultedIn(view, 'pp').map(({entry}) => entry);
 }
 
 export function ppCost(battle: Battle, place: Participant): number {
-  const move = declaredMove(battle, place);
+  const move = modified(battle, place, declaredMove(battle, place));
   let cost = 1;
   for (const pressured of targeting(battle, place, move).pressured) {
     const view = engagement(battle, place, pressured);
@@ -623,35 +295,233 @@ function spend(battle: Battle, place: Participant): Battle {
     refuse(`the move "${move.name}" has no pp left, and a Pokemon out of pp Struggles, which this does not model`);
   }
   const left = Math.max(0, remaining - ppCost(battle, place));
-  return withVitalsAt(battle, place, withPp(vitals, action.slot, left));
+  return withVitalsAt(battle, place, withLastMove(withPp(vitals, action.slot, left), declaredMove(battle, place).id));
 }
 
 const CHOICE_LOCK = 'choicelock' as ID;
 
+function abilityLocked(battle: Battle, place: Participant, move: Move): Battle {
+  const view = scope(battle, place);
+  if (move.id === STRUGGLE || !consultedBy(view, 'self').some(({site, entry}) => site === 'ability' && entry.locksAbility === true)) return battle;
+  const vitals = vitalsAt(battle, place);
+  const lock = vitals.abilityState['choiceLock'];
+  if (typeof lock === 'string' && lock !== '') return battle;
+  return withVitalsAt(battle, place, withAbilityState(vitals, {choiceLock: move.id}));
+}
+
+const STRUGGLE = 'struggle';
+
 function locked(battle: Battle, place: Participant, move: Move): Battle {
+  return itemLocked(abilityLocked(stanceTaken(battle, place, move), place, move), place, move);
+}
+
+function stanceTaken(battle: Battle, place: Participant, move: Move): Battle {
+  const view = scope(battle, place);
+  for (const {entry} of consultedBy(view, 'self')) {
+    const shift = entry.stance?.(view, move) ?? null;
+    if (shift !== null) return formeShifted(battle, place, shift);
+  }
+  return battle;
+}
+
+function itemLocked(battle: Battle, place: Participant, move: Move): Battle {
   const view = scope(battle, place);
   if (!consultedBy(view, 'self').some(({entry}) => entry.locksChoice?.(view, move) ?? false)) return battle;
   if (hasCondition(vitalsAt(battle, place).volatiles, CHOICE_LOCK)) return battle;
   return writeAt(battle, borneAt('volatile', place), condition(CHOICE_LOCK, {move: move.id}), `the move "${move.name}"`);
 }
 
-function used(battle: Battle, place: Participant, queued: Queued, pending: readonly Participant[]): Distribution<Execution> {
-  return flatMap(resolvedMoves(battle, place), executionKey, move => {
-    const active = withActive(locked(battle, place, move), {user: place, ignoresAbility: ignoresAbility(battle, place, move), standing: [], pending});
-    return map(performed(active, place, move, queued), executionKey, execution => ({
-      ...execution,
-      battle: copiesApplied(
-        withMoved(inherited(battle, knockedOut(battle, restarted(withoutActive(execution.battle), 'action'), place, move)), slotAt(battle, place))
-      ),
-    }));
+function expired(battle: Battle, place: Participant, move: Move): Battle {
+  const view = scope(battle, place);
+  return consultedBy(view, 'self')
+    .filter(({site, entry}) => site === 'volatile' && (entry.expires?.(view, move) ?? false))
+    .reduce((next, {id}) => clearAt(next, borneAt('volatile', place), id, `the move "${move.name}"`), battle);
+}
+
+const BOUNCED_AIMS: readonly string[] = ['normal', 'any', 'adjacentFoe', 'allAdjacentFoes', 'randomNormal'];
+
+function bouncedBy(battle: Battle, place: Participant, move: Move): Participant | null {
+  if (move.flags['reflectable'] !== 1) return null;
+  const bouncing = places(battle).filter(foe => {
+    if (foe.side === place.side || fainted(vitalsAt(battle, foe))) return false;
+    const view = engagement(battle, place, foe);
+    return consultedIn(view, 'hit').some(({role, entry}) => role === 'target' && (entry.bounces?.(view) ?? false));
+  });
+  const holder = bouncing[0];
+  if (holder === undefined) return null;
+  if (doubles(battle)) refuse(`"${move.name}" may bounce off Magic Bounce in doubles, where it lands depends on aims this does not track`);
+  if (move.target === 'foeSide') refuse(`"${move.name}" bounces off Magic Bounce onto its user's side, which this does not model`);
+  if (!BOUNCED_AIMS.includes(move.target)) return null;
+  const view = engagement(battle, place, holder);
+  const priority = priorityOf(battle, place, move);
+  if (consultedIn(view, 'hit').some(({entry}) => entry.shields?.(view, move, priority) ?? false)) return null;
+  return holder;
+}
+
+function bounced(battle: Battle, holder: Participant, move: Move): Distribution<Execution> {
+  const view = scope(battle, holder);
+  if (consultedBy(view, 'self').some(({entry}) => entry.locksChoice?.(view, move) ?? false)) {
+    refuse(`a choice item locks a Magic Bounce holder into the move it bounces, which this does not model`);
+  }
+  const original = battle.active;
+  const active = {user: holder, ignoresAbility: ignoresAbility(battle, holder, move), standing: [], pending: original?.pending ?? []};
+  return map(statusMove(withActive(battle, active), holder, move, false), executionKey, execution => ({
+    battle: original === undefined ? withoutActive(execution.battle) : withActive(execution.battle, original),
+    landed: false,
+  }));
+}
+
+function forbidden(battle: Battle, place: Participant, move: Move): boolean {
+  const view = scope(battle, place);
+  return consultedBy(view, 'prevent').some(({entry}) => entry.forbidsMove?.(view, move) ?? false);
+}
+
+function hitUpdated(execution: Execution, move: Move): Battle {
+  return move.category === 'Status' && execution.landed ? updated(execution.battle) : execution.battle;
+}
+
+function usedAs(battle: Battle, place: Participant, move: Move, queued: Queued, pending: readonly Participant[], external: boolean): Distribution<Execution> {
+  const active = withActive(locked(battle, place, move), {user: place, ignoresAbility: ignoresAbility(battle, place, move), standing: [], pending});
+  return map(performed(active, place, move, queued), executionKey, execution => {
+    const after = inherited(
+      battle,
+      knockedOut(battle, fallen(battle, restarted(withoutActive(expired(hitUpdated(execution, move), place, move)), 'action')), place, move)
+    );
+    return {...execution, battle: copiesApplied(external ? after : withMoved(after, slotAt(battle, place)))};
   });
 }
 
+function used(battle: Battle, place: Participant, queued: Queued, pending: readonly Participant[]): Distribution<Execution> {
+  return flatMap(resolvedMoves(battle, place), executionKey, move =>
+    flatMap(usedAs(battle, place, move, queued, pending, false), executionKey, execution => danced(battle, execution, place, move, queued, pending))
+  );
+}
+
+function dances(battle: Battle, place: Participant): boolean {
+  const view = scope(battle, place);
+  return consultedBy(view, 'copy').some(({entry}) => entry.dances === true);
+}
+
+function dancersAfter(battle: Battle, user: Participant): readonly Participant[] {
+  const dancers = places(battle).filter(held => !samePlace(held, user) && !fainted(vitalsAt(battle, held)) && dances(battle, held));
+  const speedOf = (held: Participant): number => buildAt(battle, held).stats.spe;
+  const ordered = [...dancers].sort((a, b) => speedOf(a) - speedOf(b));
+  for (let index = 1; index < ordered.length; index++) {
+    if (speedOf(ordered[index - 1]!) === speedOf(ordered[index]!)) {
+      refuse(`two Dancers with the same speed copy a dance in an order set by how long each has had the ability, which this does not track`);
+    }
+  }
+  return ordered;
+}
+
+function firstAim(battle: Battle, user: Participant, move: Move): Participant {
+  const at = targeting(battle, user, move).at;
+  if (at.kind !== 'slot') return user;
+  const declared = actionAt(battle.commitment, user).declaredTarget;
+  if (declared !== null && !samePlace(declared, at.place) && doubles(battle)) {
+    refuse(`"${move.name}" was drawn away from where it was aimed, and which of the two an ally Dancer copies it at is not modelled`);
+  }
+  return at.place;
+}
+
+const AIMED_AT_ONE: readonly string[] = ['normal', 'adjacentFoe', 'any'];
+
+function withAction(battle: Battle, place: Participant, action: Action): Battle {
+  const replaced = (side: readonly Action[], index: SideIndex): readonly Action[] =>
+    index === place.side ? side.map((held, position) => (position === place.position ? action : held)) : side;
+  return {...battle, commitment: [replaced(battle.commitment[0], 0), replaced(battle.commitment[1], 1)]};
+}
+
+function dancedBy(battle: Battle, dancer: Participant, user: Participant, aimed: Participant, move: Move, queued: Queued, pending: readonly Participant[]): Distribution<Battle> {
+  const base = battle.build.gen.moves.get(move.id);
+  if (base === undefined) throw new Error(`this generation has no move "${move.id}" to dance`);
+  const own = actionAt(battle.commitment, dancer);
+  const target = aimed.side !== dancer.side && user.side === dancer.side ? aimed : user;
+  const copying = withAction(battle, dancer, {kind: 'move', slot: own.slot, mega: false, declaredTarget: AIMED_AT_ONE.includes(base.target) ? target : null});
+  const restored = (after: Battle): Battle => withAction(after, dancer, own);
+  return flatMap(attempted(copying, dancer, base), battleStateKey, attempt => {
+    if (!attempt.acts) return certain(restored(fallen(copying, expired(attempt.battle, dancer, base))), battleStateKey);
+    return flatMap(resolvedFrom(attempt.battle, dancer, base), battleStateKey, danced =>
+      map(usedAs(attempt.battle, dancer, danced, queued, pending, true), battleStateKey, execution => restored(execution.battle))
+    );
+  });
+}
+
+function danced(
+  before: Battle,
+  execution: Execution,
+  user: Participant,
+  move: Move,
+  queued: Queued,
+  pending: readonly Participant[]
+): Distribution<Execution> {
+  if (move.flags['dance'] !== 1 || !execution.landed) return certain(execution, executionKey);
+  const dancers = dancersAfter(execution.battle, user);
+  if (dancers.length === 0) return certain(execution, executionKey);
+  const aimed = firstAim(before, user, move);
+  let running: Distribution<Battle> = certain(execution.battle, battleStateKey);
+  for (const dancer of dancers) {
+    running = flatMap(running, battleStateKey, next =>
+      wipedOut(next) || fainted(vitalsAt(next, dancer)) ? certain(next, battleStateKey) : dancedBy(next, dancer, user, aimed, move, queued, pending)
+    );
+  }
+  return map(running, executionKey, battle => ({battle, landed: execution.landed}));
+}
+
+function aimOf(battle: Battle, place: Participant, move: Move): Target {
+  const spread = struckBy(battle, place, move);
+  const last = spread[spread.length - 1];
+  return last === undefined ? targeting(battle, place, move).at : atSlot(last);
+}
+
+function heldBack(battle: Battle, place: Participant, move: Move): boolean {
+  const guards = places(battle)
+    .filter(foe => foe.side !== place.side && !fainted(vitalsAt(battle, foe)))
+    .flatMap(foe => {
+      const view = scope(battle, foe);
+      return consultedBy(view, 'prevent')
+        .filter(({entry}) => entry.forbidsFoeMove !== undefined)
+        .map(({entry}) => ({view, entry}));
+    });
+  if (guards.length === 0) return false;
+  const priority = priorityOf(battle, place, move);
+  const aimed = aimOf(battle, place, move);
+  return guards.some(({view, entry}) => entry.forbidsFoeMove?.(view, aimed, move, priority) ?? false);
+}
+
+function recolored(battle: Battle, place: Participant, target: Participant, move: Move): Battle {
+  if (samePlace(place, target) || suppressedBy(battle, place, move)) return battle;
+  const view = engagement(battle, place, target);
+  for (const {role, entry} of consultedIn(view, 'hit')) {
+    const type = role === 'target' ? (entry.recolors?.(view, move) ?? null) : null;
+    if (type !== null) return withVitalsAt(battle, target, {...vitalsAt(battle, target), types: [type]});
+  }
+  return battle;
+}
+
+function aimedAtFallen(battle: Battle, place: Participant, move: Move): boolean {
+  const at = targeting(battle, place, move).at;
+  return at.kind === 'slot' && !samePlace(at.place, place) && fainted(vitalsAt(battle, at.place));
+}
+
+function statusPrepared(battle: Battle, place: Participant, move: Move): Battle {
+  const shifted = typeShifted(battle, place, move);
+  if (shifted === battle) return battle;
+  if (move.id === ALLY_SWITCH) refuse(`Protean and Libero act on Ally Switch only if its counter lets it through, at a point this does not separate`);
+  if (preparesItself(move) || failsToTry(battle, place, move) || aimedAtFallen(battle, place, move)) return battle;
+  return shifted;
+}
+
 function performed(battle: Battle, place: Participant, move: Move, queued: Queued): Distribution<Execution> {
-  if (disablesItself(move)) refuse(`the move "${move.name}" cannot be used twice in a row, and this models no disabled move slot`);
-  if (move.category === 'Status') return statusMove(battle, place, move, queued);
+  if (heldBack(battle, place, move)) return settled(battle, false);
+  if (move.category === 'Status') {
+    const prepared = statusPrepared(battle, place, move);
+    const bouncer = bouncedBy(prepared, place, move);
+    return bouncer === null ? statusMove(prepared, place, move, queued) : bounced(prepared, bouncer, move);
+  }
   if (settingOf(move) !== null)
     refuse(`the move "${move.name}" sets something on a side or the field as well as dealing damage, which this does not model`);
+  if (forbidden(battle, place, move)) return settled(battle, false);
   const spread = struckBy(battle, place, move);
   if (spread.length > 1) return spreadPerformed(battle, place, move, spread);
   const target = attacked(battle, place, move);
@@ -660,15 +530,74 @@ function performed(battle: Battle, place: Participant, move: Move, queued: Queue
   if (carried !== null) refuse(`the move "${move.name}" also applies "${carried}" to its target, which this does not model`);
   const effects = selfEffects(move);
   if (failsToTry(battle, place, move)) return failed(battle, place, effects);
+  return strikesOne(typeShifted(battle, place, move), place, target, move, effects);
+}
+
+function balloonPopped(battle: Battle, target: Participant, attacker: Participant): Battle {
+  const view = engagement(battle, attacker, target);
+  const pops = consultedIn(view, 'damagingHit').some(({role, site, entry}) => role === 'target' && site === 'item' && entry.popsBehindSubstitute === true);
+  if (!pops) return battle;
+  return symbiotic(withVitalsAt(battle, target, {...vitalsAt(battle, target), item: null}), target);
+}
+
+function substituteStruck(
+  battle: Battle,
+  place: Participant,
+  target: Participant,
+  move: Move,
+  effects: SelfEffects,
+  declared: number
+): Distribution<Execution> {
+  if (declared > 1 || bonded(battle, place, move)) {
+    refuse(`"${move.name}" strikes a Substitute more than once, and what each later hit meets once it breaks is not modelled`);
+  }
+  const view = engagement(battle, place, target);
+  if (consultedIn(view, 'damage').some(({role, entry}) => role === 'target' && (entry.neutralizes?.(view, move) ?? false))) {
+    refuse(`a disguise behind a Substitute keeps itself out of the hit, which this does not model`);
+  }
+  const typeMod = typeModOf(battle, place, move, target);
+  const start = primed(battle, place, [target], move);
+  const cause = `the move "${move.name}"`;
+  return label(
+    flatMap(critical(battle, place, move), executionKey, crit =>
+      label(
+        map(damagesAt(battle, place, move, {crit, typeMod, substitute: true}), executionKey, damage => {
+          const held = getCondition(vitalsAt(start, target).volatiles, SUBSTITUTE);
+          const hp = held === undefined ? 0 : (counter(held, 'hp') ?? 0);
+          const absorbed = Math.min(damage, hp);
+          const where = borneAt('volatile', target);
+          const worn =
+            held === undefined || hp - absorbed <= 0
+              ? clearAt(start, where, SUBSTITUTE, cause)
+              : writeAt(start, where, condition(SUBSTITUTE, {...held.state, hp: hp - absorbed}), cause);
+          const drawn = drainedBySubstitute(recoiled(worn, place, effects, absorbed), place, effects, absorbed, target);
+          const settled = updated(selfDropped(balloonPopped(drawn, target, place), place, effects), 'turn', []);
+          const after = pilfered(tolled(settled, place, effects, 0), place, target, move);
+          return {battle: selfRaised(after, place, effects), landed: true};
+        }),
+        'crits',
+        crit ? 1 : 0
+      )
+    ),
+    'hits',
+    1
+  );
+}
+
+function strikesOne(battle: Battle, place: Participant, target: Participant, move: Move, effects: SelfEffects): Distribution<Execution> {
   const tried = tryHit(battle, place, move);
   if (tried.stopped) return failed(tried.battle, place, effects);
   if (immuneByType(engagement(battle, place, target), move)) return failed(battle, place, effects);
   return flatMap(lands(battle, place, move), executionKey, landed =>
     landed
       ? flatMap(declaredHits(battle, place, move), executionKey, declared =>
-          map(delivered(battle, place, target, move, declared, effects), executionKey, execution => {
+          behindSubstitute(battle, place, target, move)
+            ? substituteStruck(battle, place, target, move, effects, declared)
+            : map(delivered(primed(battle, place, [target], move), place, target, move, declared, effects), executionKey, execution => {
             const dealt = dealtTo(battle, execution.battle, target);
-            const picked = pickpocketed(updated(recoiled(execution.battle, place, effects, dealt)), place, target, move);
+            const held = withheldBy(battle, place, [target], move, declared);
+            const settled = updated(recoiled(execution.battle, place, effects, dealt), 'turn', held);
+            const picked = pickpocketed(recolored(halfway(settled, place, target, move, dealt), place, target, move), place, target, move);
             const after = pilfered(tolled(picked, place, effects, dealt), place, target, move);
             return {...execution, battle: selfRaised(after, place, effects)};
           })
@@ -686,6 +615,6 @@ export function executeMove(battle: Battle, place: Participant, queued: Queued =
 export function carriedOut(battle: Battle, place: Participant, queued: Queued, pending: readonly Participant[] = []): Distribution<Execution> {
   const declared = declaredMove(battle, place);
   return flatMap(attempted(battle, place, declared), executionKey, attempt =>
-    attempt.acts ? used(spend(attempt.battle, place), place, queued, pending) : settled(attempt.battle, false)
+    attempt.acts ? used(spend(attempt.battle, place), place, queued, pending) : settled(fallen(battle, expired(attempt.battle, place, declared)), false)
   );
 }

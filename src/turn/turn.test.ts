@@ -4,7 +4,8 @@ import type {BattleSpec, PokemonSpec} from '../spec';
 import {support} from '../probability';
 import {participant, vitalsAt} from '../state';
 import {turnDifference} from '../test/comparison';
-import {NO_EFFECT, executeMove} from './execute';
+import {executeMove} from './execute';
+import {NO_EFFECT} from './statusmoves';
 import {projectTurn} from './turn';
 
 const P1 = participant(0, 0);

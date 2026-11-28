@@ -1,6 +1,7 @@
 import type {ID, Move} from '@pkmn/data';
-import {attacking, chained, defending, grounded, pseudoWeather, selfBuild, selfVitals, terrain} from '../mechanics';
+import {COMATOSE, attacking, chained, consultedBy, defending, grounded, hasAbility, pseudoWeather, selfBuild, selfVitals, terrain} from '../mechanics';
 import type {Adjustment, Engagement, Scope} from '../mechanics';
+import {refuse} from '../refuse';
 import {BOOST_IDS} from '../state';
 import {statSpeed} from './speed';
 
@@ -27,7 +28,7 @@ function chainedWhen(numerator: number, when: (view: Engagement, typeMod: number
 }
 
 function statused(view: Scope): boolean {
-  return selfVitals(view).status !== null;
+  return selfVitals(view).status !== null || hasAbility(view, COMATOSE);
 }
 
 function poisoned(view: Scope): boolean {
@@ -65,7 +66,10 @@ function squeezed(top: number) {
 }
 
 function weightOf(view: Scope): number {
-  return Math.max(1, Math.round(selfBuild(view).species.weightkg * 10));
+  const changers = consultedBy(view, 'weight').filter(({entry}) => entry.weighs !== undefined);
+  if (changers.length > 1) refuse(`${changers.length} effects change ${selfBuild(view).species.name}'s weight, and the order they apply in is not modelled`);
+  const base = Math.round(selfBuild(view).species.weightkg * 10);
+  return Math.max(1, changers.reduce((weight, {entry}) => entry.weighs?.(view, weight) ?? weight, base));
 }
 
 function byTargetWeight(view: Engagement): number {

@@ -1,9 +1,9 @@
 import type {ID, Move, Specie} from '@pkmn/data';
-import {ABILITIES as MECHANIC_ABILITIES, CONDITIONS, ITEMS as MECHANIC_ITEMS, typeBlocks} from '../mechanics';
+import {ABILITIES as MECHANIC_ABILITIES, CONDITIONS, ITEMS as MECHANIC_ITEMS, STRONG_WEATHERS, typeBlocks} from '../mechanics';
 import type {BattleSpec, ConditionSpec, FieldSpec, PokemonSpec, SideSpec} from '../spec';
 import {resolve} from '../spec';
 import {participant} from '../state';
-import {executeMove} from '../turn';
+import {actsOnStart, executeMove} from '../turn';
 import {gen} from './dex';
 import {SCENARIOS, settledEntries, settledPlacements, type Placement, type Site} from './scenarios';
 
@@ -94,7 +94,7 @@ export const SPECIES: readonly Specie[] = spread([...gen.species].filter(usable)
 
 function firesOnEntry(id: string): boolean {
   const entry = MECHANIC_ABILITIES[id];
-  return entry?.startsWeather !== undefined || entry?.startsTerrain !== undefined;
+  return entry !== undefined && (actsOnStart(entry) || entry.oncePerBattle === true || entry.transformsOnEntry === true);
 }
 
 export const ABILITIES: readonly string[] = settledEntries('ability').filter(
@@ -105,7 +105,12 @@ export const ITEMS: readonly string[] = settledEntries('item').filter(
   id => MECHANIC_ITEMS[id]?.unreviewed === undefined && SCENARIOS['item']?.[id]?.paired === undefined
 );
 
-export const PLACEMENTS: readonly Placement[] = settledPlacements().filter(placement => CONDITIONS[placement.id]?.unreviewed === undefined);
+export const PLACEMENTS: readonly Placement[] = settledPlacements().filter(
+  placement =>
+    CONDITIONS[placement.id]?.unreviewed === undefined &&
+    !STRONG_WEATHERS.includes(placement.id as ID) &&
+    SCENARIOS['condition']?.[placement.id]?.paired === undefined
+);
 
 function hits(move: Move, target: Specie): boolean {
   const chart = gen.types.get(move.type);
@@ -140,6 +145,12 @@ function settles(species: Specie, placement: Placement): boolean {
 
 const TOLERANT: readonly string[] = ABILITIES.filter(id => MECHANIC_ABILITIES[id]?.blocksStatus === undefined);
 
+const IDLE_AT_END: readonly string[] = ABILITIES.filter(id => MECHANIC_ABILITIES[id]?.residual === undefined);
+
+function countsDown(placements: readonly Placement[]): boolean {
+  return placements.some(placement => CONDITIONS[placement.id]?.faintsAtEnd === true);
+}
+
 function strata<T>(options: readonly T[], turn: number): T {
   return options[((turn % options.length) + options.length) % options.length]!;
 }
@@ -149,7 +160,8 @@ function member(next: () => number, species: Specie, borneHere: readonly Placeme
   const status = borne(placements, 'status')[0];
   const volatiles = borne(placements, 'volatile');
   const open = quiet ? MUTE_ABILITIES : ABILITIES;
-  const abilities = status === undefined ? open : open.filter(id => TOLERANT.includes(id));
+  const tolerated = status === undefined ? open : open.filter(id => TOLERANT.includes(id));
+  const abilities = countsDown(placements) ? tolerated.filter(id => IDLE_AT_END.includes(id)) : tolerated;
   return {
     species: species.name,
     ability: strata(abilities, turn),

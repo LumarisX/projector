@@ -1,14 +1,16 @@
 import type {ID, Move} from '@pkmn/data';
-import {consultedBy, engagement, scope, truncate, unselectableByRule} from '../mechanics';
-import type {ConditionFields, Interference, Participation, Site} from '../mechanics';
+import {consultedBy, engagement, scope, storedStat, truncate, unselectableByRule, usedTwiceInARow} from '../mechanics';
+import type {Answering, ConditionFields, Interference, Site} from '../mechanics';
 import type {Distribution} from '../probability';
 import {branch, certain, evenly, flatMap, map} from '../probability';
 import {refuse} from '../refuse';
 import type {Battle, Participant, Where} from '../state';
-import {actionAt, borneAt, buildAt, clearAt, condition, pp, readAt, vitalsAt, vitalsKey, writeAt} from '../state';
+import {actionAt, borneAt, buildAt, clearAt, condition, fresh, hasCondition, pp, readAt, vitalsAt, vitalsKey, writeAt} from '../state';
 import {damageKey} from './damage';
 import {endured, struck} from './endure';
 import {boosted} from './speed';
+import {shifted} from './boosts';
+import {holdsHealingBerry} from './update';
 
 const ROLLS = 16;
 
@@ -24,7 +26,7 @@ export function attemptKey(attempt: Attempt): string {
 export type Interferer = {
   readonly id: ID;
   readonly site: Site;
-  readonly entry: Participation;
+  readonly entry: Answering<'prevent'>;
   readonly priority: number;
 };
 
@@ -77,8 +79,9 @@ function cleared(battle: Battle, place: Participant, interferer: Interferer): Ba
 export function confusionDamages(battle: Battle, place: Participant, power: number): Distribution<number> {
   const build = buildAt(battle, place);
   const vitals = vitalsAt(battle, place);
-  const attack = boosted(build.stats.atk, vitals.boosts.atk);
-  const defense = boosted(build.stats.def, vitals.boosts.def);
+  const view = scope(battle, place);
+  const attack = boosted(storedStat(view, 'atk'), vitals.boosts.atk);
+  const defense = boosted(storedStat(view, 'def'), vitals.boosts.def);
   const base = truncate(truncate(truncate(truncate((2 * build.level) / 5 + 2) * power * attack) / defense) / 50) + 2;
   const capped = truncate(base, 16);
   const damages: number[] = [];
@@ -87,6 +90,9 @@ export function confusionDamages(battle: Battle, place: Participant, power: numb
 }
 
 function hurt(battle: Battle, place: Participant, power: number): Distribution<Attempt> {
+  if (holdsHealingBerry(battle, place)) {
+    refuse(`hurting itself in confusion leaves ${buildAt(battle, place).species.name}'s healing berry held back until a later point this does not track`);
+  }
   const view = engagement(battle, place, place);
   return map(confusionDamages(battle, place, power), attemptKey, damage => ({
     battle: struck(battle, place, endured(view, null, damage)),
@@ -94,13 +100,29 @@ function hurt(battle: Battle, place: Participant, power: number): Distribution<A
   }));
 }
 
+function marked(battle: Battle, place: Participant, effect: Interference): Battle {
+  const mark = effect.marks;
+  if (mark === undefined || hasCondition(vitalsAt(battle, place).volatiles, mark.id) === mark.present) return battle;
+  const where = borneAt('volatile', place);
+  return mark.present ? writeAt(battle, where, fresh(battle.build.gen, mark.id), BEFORE_MOVE) : clearAt(battle, where, mark.id, BEFORE_MOVE);
+}
+
+function flinched(battle: Battle, place: Participant): Battle {
+  const view = scope(battle, place);
+  return consultedBy(view, 'prevent').reduce(
+    (next, {id, entry}) => (entry.flinchBoost === undefined ? next : shifted(next, place, place, null, entry.flinchBoost, false, id).battle),
+    battle
+  );
+}
+
 function interfered(battle: Battle, place: Participant, interferer: Interferer, effect: Interference): Distribution<Attempt> {
-  const written = effect.state === undefined ? battle : rewritten(battle, place, interferer, effect.state);
+  const written = marked(effect.state === undefined ? battle : rewritten(battle, place, interferer, effect.state), place, effect);
   const [stops, outOf] = effect.stops;
   const acts = outOf - stops;
   if (stops < 0 || acts < 0) refuse(`"${interferer.id}" declared a chance of ${stops} in ${outOf}, which is not a chance`);
+  const halted = effect.flinches === true ? flinched(written, place) : written;
   const stopped = (): Distribution<Attempt> =>
-    effect.hurts === undefined ? certain({battle: written, acts: false}, attemptKey) : hurt(written, place, effect.hurts);
+    effect.hurts === undefined ? certain({battle: halted, acts: false}, attemptKey) : hurt(halted, place, effect.hurts);
   const proceeding = (): Distribution<Attempt> => {
     const next = effect.ends === true ? cleared(written, place, interferer) : written;
     return certain({battle: next, acts: true}, attemptKey);
@@ -126,6 +148,9 @@ export function chosen(battle: Battle, place: Participant, move: Move): void {
   }
   if (unselectableByRule(battle.build.gen, move, vitalsAt(battle, place).activeTurns)) {
     refuse(`"${move.name}" can be chosen only on its user's first turn out under these rules, which this refuses rather than answering anyway`);
+  }
+  if (usedTwiceInARow(move, vitalsAt(battle, place).lastMove)) {
+    refuse(`a Pokemon that just used "${move.name}" could not have chosen it again, which this refuses rather than answering anyway`);
   }
   const view = scope(battle, place);
   for (const interferer of interferers(battle, place)) {

@@ -29,12 +29,14 @@ export const CALLING: readonly string[] = ['copycat', 'metronome', 'sleeptalk'];
 export const MODELLED_HANDLERS: readonly string[] = [
   'afteryou',
   'allyswitch',
+  'attract',
   'barbbarrage',
   'blizzard',
   'brine',
   'celebrate',
   'collisioncourse',
   'detect',
+  'disable',
   'doodle',
   'electrodrift',
   'entrainment',
@@ -56,6 +58,7 @@ export const MODELLED_HANDLERS: readonly string[] = [
   'jumpkick',
   'lowkick',
   'magneticflux',
+  'perishsong',
   'protect',
   'psyblade',
   'quash',
@@ -75,7 +78,6 @@ export const MODELLED_HANDLERS: readonly string[] = [
 
 export const SCRIPTED: readonly string[] = [
   'acupressure',
-  'attract',
   'aurawheel',
   'auroraveil',
   'axekick',
@@ -106,7 +108,6 @@ export const SCRIPTED: readonly string[] = [
   'defog',
   'destinybond',
   'dig',
-  'disable',
   'dive',
   'doomdesire',
   'doubleshock',
@@ -172,7 +173,6 @@ export const SCRIPTED: readonly string[] = [
   'orderup',
   'painsplit',
   'partingshot',
-  'perishsong',
   'phantomforce',
   'photongeyser',
   'pluck',
@@ -252,7 +252,10 @@ export function declaredMove(battle: Battle, place: Participant): Move {
 }
 
 export function resolvedMoves(battle: Battle, place: Participant): Distribution<Move> {
-  const move = declaredMove(battle, place);
+  return resolvedFrom(battle, place, declaredMove(battle, place));
+}
+
+export function resolvedFrom(battle: Battle, place: Participant, move: Move): Distribution<Move> {
   if (CALLING.includes(move.id)) refuse(`the move "${move.name}" uses another move drawn at runtime, which is permanently outside what this models`);
   if (SELF_DAMAGING.includes(move.id)) refuse(`the move "${move.name}" works out the damage it deals, which this does not model`);
   if (RANDOM_RESOLUTION.includes(move.id)) refuse(`the move "${move.name}" decides at random what it does, which this does not model`);

@@ -1,6 +1,6 @@
 import type {ID, Move} from '@pkmn/data';
 import {chain, consultedIn, engagement, modify, truncate} from '../mechanics';
-import type {AccuracyHook, Consulted, Engagement, Participation, Role} from '../mechanics';
+import type {AccuracyHook, Answering, Consulted, Engagement, Role} from '../mechanics';
 import type {Distribution} from '../probability';
 import {branch, certain} from '../probability';
 import {refuse} from '../refuse';
@@ -20,7 +20,7 @@ export function consultedForAccuracy(view: Engagement): readonly Consulted[] {
   return [...consultedIn(view, 'accuracy')].sort((a, b) => (b.entry.accuracyOrder ?? 0) - (a.entry.accuracyOrder ?? 0));
 }
 
-function watchedBy(view: Engagement, role: Role): readonly Participation[] {
+function watchedBy(view: Engagement, role: Role): readonly Answering<'accuracy'>[] {
   return consultedIn(view, 'accuracy')
     .filter(consulted => consulted.role === role)
     .map(({entry}) => entry);
@@ -66,11 +66,11 @@ function modified(view: Engagement, move: Move, accuracy: number): number {
   return modifier === 1 ? value : modify(value, modifier);
 }
 
-function ignoresBoosts(entries: readonly Participation[], view: Engagement): boolean {
+function ignoresBoosts(entries: readonly Answering<'accuracy'>[], view: Engagement): boolean {
   return entries.some(entry => entry.ignoresBoosts?.(view) ?? false);
 }
 
-function ignoresEvasion(entries: readonly Participation[], view: Engagement, move: Move): boolean {
+function ignoresEvasion(entries: readonly Answering<'accuracy'>[], view: Engagement, move: Move): boolean {
   return entries.some(entry => entry.ignoresEvasion?.(view, move) ?? false);
 }
 

@@ -3,6 +3,7 @@ import {consultedBy, consultedIn, engagement, scope} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
 import {buildAt, fainted, vitalsAt, withVitalsAt} from '../state';
+import {unburdened} from './unburden';
 
 type Fields = {readonly [field: string]: unknown};
 
@@ -49,15 +50,22 @@ export function takeable(gen: Generation, item: Item, holder: Specie, taker: Spe
   return true;
 }
 
-export function taken(battle: Battle, from: Participant, to: Participant, taker: Participant | null = to): Battle {
-  const item = vitalsAt(battle, from).item;
-  if (item === null || fainted(vitalsAt(battle, to)) || vitalsAt(battle, to).item !== null) return battle;
+function keptBy(battle: Battle, from: Participant, taker: Participant | null): boolean {
+  const view = scope(battle, from);
+  return consultedBy(view, 'take').some(({entry}) => entry.keepsItem?.(view, taker) ?? false);
+}
+
+export function taken(held: Battle, from: Participant, to: Participant, taker: Participant | null = to): Battle {
+  const item = vitalsAt(held, from).item;
+  if (item === null || fainted(vitalsAt(held, to)) || vitalsAt(held, to).item !== null) return held;
+  if (keptBy(held, from, taker)) return held;
+  const battle = unburdened(held, from);
   if (!takeable(battle.build.gen, item, buildAt(battle, from).species, taker === null ? null : buildAt(battle, taker).species)) return battle;
   const emptied = withVitalsAt(battle, from, {...vitalsAt(battle, from), item: null});
   return withVitalsAt(emptied, to, {...vitalsAt(emptied, to), item});
 }
 
-function suppressedBy(battle: Battle, place: Participant, move: Move): boolean {
+export function suppressedBy(battle: Battle, place: Participant, move: Move): boolean {
   const view = scope(battle, place);
   return consultedBy(view, 'self').some(({entry}) => entry.suppressesBacklash?.(view, move) ?? false);
 }

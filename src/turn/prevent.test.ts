@@ -139,7 +139,7 @@ describe('a condition that starts in more than one state has to be spelled out',
 });
 
 describe('the list of things that can stop a move is derived from the dex, not remembered', () => {
-  const NAMES = ['onBeforeMove', 'onDisableMove'];
+  const NAMES = ['onBeforeMove', 'onDisableMove', 'onTryMove', 'onFoeTryMove', 'onFlinch'];
 
   function scanned(table: Table, lookup: (id: string) => object | undefined): readonly string[] {
     return Object.keys(table)

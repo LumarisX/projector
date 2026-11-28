@@ -5,6 +5,7 @@ export type MoveAction = {
   readonly slot: number;
   readonly declaredTarget: Participant | null;
   readonly mega: boolean;
+  readonly followed?: Participant;
 };
 
 export type Action = MoveAction;

@@ -1,4 +1,4 @@
-export {ABILITIES} from './abilities';
+export {ABILITIES, COMATOSE, INTIMIDATE, MIRROR_ARMOR, windShelters} from './abilities';
 
 export {chain, modify, truncate} from './arithmetic';
 
@@ -6,16 +6,21 @@ export {CONDITIONS} from './conditions';
 
 export {BORNE, CONSULTED, FIELD, SIDE, consultedBy, consultedIn, tableFor, type Consultation, type Consulted, type Role, type Site} from './consult';
 
+export {FIELDS, declaredHooks, type Answering, type FieldName, type FieldsOf} from './fields';
+
 export {
   ALWAYS,
+  AWAITED,
   HOOKS,
   INERT,
+  awaiting,
+  governedBy,
+  type Awaited,
   LAST_ORDER,
   NEVER,
   afterwards,
   chained,
   damages,
-  declaredHooks,
   fixed,
   heals,
   heldOnlyToEvolve,
@@ -29,7 +34,9 @@ export {
   type AnswersBoostHook,
   type BlocksBoostHook,
   type ChangesBoostHook,
+  type BoostCause,
   type BoostTable,
+  type TerrainTypesHook,
   type Backlash,
   type BacklashHook,
   type BasePowerHook,
@@ -44,6 +51,7 @@ export {
   type Retort,
   type DeductPPHook,
   type Endurance,
+  type FormeShift,
   type DamageStat,
   type DefensiveStat,
   type Landing,
@@ -59,6 +67,7 @@ export {
   type DeclaresHook,
   type DisablesHook,
   type Interference,
+  type Opening,
   type PreventHook,
   type HitDeclaration,
   type HitsHook,
@@ -124,6 +133,7 @@ export {
   SLEEP,
   SNOW,
   STATUS_IDS,
+  STRONG_WEATHERS,
   SUN,
   TOXIC,
   openingStates,
@@ -136,20 +146,27 @@ export {
   acrossSides,
   attacking,
   defending,
+  ENDING,
   engagement,
   foeConditions,
   grounded,
   hasAbility,
+  powderProof,
   plusOrMinus,
   holds,
   ignoringAbility,
+  itemIgnored,
+  defencesSwapped,
+  storedStat,
+  commanding,
+  wields,
   ownConditions,
   pseudoWeather,
-  reawakened,
   scope,
   selfBuild,
   selfDirected,
   selfVitals,
+  stillStanding,
   suppressed,
   terrain,
   weather,
@@ -158,4 +175,4 @@ export {
   type Scope,
 } from './scope';
 
-export {CHAMPIONS_LEVEL, championsStat, firstTurnOut, maxPPFor, playsChampions, rulesOf, statsFor, unselectableByRule, type Rules} from './rules';
+export {CHAMPIONS_LEVEL, championsStat, firstTurnOut, maxPPFor, playsChampions, rulesOf, statsFor, unselectableByRule, usedTwiceInARow, type Rules} from './rules';

@@ -1,7 +1,7 @@
 import {toID} from '@pkmn/data';
 import type {BattleSpec, ConditionSpec, FieldSpec, PokemonSpec, SideSpec} from '../spec';
 import {CONTROL_MOD, CONTROL_SPECIES, controlGen} from './control';
-import {futureGen, gen} from './dex';
+import {capGen, futureGen, gen, pastGen} from './dex';
 
 const NEUTRAL = 'Natural Cure';
 
@@ -107,15 +107,18 @@ function lags(holder: Member): BattleSpec {
   return battle(side(MID, 'Tackle', holder), side(SLOW, 'Tackle', {hp: 1}));
 }
 
-function unreviewed(id: string): string {
-  return `"${id}" has not been reviewed`;
-}
 
 const DISABLED = 'could not have chosen';
 
-const CURED = 'does not model the cure';
-
-const ENTERED = 'the oracle cannot build a battle in which an entry ability has not already fired';
+function embodiedAsGasEnds(species: string, ability: string, teraType: string): BattleSpec {
+  return battle(side(species, 'Tackle', {ability, teraType, terastallized: true}), {
+    team: [
+      {species: 'Weezing-Galar', ability: 'Neutralizing Gas', hp: 1},
+      {species: MID, ability: NEUTRAL, moves: ['Splash']},
+    ],
+    action: 'Splash',
+  });
+}
 
 const PARADOX_PAIRED =
   'reads its weather or terrain and Booster Energy, and the oracle fires those before it applies boosts, so it is compared in src/test/paradox.test.ts rather than scattered';
@@ -130,6 +133,70 @@ function knocksOutWith(ability: string, move = 'Tackle'): BattleSpec {
   });
 }
 
+function swapsInto(entering: string, holder: string): BattleSpec {
+  return battle(side(FAST, 'Skill Swap', {ability: entering}), side(SLOW, 'Splash', {ability: holder}));
+}
+
+function handedOver(entering: string, field: FieldSpec): BattleSpec {
+  return battle(side(FAST, 'Skill Swap', {ability: entering}), side(SLOW, 'Splash'), field);
+}
+
+function alliedSwap(entering: string, partner: Member): BattleSpec {
+  return {
+    gen,
+    gameType: 'doubles',
+    p1: {
+      team: [
+        {species: FAST, ability: entering},
+        {species: MID, ability: NEUTRAL},
+      ],
+      active: [0, 1],
+      action: [{move: 'Skill Swap', target: {side: 1, position: 0}}, 'Splash'],
+    },
+    p2: {
+      team: [
+        {species: SLOW, ability: NEUTRAL},
+        {species: 'Snorlax', ability: NEUTRAL, ...partner},
+      ],
+      active: [0, 1],
+      action: ['Splash', 'Splash'],
+    },
+  };
+}
+
+function benchedBehind(ability: string): BattleSpec {
+  return battle(side(FAST, 'Tackle'), {
+    team: [
+      {species: SLOW, ability},
+      {species: MID, ability: NEUTRAL, moves: ['Splash']},
+    ],
+    action: 'Splash',
+  });
+}
+
+function drawnAway(move: string, holder: string, drawer: Member, drawerAction = 'Splash'): BattleSpec {
+  return {
+    gen,
+    gameType: 'doubles',
+    p1: {
+      team: [
+        {species: FAST, ability: holder},
+        {species: MID, ability: NEUTRAL},
+      ],
+      active: [0, 1],
+      action: [{move, target: {side: 1, position: 1}}, 'Splash'],
+    },
+    p2: {
+      team: [
+        {species: SLOW, ability: NEUTRAL, ...drawer},
+        {species: 'Snorlax', ability: NEUTRAL},
+      ],
+      active: [0, 1],
+      action: [drawerAction, 'Splash'],
+    },
+  };
+}
+
 const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   adaptability: {spec: attacks('Dragon Claw', {ability: 'Adaptability'})},
   aftermath: {spec: attacked('Tackle', {ability: 'Aftermath', hp: 1})},
@@ -141,7 +208,7 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   aromaveil: {spec: attacked('Taunt', {ability: 'Aroma Veil'})},
   flowergift: {
     spec: attacks('Tackle', {ability: 'Flower Gift'}, {}, {weather: 'sunnyday'}),
-    inert: 'does anything only for a Cherrim, and neither gen 9 nor Champions has one',
+    inert: 'does anything only for a Cherrim, which src/test/formes.test.ts compares in a generation with past species',
   },
   flowerveil: {spec: attacked('Growl', {species: 'Rillaboom', ability: 'Flower Veil'})},
   plus: {spec: attacks('Surf', {ability: 'Plus'}), inert: 'needs a partner with Plus or Minus, which src/test/allies.test.ts compares'},
@@ -162,21 +229,21 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   fullmetalbody: {spec: attacked('Growl', {ability: 'Full Metal Body'})},
   galewings: {spec: jumps('Wing Attack', {ability: 'Gale Wings'})},
   guts: {spec: attacks('Tackle', {ability: 'Guts', status: 'brn'})},
-  healer: {spec: attacks('Tackle', {ability: 'Healer'}), refuses: unreviewed('healer')},
+  healer: {spec: attacks('Tackle', {ability: 'Healer'}), inert: 'cures only a partner, which src/test/residuals.test.ts compares'},
   hugepower: {spec: attacks('Tackle', {ability: 'Huge Power'})},
   hustle: {spec: attacks('Tackle', {ability: 'Hustle'})},
   hypercutter: {spec: attacked('Growl', {ability: 'Hyper Cutter'})},
   illuminate: {spec: attacks('Megahorn', {ability: 'Illuminate'}, {boosts: {evasion: 2}})},
   immunity: {spec: attacked('Poison Jab', {ability: 'Immunity'})},
-  infiltrator: {spec: attacks('Tackle', {ability: 'Infiltrator'}), refuses: unreviewed('infiltrator')},
-  innerfocus: {spec: attacks('Tackle', {ability: 'Inner Focus'}), inert: 'declines only Intimidate, which needs a switch'},
+  infiltrator: {spec: battle(side(FAST, 'Tackle', {ability: 'Infiltrator'}), side(SLOW, 'Splash', {}, ['reflect']))},
+  innerfocus: {spec: swapsInto('Intimidate', 'Inner Focus')},
   insomnia: {spec: attacked('Spore', {ability: 'Insomnia'})},
-  intimidate: {awaits: 'the oracle cannot build a battle in which an entry ability has not already fired'},
+  intimidate: {spec: battle(side(FAST, 'Skill Swap', {ability: 'Intimidate'}), side(SLOW, 'Splash', {boosts: {atk: -1}}))},
   ironbarbs: {spec: attacked('Tackle', {ability: 'Iron Barbs'})},
   keeneye: {spec: attacked('Sand Attack', {ability: 'Keen Eye'})},
   ironfist: {spec: attacks('Mach Punch', {ability: 'Iron Fist'})},
   levitate: {spec: attacked('Earthquake', {ability: 'Levitate'})},
-  libero: {spec: attacks('Tackle', {ability: 'Libero'}), refuses: unreviewed('libero')},
+  libero: {spec: attacks('Tackle', {ability: 'Libero'})},
   limber: {spec: attacked('Body Slam', {ability: 'Limber'})},
   magicguard: {spec: attacks('Tackle', {ability: 'Magic Guard', status: 'brn'})},
   magnetpull: {spec: attacks('Tackle', {ability: 'Magnet Pull'}), inert: 'traps a foe, and nothing switches'},
@@ -184,6 +251,7 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   mindseye: {spec: attacked('Sand Attack', {ability: "Mind's Eye"})},
   moxie: {spec: knocksOutWith('Moxie')},
   beastboost: {spec: knocksOutWith('Beast Boost')},
+  eelevate: {spec: {...knocksOutWith('Eelevate'), gen: futureGen}},
   analytic: {spec: battle(side(SLOW, 'Dragon Claw', {ability: 'Analytic'}), side(FAST, 'Splash'))},
   rivalry: {spec: attacks('Tackle', {ability: 'Rivalry', gender: 'M'}, {gender: 'F'})},
   stakeout: {spec: attacks('Tackle', {ability: 'Stakeout'}), inert: 'boosts against a Pokemon that came in this turn, and nothing switches'},
@@ -210,33 +278,33 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   owntempo: {spec: attacked('Confuse Ray', {ability: 'Own Tempo'})},
   prankster: {spec: jumps('Growl', {ability: 'Prankster'})},
   pressure: {spec: attacked('Tackle', {ability: 'Pressure'})},
-  protean: {spec: attacks('Tackle', {ability: 'Protean'}), refuses: unreviewed('protean')},
+  protean: {spec: attacks('Tackle', {ability: 'Protean'})},
   quickdraw: {spec: jumps('Tackle', {ability: 'Quick Draw'})},
   quickfeet: {spec: race({ability: 'Quick Feet', status: 'par'}, MID)},
   regenerator: {spec: attacks('Tackle', {ability: 'Regenerator'}), inert: 'heals on switch-out, and nothing switches'},
   rockhead: {spec: attacks('Double-Edge', {ability: 'Rock Head'})},
   roughskin: {spec: attacked('Tackle', {ability: 'Rough Skin'})},
   sandrush: {spec: race({ability: 'Sand Rush'}, MID, {weather: 'sandstorm'})},
-  sandstream: {awaits: 'the oracle cannot build a battle in which an entry ability has not already fired'},
-  drizzle: {awaits: 'the oracle cannot build a battle in which an entry ability has not already fired'},
-  electricsurge: {awaits: ENTERED},
-  grassysurge: {awaits: ENTERED},
-  mistysurge: {awaits: ENTERED},
-  psychicsurge: {awaits: ENTERED},
-  anticipation: {awaits: ENTERED},
-  costar: {awaits: ENTERED},
-  curiousmedicine: {awaits: ENTERED},
-  dauntlessshield: {awaits: ENTERED},
-  download: {awaits: ENTERED},
-  intrepidsword: {awaits: ENTERED},
-  embodyaspectcornerstone: {awaits: ENTERED},
-  embodyaspecthearthflame: {awaits: ENTERED},
-  embodyaspectteal: {awaits: ENTERED},
-  embodyaspectwellspring: {awaits: ENTERED},
-  forewarn: {awaits: ENTERED},
-  hospitality: {awaits: ENTERED},
-  screencleaner: {awaits: ENTERED},
-  supersweetsyrup: {awaits: ENTERED},
+  sandstream: {spec: handedOver('Sand Stream', {weather: 'sunnyday'})},
+  drizzle: {spec: handedOver('Drizzle', {weather: 'sunnyday'})},
+  electricsurge: {spec: handedOver('Electric Surge', {terrain: 'grassyterrain'})},
+  grassysurge: {spec: handedOver('Grassy Surge', {terrain: 'electricterrain'})},
+  mistysurge: {spec: handedOver('Misty Surge', {terrain: 'electricterrain'})},
+  psychicsurge: {spec: handedOver('Psychic Surge', {terrain: 'electricterrain'})},
+  anticipation: {spec: swapsInto('Anticipation', NEUTRAL), inert: 'only tells its holder something on entry'},
+  costar: {spec: alliedSwap('Costar', {boosts: {atk: 2}, volatiles: ['focusenergy']})},
+  curiousmedicine: {spec: alliedSwap('Curious Medicine', {boosts: {atk: 2}})},
+  dauntlessshield: {spec: battle(side(FAST, 'Skill Swap', {ability: 'Dauntless Shield', boosts: {def: 1}}), side(SLOW, 'Splash'))},
+  download: {spec: battle(side(FAST, 'Skill Swap', {ability: 'Download', boosts: {atk: 1}}), side(SLOW, 'Splash'))},
+  intrepidsword: {spec: battle(side(FAST, 'Skill Swap', {ability: 'Intrepid Sword', boosts: {atk: 1}}), side(SLOW, 'Splash'))},
+  embodyaspectcornerstone: {spec: embodiedAsGasEnds('Ogerpon-Cornerstone-Tera', 'Embody Aspect (Cornerstone)', 'Rock')},
+  embodyaspecthearthflame: {spec: embodiedAsGasEnds('Ogerpon-Hearthflame-Tera', 'Embody Aspect (Hearthflame)', 'Fire')},
+  embodyaspectteal: {spec: embodiedAsGasEnds('Ogerpon-Teal-Tera', 'Embody Aspect (Teal)', 'Grass')},
+  embodyaspectwellspring: {spec: embodiedAsGasEnds('Ogerpon-Wellspring-Tera', 'Embody Aspect (Wellspring)', 'Water')},
+  forewarn: {spec: swapsInto('Forewarn', NEUTRAL), inert: 'only tells its holder something on entry'},
+  hospitality: {spec: alliedSwap('Hospitality', {hp: 200})},
+  screencleaner: {spec: battle(side(FAST, 'Skill Swap', {ability: 'Screen Cleaner'}), side(SLOW, 'Splash', {}, ['reflect']))},
+  supersweetsyrup: {spec: battle(side(FAST, 'Skill Swap', {ability: 'Supersweet Syrup'}), side(SLOW, 'Splash', {boosts: {evasion: -1}}))},
   airlock: {spec: attacks('Flamethrower', {ability: 'Air Lock'}, {}, {weather: 'sunnyday'})},
   protosynthesis: {
     spec: attacks('Moonblast', {species: 'Flutter Mane', ability: 'Protosynthesis'}, {}, {weather: 'sunnyday'}),
@@ -249,9 +317,9 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   cloudnine: {spec: attacks('Tackle', {ability: 'Cloud Nine'}, {}, {weather: 'sandstorm'})},
   hadronengine: {spec: attacks('Thunderbolt', {ability: 'Hadron Engine'}, {}, {terrain: 'electricterrain'})},
   orichalcumpulse: {spec: attacks('Tackle', {ability: 'Orichalcum Pulse'}, {}, {weather: 'sunnyday'})},
-  drought: {awaits: 'the oracle cannot build a battle in which an entry ability has not already fired'},
+  drought: {spec: handedOver('Drought', {weather: 'raindance'})},
   sandveil: {spec: attacked('Megahorn', {ability: 'Sand Veil'}, {}, {weather: 'sandstorm'})},
-  scrappy: {spec: attacks('Tackle', {ability: 'Scrappy'}), inert: 'declines only Intimidate, which needs a switch'},
+  scrappy: {spec: swapsInto('Intimidate', 'Scrappy')},
   serenegrace: {spec: attacks('Body Slam', {ability: 'Serene Grace'})},
   sheerforce: {spec: attacks('Poison Jab', {ability: 'Sheer Force'})},
   shellarmor: {spec: attacked('Tackle', {ability: 'Shell Armor'})},
@@ -320,7 +388,7 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   pickpocket: {spec: attacked('Tackle', {ability: 'Pickpocket'}, {item: 'Leftovers', hp: 100})},
   magician: {spec: attacks('Tackle', {ability: 'Magician'}, {item: 'Leftovers', hp: 300})},
   frisk: {spec: attacks('Tackle', {ability: 'Frisk'}, {item: 'Leftovers'}), inert: "reveals the foe's item on entry, which changes nothing"},
-  snowwarning: {awaits: 'the oracle cannot build a battle in which an entry ability has not already fired'},
+  snowwarning: {spec: handedOver('Snow Warning', {weather: 'sunnyday'})},
   stench: {spec: attacks('Tackle', {ability: 'Stench'})},
   moldbreaker: {spec: attacks('Dragon Claw', {ability: 'Mold Breaker'}, {ability: 'Multiscale'})},
   teravolt: {spec: attacks('Dragon Claw', {ability: 'Teravolt'}, {ability: 'Multiscale'})},
@@ -334,6 +402,92 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   poisonheal: {spec: attacked('Tackle', {ability: 'Poison Heal', status: 'psn', hp: 400})},
   hydration: {spec: attacked('Tackle', {ability: 'Hydration', status: 'brn'}, {}, {weather: 'raindance'})},
   speedboost: {spec: attacked('Tackle', {ability: 'Speed Boost'})},
+  shedskin: {spec: attacked('Tackle', {ability: 'Shed Skin', status: 'brn'})},
+  baddreams: {spec: attacks('Tackle', {ability: 'Bad Dreams'}, {status: {id: 'slp', state: {time: 2, startTime: 3}}})},
+  moody: {spec: attacked('Tackle', {ability: 'Moody'})},
+  harvest: {spec: attacked('Tackle', {ability: 'Harvest', item: 'Sitrus Berry', hp: 360})},
+  pickup: {spec: attacks('Tackle', {ability: 'Pickup'}, {item: 'Sitrus Berry', hp: 360})},
+  cudchew: {spec: attacked('Tackle', {ability: 'Cud Chew', item: 'Sitrus Berry', hp: 360})},
+  cheekpouch: {spec: attacked('Tackle', {ability: 'Cheek Pouch', item: 'Sitrus Berry', hp: 360})},
+  liquidooze: {spec: attacked('Giga Drain', {ability: 'Liquid Ooze'}, {hp: 200})},
+  toxicchain: {spec: attacks('Tackle', {ability: 'Toxic Chain'})},
+  sandspit: {spec: attacked('Tackle', {ability: 'Sand Spit'})},
+  seedsower: {spec: attacked('Tackle', {ability: 'Seed Sower', hp: 400})},
+  toxicdebris: {spec: attacked('Tackle', {ability: 'Toxic Debris'})},
+  mummy: {spec: attacked('Tackle', {ability: 'Mummy'}, {ability: 'Speed Boost'})},
+  lingeringaroma: {spec: attacked('Tackle', {ability: 'Lingering Aroma'}, {ability: 'Speed Boost'})},
+  wanderingspirit: {spec: attacked('Tackle', {ability: 'Wandering Spirit'}, {ability: 'Speed Boost'})},
+  rattled: {spec: attacked('Crunch', {ability: 'Rattled'})},
+  cursedbody: {spec: attacked('Tackle', {ability: 'Cursed Body'})},
+  perishbody: {spec: attacked('Tackle', {ability: 'Perish Body'})},
+  cutecharm: {spec: attacked('Tackle', {ability: 'Cute Charm'}, {gender: 'M'})},
+  disguise: {spec: attacked('Earthquake', {species: 'Mimikyu', ability: 'Disguise'})},
+  iceface: {spec: attacked('Earthquake', {species: 'Eiscue', ability: 'Ice Face'})},
+  gulpmissile: {spec: attacked('Shadow Ball', {species: 'Cramorant-Gulping', ability: 'Gulp Missile'})},
+  heatproof: {spec: attacked('Flamethrower', {ability: 'Heatproof'})},
+  overcoat: {spec: attacked('Spore', {ability: 'Overcoat'})},
+  windrider: {spec: attacked('Icy Wind', {ability: 'Wind Rider'})},
+  damp: {spec: attacked('Tackle', {species: 'Snorlax', ability: 'Aftermath', hp: 1}, {ability: 'Damp'})},
+  darkaura: {spec: attacked('Crunch', {}, {ability: 'Dark Aura'})},
+  fairyaura: {spec: attacked('Moonblast', {}, {ability: 'Fairy Aura'})},
+  aurabreak: {spec: attacked('Crunch', {ability: 'Aura Break'}, {ability: 'Dark Aura'})},
+  angerpoint: {spec: attacked('Stone Edge', {species: 'Snorlax', ability: 'Anger Point'})},
+  berserk: {spec: attacked('Dragon Claw', {species: 'Snorlax', ability: 'Berserk', hp: 260})},
+  angershell: {spec: attacked('Dragon Claw', {species: 'Snorlax', ability: 'Anger Shell', hp: 260})},
+  ripen: {spec: attacked('Dragon Claw', {species: 'Snorlax', ability: 'Ripen', item: 'Sitrus Berry', hp: 300})},
+  magicbounce: {spec: attacked('Toxic', {ability: 'Magic Bounce'})},
+  rebound: {
+    spec: {...attacked('Toxic', {ability: 'Rebound'}), gen: capGen},
+    inert: 'bounces only on the turn its holder came in, and nothing comes in within a turn',
+  },
+  mountaineer: {
+    spec: {...attacked('Rock Slide', {ability: 'Mountaineer'}), gen: capGen},
+    inert: 'turns Rock moves and Stealth Rock aside only on the turn its holder came in, and nothing comes in within a turn',
+  },
+  illusion: {
+    spec: battle(side(FAST, 'Tackle'), {
+      team: [
+        {species: 'Zoroark', ability: 'Illusion'},
+        {species: MID, ability: NEUTRAL, moves: ['Splash']},
+      ],
+      action: 'Splash',
+    }),
+    inert: 'its disguise changes only what the foe is shown, and Transform, which is refused',
+  },
+  gorillatactics: {spec: attacks('Earthquake', {species: 'Garchomp', ability: 'Gorilla Tactics'})},
+  slowstart: {spec: attacks('Tackle', {species: 'Regigigas', ability: 'Slow Start'})},
+  supremeoverlord: {spec: attacks('Iron Head', {species: 'Kingambit', ability: 'Supreme Overlord', abilityState: {fallen: 3}})},
+  schooling: {spec: {...attacks('Tackle', {}, {species: 'Wishiwashi', ability: 'Schooling', hp: 65}), gen: pastGen}},
+  shieldsdown: {spec: attacked('Toxic', {species: 'Minior', ability: 'Shields Down'})},
+  zenmode: {spec: {...attacks('Splash', {}, {species: 'Darmanitan', ability: 'Zen Mode', hp: 150}), gen: pastGen}},
+  powerconstruct: {spec: {...attacked('Dragon Claw', {species: 'Zygarde', ability: 'Power Construct', hp: 200}), gen: pastGen}},
+  hungerswitch: {spec: attacks('Tackle', {species: 'Morpeko', ability: 'Hunger Switch'})},
+  forecast: {spec: {...attacks('Sunny Day', {species: 'Castform', ability: 'Forecast'}), gen: pastGen}},
+  stancechange: {spec: {...attacks('Shadow Ball', {species: 'Aegislash', ability: 'Stance Change'}), gen: pastGen}},
+  zerotohero: {spec: attacked('Tackle', {species: 'Palafin', ability: 'Zero to Hero'}), inert: 'acts as its holder switches out, and nothing switches within a turn'},
+  terashift: {spec: attacked('Tackle', {species: 'Terapagos-Terastal', ability: 'Tera Shift'}), inert: 'acts as its holder enters, and nothing enters within a turn'},
+  battlebond: {awaits: 'a knockout that rewards needs a second Pokemon on the bench; src/test/abilitystate.test.ts checks it'},
+  guarddog: {spec: battle(side(FAST, 'Skill Swap', {ability: 'Guard Dog', boosts: {atk: 1}}), side(SLOW, 'Splash', {ability: 'Intimidate'}))},
+  mirrorarmor: {spec: attacked('Growl', {ability: 'Mirror Armor'})},
+  soulheart: {spec: knocksOutWith('Soul-Heart')},
+  liquidvoice: {spec: attacks('Hyper Voice', {species: 'Primarina', ability: 'Liquid Voice'})},
+  comatose: {spec: attacked('Spore', {ability: 'Comatose'})},
+  poisonpuppeteer: {spec: attacks('Toxic', {species: 'Pecharunt', ability: 'Poison Puppeteer'})},
+  desolateland: {spec: attacked('Tackle', {species: 'Groudon', ability: 'Desolate Land', hp: 1}, {}, {weather: 'desolateland'})},
+  primordialsea: {spec: attacked('Tackle', {species: 'Kyogre', ability: 'Primordial Sea', hp: 1}, {}, {weather: 'primordialsea'})},
+  deltastream: {spec: attacked('Tackle', {species: 'Rayquaza', ability: 'Delta Stream', hp: 1}, {}, {weather: 'deltastream'})},
+  truant: {spec: attacks('Tackle', {species: 'Slaking', ability: 'Truant', volatiles: ['truant']})},
+  unburden: {spec: battle(side(FAST, 'Close Combat'), side(SLOW, 'Gyro Ball', {ability: 'Unburden', item: 'Focus Sash'}))},
+  klutz: {spec: attacks('Tackle', {ability: 'Klutz', item: 'Life Orb'})},
+  mimicry: {spec: {...attacked('Thunderbolt', {species: 'Stunfisk-Galar', ability: 'Mimicry'}, {}, {terrain: 'electricterrain'}), gen: pastGen}},
+  trace: {spec: battle(side(FAST, 'Worry Seed', {ability: 'Trace'}), side(SLOW, 'Spore', {ability: 'Trace'}))},
+  commander: {
+    spec: attacks('Tackle', {species: 'Tatsugiri', ability: 'Commander'}),
+    inert: 'commands only an allied Dondozo; src/test/abilities.test.ts compares a commanding pair',
+  },
+  innardsout: {spec: attacked('Tackle', {ability: 'Innards Out', hp: 100})},
+  electromorphosis: {spec: attacked('Tackle', {ability: 'Electromorphosis'})},
+  windpower: {spec: attacked('Icy Wind', {ability: 'Wind Power'})},
   effectspore: {spec: attacked('Tackle', {ability: 'Effect Spore'})},
   justified: {spec: attacked('Crunch', {ability: 'Justified'})},
   stamina: {spec: attacked('Tackle', {ability: 'Stamina'})},
@@ -349,6 +503,7 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   wonderskin: {spec: attacked('Growl', {ability: 'Wonder Skin'})},
   defeatist: {spec: attacks('Tackle', {ability: 'Defeatist', hp: 30})},
   dragonsmaw: {spec: attacks('Dragon Claw', {ability: "Dragon's Maw"})},
+  firemane: {spec: {...attacks('Flamethrower', {ability: 'Fire Mane'}), gen: futureGen}},
   filter: {spec: attacked('Aura Sphere', {ability: 'Filter'})},
   flareboost: {spec: attacks('Flamethrower', {ability: 'Flare Boost', status: 'brn'})},
   fluffy: {spec: attacked('Tackle', {ability: 'Fluffy'})},
@@ -374,6 +529,43 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   toughclaws: {spec: attacks('Tackle', {ability: 'Tough Claws'})},
   toxicboost: {spec: attacks('Tackle', {ability: 'Toxic Boost', status: 'psn'})},
   transistor: {spec: attacks('Thunderbolt', {ability: 'Transistor'})},
+  armortail: {spec: attacked('Quick Attack', {ability: 'Armor Tail'})},
+  queenlymajesty: {spec: attacked('Thunder Wave', {ability: 'Queenly Majesty'}, {ability: 'Prankster'})},
+  dazzling: {spec: attacked('Quick Attack', {ability: 'Dazzling'})},
+  stalwart: {spec: drawnAway('Tackle', 'Stalwart', {}, 'Follow Me')},
+  propellertail: {spec: drawnAway('Thunderbolt', 'Propeller Tail', {ability: 'Lightning Rod'})},
+  longreach: {spec: attacks('Tackle', {ability: 'Long Reach'}, {ability: 'Rough Skin'})},
+  stickyhold: {spec: attacked('Tackle', {ability: 'Sticky Hold', item: 'Leftovers'}, {ability: 'Magician'})},
+  corrosion: {spec: attacks('Toxic', {ability: 'Corrosion'}, {species: 'Skarmory'})},
+  spicyspray: {spec: {...attacked('Surf', {ability: 'Spicy Spray'}), gen: futureGen}},
+  steadfast: {spec: attacked('Fake Out', {ability: 'Steadfast'})},
+  colorchange: {spec: attacked('Flamethrower', {ability: 'Color Change'})},
+  heavymetal: {spec: attacks('Heavy Slam', {ability: 'Heavy Metal'})},
+  lightmetal: {spec: attacked('Low Kick', {ability: 'Light Metal'})},
+  arenatrap: {spec: attacked('Tackle', {ability: 'Arena Trap'}), inert: 'traps, and nothing switches within a turn'},
+  shadowtag: {spec: attacked('Tackle', {ability: 'Shadow Tag'}), inert: 'traps, and nothing switches within a turn'},
+  runaway: {spec: attacked('Tackle', {ability: 'Run Away'}), inert: 'lets its holder flee a wild battle, and a projection has none'},
+  ballfetch: {spec: attacked('Tackle', {ability: 'Ball Fetch'}), inert: 'fetches a thrown Poke Ball, which only a wild battle throws'},
+  honeygather: {spec: attacked('Tackle', {ability: 'Honey Gather'}), inert: 'finds Honey after a battle, never during one'},
+  multitype: {
+    spec: attacked('Close Combat', {species: 'Arceus-Fire', ability: 'Multitype', item: 'Flame Plate'}),
+    inert: "gives Arceus its plate's type, which the forme already names; src/test/abilities.test.ts shows a mismatch refusing",
+  },
+  rkssystem: {
+    spec: {...attacked('Close Combat', {species: 'Silvally', ability: 'RKS System'}), gen: pastGen},
+    inert: "gives Silvally its memory's type, which the forme already names; src/test/abilities.test.ts shows a mismatch refusing",
+  },
+  suctioncups: {spec: attacked('Tackle', {ability: 'Suction Cups'}), inert: 'stops only a forced switch, and every move that forces one is refused'},
+  teraformzero: {
+    spec: attacked('Tackle', {ability: 'Teraform Zero'}, {}, {weather: 'raindance'}),
+    inert: 'clears the field as Terapagos terastallizes into its Stellar forme, which a turn does not model',
+  },
+  terashell: {spec: attacked('Close Combat', {species: 'Terapagos-Terastal', ability: 'Tera Shell'})},
+  dancer: {spec: battle(side(FAST, 'Swords Dance'), side(SLOW, 'Splash', {ability: 'Dancer'}))},
+  persistent: {spec: {...attacks('Tailwind', {ability: 'Persistent'}), gen: capGen}},
+  imposter: {spec: attacked('Tackle', {ability: 'Imposter'}), refuses: 'transforms its holder as it comes in'},
+  emergencyexit: {spec: benchedBehind('Emergency Exit'), refuses: 'switches its holder out mid-turn'},
+  wimpout: {spec: benchedBehind('Wimp Out'), refuses: 'switches its holder out mid-turn'},
 };
 
 const SLOWEST = 'Toxapex';
@@ -531,7 +723,7 @@ const ITEM_SCENARIOS: {readonly [id: string]: Coverage} = {
   lightball: {spec: typedHit('Pikachu', 'Electric', {item: 'Light Ball'})},
   laggingtail: {spec: lags({item: 'Lagging Tail'})},
   abilityshield: {spec: attacks('Tackle', {ability: 'Guts', status: 'brn', item: 'Ability Shield'}, {ability: 'Neutralizing Gas'})},
-  airballoon: {spec: attacks('Tackle', {item: 'Air Balloon'}), refuses: unreviewed('airballoon')},
+  airballoon: {spec: attacked('Earthquake', {item: 'Air Balloon'})},
   assaultvest: {spec: battle(side(SLOW, 'Tackle', {item: 'Assault Vest'}), side(MID, 'Surf'))},
   blacksludge: {spec: attacks('Tackle', {item: 'Black Sludge', hp: 100})},
   brightpowder: {spec: attacked('Megahorn', {item: 'BrightPowder'})},
@@ -550,7 +742,7 @@ const ITEM_SCENARIOS: {readonly [id: string]: Coverage} = {
   loadeddice: {awaits: 'a four-to-five hit move enumerates past the oracle budget; hits.test.ts compares the declared spread instead'},
   luckypunch: {awaits: PAST_GENERATION},
   machobrace: {awaits: PAST_GENERATION},
-  mentalherb: {spec: attacks('Tackle', {item: 'Mental Herb', volatiles: ['taunt']}), refuses: CURED},
+  mentalherb: {spec: attacks('Tackle', {item: 'Mental Herb', volatiles: ['taunt']})},
   poweranklet: weighted('Power Anklet'),
   powerband: weighted('Power Band'),
   powerbelt: weighted('Power Belt'),
@@ -576,7 +768,34 @@ const ITEM_SCENARIOS: {readonly [id: string]: Coverage} = {
   widelens: {spec: attacks('Megahorn', {item: 'Wide Lens'})},
 };
 
+const COMMANDED_BOOSTS = {atk: 2, def: 2, spa: 2, spd: 2, spe: 2};
+
+function commandingPair(): BattleSpec {
+  return {
+    gen,
+    gameType: 'doubles',
+    p1: {
+      team: [
+        {species: 'Tatsugiri', ability: 'Commander', volatiles: ['commanding']},
+        {species: 'Dondozo', ability: 'Oblivious', volatiles: ['commanded'], boosts: COMMANDED_BOOSTS},
+      ],
+      active: [0, 1],
+      action: ['Splash', {move: 'Tackle', target: {side: 1, position: 0}}],
+    },
+    p2: {
+      team: [
+        {species: FAST, ability: NEUTRAL},
+        {species: SLOW, ability: NEUTRAL},
+      ],
+      active: [0, 1],
+      action: [{move: 'Tackle', target: {side: 0, position: 0}}, 'Splash'],
+    },
+  };
+}
+
 const CONDITION_SCENARIOS: {readonly [id: string]: Coverage} = {
+  commanding: {spec: commandingPair(), paired: 'exists only as a Tatsugiri commanding an allied Dondozo'},
+  commanded: {spec: commandingPair(), paired: 'exists only as a Dondozo commanded by an allied Tatsugiri'},
   allyswitch: {spec: battle(side(FAST, 'Ally Switch', {volatiles: [{id: 'allyswitch', state: {counter: 3}}]}), side(SLOW, 'Tackle'))},
   protosynthesis: {
     spec: attacks('Moonblast', {species: 'Flutter Mane', volatiles: [{id: 'protosynthesis', state: {bestStat: 'spa'}}]}),
@@ -598,6 +817,7 @@ const CONDITION_SCENARIOS: {readonly [id: string]: Coverage} = {
   flashfire: {spec: attacks('Flamethrower', {ability: 'Flash Fire', volatiles: ['flashfire']})},
   flinch: {spec: attacks('Tackle', {volatiles: ['flinch']})},
   focusenergy: {spec: attacks('Tackle', {volatiles: ['focusenergy']})},
+  charge: {spec: attacks('Thunderbolt', {volatiles: ['charge']})},
   followme: {awaits: "is set only by its holder's own move, which a starting state cannot say; src/test/redirect.test.ts compares it in doubles"},
   frz: {spec: attacks('Tackle', {status: 'frz'})},
   gastroacid: {spec: attacks('Tackle', {ability: 'Guts', status: 'brn', volatiles: ['gastroacid']})},
@@ -608,7 +828,7 @@ const CONDITION_SCENARIOS: {readonly [id: string]: Coverage} = {
   laserfocus: {spec: attacks('Tackle', {volatiles: ['laserfocus']})},
   lightscreen: {spec: shielded('Surf', ['lightscreen'])},
   luckychant: {spec: shielded('Tackle', ['luckychant'])},
-  magicroom: {spec: attacks('Tackle', {}, {}, {pseudoWeather: ['magicroom']}), refuses: unreviewed('magicroom')},
+  magicroom: {spec: attacks('Tackle', {item: 'Life Orb'}, {}, {pseudoWeather: ['magicroom']})},
   mist: {spec: shielded('Growl', ['mist'])},
   mistyterrain: {spec: attacks('Dragon Claw', {}, {}, {terrain: 'mistyterrain'})},
   par: {spec: attacks('Tackle', {status: 'par'})},
@@ -627,18 +847,27 @@ const CONDITION_SCENARIOS: {readonly [id: string]: Coverage} = {
   spikes: {spec: shielded('Tackle', [layered('spikes')]), inert: 'is walked into, and nothing switches'},
   stealthrock: {spec: shielded('Tackle', [layered('stealthrock')]), inert: 'is walked into, and nothing switches'},
   stickyweb: {spec: shielded('Tackle', [layered('stickyweb')]), inert: 'is walked into, and nothing switches'},
-  substitute: {
-    spec: attacks('Tackle', {volatiles: [{id: 'substitute', state: {hp: 100}}]}),
-    inert: 'refuses hit, so only an unhit holder can appear',
-  },
+  substitute: {spec: attacked('Tackle', {volatiles: [{id: 'substitute', state: {hp: 100}}]})},
   sunnyday: {spec: attacks('Flamethrower', {}, {}, {weather: 'sunnyday'})},
   tailwind: {spec: race({}, MID, undefined, ['tailwind'])},
   taunt: {spec: attacks('Growl', {volatiles: ['taunt']}), refuses: DISABLED},
+  attract: {awaits: 'the oracle cannot start a turn on an infatuation, which depends on its source; src/test/attract.test.ts applies it mid-turn'},
+  zenmode: {
+    spec: {...attacks('Splash', {}, {species: 'Darmanitan', ability: 'Zen Mode', hp: 150}), gen: pastGen},
+    inert: 'only marks a Zen Mode Darmanitan, whose forme src/test/formes.test.ts compares',
+  },
+  perishsong: {spec: attacks('Tackle', {}, {volatiles: [{id: 'perishsong', state: {duration: 1}}]})},
+  desolateland: {spec: attacks('Surf', {}, {species: 'Groudon', ability: 'Desolate Land'}, {weather: 'desolateland'})},
+  primordialsea: {spec: attacks('Flamethrower', {}, {species: 'Kyogre', ability: 'Primordial Sea'}, {weather: 'primordialsea'})},
+  deltastream: {spec: attacks('Ice Beam', {}, {species: 'Rayquaza', ability: 'Delta Stream'}, {weather: 'deltastream'})},
+  truant: {spec: attacks('Tackle', {species: 'Slaking', ability: 'Truant', volatiles: ['truant']})},
+  unburden: {spec: race({ability: 'Unburden', volatiles: ['unburden']}, MID)},
+  disable: {spec: attacks('Tackle', {lastMove: 'Tackle', volatiles: [{id: 'disable', state: {duration: 3, move: 'tackle'}}]}), refuses: DISABLED},
   tox: {spec: attacks('Tackle', {status: 'tox', hp: 100})},
   toxicspikes: {spec: shielded('Tackle', [layered('toxicspikes')]), inert: 'is walked into, and nothing switches'},
   trickroom: {spec: race({}, MID, {pseudoWeather: ['trickroom']})},
   wideguard: {spec: shielded('Hyper Voice', ['wideguard'])},
-  wonderroom: {spec: attacks('Tackle', {}, {}, {pseudoWeather: ['wonderroom']}), refuses: unreviewed('wonderroom')},
+  wonderroom: {spec: attacks('Tackle', {}, {}, {pseudoWeather: ['wonderroom']})},
 };
 
 export const SCENARIOS: {readonly [kind: string]: {readonly [id: string]: Coverage}} = {

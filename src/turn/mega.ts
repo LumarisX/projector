@@ -1,7 +1,8 @@
-import {consultedBy, scope} from '../mechanics';
+import {commanding, scope} from '../mechanics';
 import {refuse} from '../refuse';
+import {abilityEnded} from './end';
 import type {Battle, Participant} from '../state';
-import {actionAt, buildAt, fainted, places, vitalsAt, withVitalsAt} from '../state';
+import {actionAt, buildAt, fainted, places, vitalsAt, withAbility, withVitalsAt} from '../state';
 import {actionSpeed} from './speed';
 import {started, startsTerrain, startsWeather} from './start';
 
@@ -9,16 +10,16 @@ function evolve(battle: Battle, place: Participant): Battle {
   const base = buildAt(battle, place);
   const mega = base.mega;
   if (mega === null) refuse(`${base.species.name} has no mega forme to evolve into`);
-  consultedBy(scope(battle, place), 'end');
-  const vitals = vitalsAt(battle, place);
-  const evolved = withVitalsAt(battle, place, {...vitals, megaEvolved: true, ability: mega.baseAbility, types: mega.species.types});
+  const ended = abilityEnded(battle, place);
+  const vitals = vitalsAt(ended, place);
+  const evolved = withVitalsAt(ended, place, {...withAbility(vitals, mega.baseAbility), megaEvolved: true, types: mega.species.types});
   return started(evolved, place);
 }
 
 function bringsWeather(battle: Battle, place: Participant): string | null {
   const mega = buildAt(battle, place).mega;
   if (mega === null) return null;
-  const evolved = withVitalsAt(battle, place, {...vitalsAt(battle, place), ability: mega.baseAbility});
+  const evolved = withVitalsAt(battle, place, withAbility(vitalsAt(battle, place), mega.baseAbility));
   const weather = startsWeather(evolved, place);
   const terrain = startsTerrain(evolved, place);
   return weather === null && terrain === null ? null : `${weather ?? ''}|${terrain ?? ''}`;
@@ -35,7 +36,7 @@ function tiedWeather(battle: Battle, order: readonly Participant[]): boolean {
 
 function evolving(battle: Battle, place: Participant): boolean {
   const vitals = vitalsAt(battle, place);
-  return actionAt(battle.commitment, place).mega && !vitals.megaEvolved && !fainted(vitals);
+  return actionAt(battle.commitment, place).mega && !vitals.megaEvolved && !fainted(vitals) && !commanding(scope(battle, place));
 }
 
 export function megaEvolved(battle: Battle): Battle {

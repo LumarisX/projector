@@ -17,7 +17,7 @@ export function condition(id: ID, state: {readonly [key: string]: ConditionScala
 
 export function fresh(gen: Generation, id: ID): ConditionState {
   const duration = gen.conditions.get(id)?.duration;
-  return condition(id, duration === undefined ? {} : {duration});
+  return condition(id, duration === undefined || duration === 0 ? {} : {duration});
 }
 
 export function getCondition(set: ConditionSet, id: ID): ConditionState | undefined {

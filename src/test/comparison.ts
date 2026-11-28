@@ -2,8 +2,8 @@ import {resolve} from '../spec';
 import type {BattleSpec} from '../spec';
 import {add, equals, map, reduce, support, toNumber, type Rational} from '../probability';
 import type {Move} from '@pkmn/data';
-import {consultedBy, scope, unselectableByRule} from '../mechanics';
-import {BOOST_IDS, participant, vitalsAt} from '../state';
+import {consultedBy, scope, unselectableByRule, usedTwiceInARow} from '../mechanics';
+import {BOOST_IDS, participant, shownBuild, vitalsAt} from '../state';
 import type {BattleState, ConditionSet, ConditionState, Participant, PokemonBuild, PokemonVitals} from '../state';
 import {executeMove, projectTurn} from '../turn';
 import {cachedEnumeration, oracleScenario, stableStringify} from './oracle';
@@ -68,6 +68,7 @@ function boosts(vitals: PokemonVitals): BoostsSnapshot {
 
 function disabledIn(state: BattleState, place: Participant, move: Move): boolean {
   if (unselectableByRule(state.build.gen, move, vitalsAt(state, place).activeTurns)) return true;
+  if (usedTwiceInARow(move, vitalsAt(state, place).lastMove)) return true;
   const view = scope(state, place);
   return consultedBy(view, 'prevent').some(({entry}) => entry.disables?.(view, move) ?? false);
 }
@@ -91,6 +92,12 @@ function snapshotPokemon(build: PokemonBuild, vitals: PokemonVitals, active: boo
     volatiles: effects(vitals.volatiles),
     activeTurns: vitals.activeTurns,
     hurtThisTurn: vitals.hurtThisTurn,
+    usedItemThisTurn: vitals.usedItemThisTurn,
+    chewing: vitals.chewing === null ? '' : `${vitals.chewing.berry.id}:${vitals.chewing.counter}`,
+    lastMove: vitals.lastMove ?? '',
+    busted: vitals.busted,
+    spent: vitals.spent,
+    abilityState: vitals.abilityState,
     moves: build.moves.map((slot, index) => ({
       id: slot.move.id,
       pp: vitals.pp[index]!,
@@ -109,7 +116,7 @@ function snapshotSide(state: BattleState, side: 0 | 1, requested: boolean): Side
     pokemon: order.map(index => {
       const member = build.team[index]!;
       const held = vitals.pokemon[index]!;
-      const shown = held.megaEvolved && member.mega !== null ? member.mega : member;
+      const shown = shownBuild(member, held);
       const position = vitals.active.indexOf(index);
       const asked = (move: Move) => requested && position >= 0 && disabledIn(state, {side, position}, move);
       return snapshotPokemon(shown, held, position >= 0, asked);

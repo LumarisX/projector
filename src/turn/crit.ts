@@ -1,6 +1,6 @@
 import type {Move} from '@pkmn/data';
 import {consultedIn, engagement} from '../mechanics';
-import type {Engagement, Participation} from '../mechanics';
+import type {Answering, Engagement} from '../mechanics';
 import type {Distribution} from '../probability';
 import {branch, certain} from '../probability';
 import {refuse} from '../refuse';
@@ -23,13 +23,13 @@ function table(gen: number): (typeof MULTIPLIERS)[number] {
   return found;
 }
 
-function raisedBy(view: Engagement): readonly Participation[] {
+function raisedBy(view: Engagement): readonly Answering<'crit'>[] {
   return consultedIn(view, 'crit')
     .filter(({role}) => role !== 'target')
     .map(({entry}) => entry);
 }
 
-function blockedBy(view: Engagement): readonly Participation[] {
+function blockedBy(view: Engagement): readonly Answering<'crit'>[] {
   return consultedIn(view, 'crit')
     .filter(({role}) => role !== 'attacker')
     .map(({entry}) => entry);

@@ -53,9 +53,9 @@ describe('a move that ignores abilities answers the way the sim does', () => {
 });
 
 describe('a status a broken ability lets through is still cured once the move ends', () => {
-  it('refuses Mold Breaker Thunder Wave through Limber, which Limber cures before its holder acts', () => {
-    expect(() => projectTurn(resolve(spec('Thunder Wave', {...BLISSEY, ability: 'Limber'})))).toThrow(/does not model the cure/);
-  });
+  it('agrees on Mold Breaker Thunder Wave through Limber, which Limber cures once the move ends', () => {
+    expect(turnDifference(spec('Thunder Wave', {...BLISSEY, ability: 'Limber'}))).toBeNull();
+  }, 300_000);
 });
 
 describe('the active move lasts exactly as long as the move', () => {

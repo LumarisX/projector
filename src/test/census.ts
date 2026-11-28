@@ -16,7 +16,9 @@ export type Signature = {
 export const SIGNATURES: {readonly [K in Hook]: readonly Signature[]} = {
   speed: [{names: ['onModifySpe', 'onAnyModifySpe']}],
   priority: [{names: ['onModifyPriority', 'onFractionalPriority', 'onAnyModifyPriority']}],
-  prevent: [{names: ['onBeforeMove', 'onAnyBeforeMove', 'onFoeBeforeMove', 'onDisableMove', 'onAnyDisableMove', 'onFoeDisableMove']}],
+  prevent: [
+    {names: ['onBeforeMove', 'onAnyBeforeMove', 'onFoeBeforeMove', 'onDisableMove', 'onAnyDisableMove', 'onFoeDisableMove', 'onFoeTryMove', 'onFlinch']},
+  ],
   pp: [{names: ['onDeductPP', 'onAnyDeductPP', 'onSourceDeductPP', 'onFoeDeductPP']}],
   accuracy: [
     {
@@ -135,8 +137,10 @@ export const SIGNATURES: {readonly [K in Hook]: readonly Signature[]} = {
   inherit: [{names: ['onAllyFaint', 'onAnyFaint', 'onFoeFaint']}],
   type: [{names: ['onModifyType', 'onAnyModifyType', 'onSourceModifyType']}],
   breaks: [{names: ['onModifyMove', 'onAnyModifyMove', 'onSourceModifyMove'], reads: /ignoreAbility/}],
-  start: [{names: ['onStart']}],
+  start: [{names: ['onStart', 'onSideConditionStart']}],
   end: [{names: ['onEnd']}],
+  weight: [{names: ['onModifyWeight']}],
+  take: [{names: ['onTakeItem'], reads: /activeMove/}],
   residual: [
     {names: ['onResidual', 'onFieldResidual', 'onSideResidual', 'onAnyResidual', 'onWeather']},
     {names: ['onDamage', 'onAnyDamage', 'onSourceDamage', 'onTryHeal', 'onSourceTryHeal', 'onAnyTryHeal']},
@@ -156,6 +160,7 @@ export const SIGNATURES: {readonly [K in Hook]: readonly Signature[]} = {
       ],
     },
     {names: ['onSourceAfterFaint']},
+    {names: ['onAfterMove', 'onMoveAborted']},
   ],
 };
 

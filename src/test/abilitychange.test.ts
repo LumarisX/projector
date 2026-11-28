@@ -1,6 +1,4 @@
-import {resolve} from '../spec';
 import type {ActionSpec, BattleSpec, PokemonSpec} from '../spec';
-import {projectTurn} from '../turn';
 import {turnDifference} from './comparison';
 import {gen} from './dex';
 
@@ -43,6 +41,8 @@ const CASES: {readonly [name: string]: BattleSpec} = {
   'worry seed fails on insomnia': single(GARCHOMP, 'Worry Seed', {...BLISSEY, ability: 'Insomnia'}),
   'simple beam takes hold before the target moves': single(GARCHOMP, 'Simple Beam', BLISSEY, 'Swords Dance'),
   'entrainment passes its user\'s ability on': single(GARCHOMP, 'Entrainment', BLISSEY),
+  'entrainment passes on an intimidate that fires at once': single({...GARCHOMP, ability: 'Intimidate'}, 'Entrainment', {...BLISSEY, boosts: {atk: -1}}),
+  'entrainment passes on a download that fires at once': single({...GARCHOMP, ability: 'Download', boosts: {atk: 1}}, 'Entrainment', BLISSEY),
   'role play copies its target\'s ability': single(GARCHOMP, 'Role Play', BLISSEY),
   'skill swap swaps the two abilities': single(GARCHOMP, 'Skill Swap', BLISSEY),
   'skill swap starts the weather an ability brings': single({...GARCHOMP, ability: 'Drought'}, 'Skill Swap', BLISSEY),
@@ -62,21 +62,6 @@ const CASES: {readonly [name: string]: BattleSpec} = {
   ),
 };
 
-function refusal(spec: BattleSpec): string {
-  try {
-    projectTurn(resolve(spec));
-    return 'answered';
-  } catch (error) {
-    return (error as Error).message;
-  }
-}
-
 describe('a move that changes an ability changes it the way the sim does', () => {
   for (const [name, spec] of Object.entries(CASES)) it(name, () => expect(turnDifference(spec)).toBeNull(), TIMEOUT);
-});
-
-describe('an ability change this cannot follow is refused', () => {
-  it('refuses passing on an ability that acts on entry', () => {
-    expect(refusal(single({...GARCHOMP, ability: 'Intimidate'}, 'Entrainment', BLISSEY))).toMatch(/reviewed for start/);
-  });
 });

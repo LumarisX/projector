@@ -54,6 +54,13 @@ const POKEMON: Classification<PokemonVitals> = {
   megaEvolved: keyed(String),
   activeTurns: keyed(String),
   hurtThisTurn: keyed(String),
+  usedItemThisTurn: keyed(String),
+  chewing: keyed(chewing => (chewing === null ? ABSENT : `${chewing.berry.id}:${chewing.counter}`)),
+  lastMove: keyed(move => move ?? ABSENT),
+  forme: keyed(forme => (forme === null ? ABSENT : `${forme.id}${forme.permanent ? '!' : ''}`)),
+  busted: keyed(String),
+  spent: keyed(ids => ids.join(',')),
+  abilityState: keyed(held => JSON.stringify(Object.entries(held).sort(([a], [b]) => (a < b ? -1 : 1)))),
   volatiles: keyed(encodeConditions),
   pp: keyed(remaining => remaining.join(',')),
 };

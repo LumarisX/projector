@@ -64,6 +64,12 @@ export function withoutCopying(battle: Battle): Battle {
   return rest;
 }
 
+export function withoutCopiesBy(battle: Battle, holder: TeamSlot): Battle {
+  const kept = (battle.copying ?? []).filter(copy => copy.holder.side !== holder.side || copy.holder.index !== holder.index);
+  if (kept.length === (battle.copying ?? []).length) return battle;
+  return kept.length === 0 ? withoutCopying(battle) : {...battle, copying: kept};
+}
+
 export function withMoved(battle: Battle, slot: TeamSlot): Battle {
   return {...battle, moved: [...(battle.moved ?? []), slot]};
 }
@@ -110,9 +116,17 @@ export function slotAt(state: BattleState, place: Participant): TeamSlot {
   return {side: place.side, index};
 }
 
+export function shownBuild(build: PokemonBuild, vitals: PokemonVitals): PokemonBuild {
+  if (vitals.forme !== null) {
+    const forme = build.formes[vitals.forme.id];
+    if (forme === undefined) throw new Error(`${build.species.name} has no forme "${vitals.forme.id}"`);
+    return forme;
+  }
+  return build.mega !== null && vitals.megaEvolved ? build.mega : build;
+}
+
 export function buildOf(state: BattleState, slot: TeamSlot): PokemonBuild {
-  const build = teamMember(sideBuild(state, slot.side), slot.index);
-  return build.mega !== null && vitalsOf(state, slot).megaEvolved ? build.mega : build;
+  return shownBuild(teamMember(sideBuild(state, slot.side), slot.index), vitalsOf(state, slot));
 }
 
 export function vitalsOf(state: BattleState, slot: TeamSlot): PokemonVitals {

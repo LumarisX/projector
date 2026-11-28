@@ -168,17 +168,18 @@ describe('the lists the setting step keeps are derived from the dex, not remembe
     expect(scanned.filter(id => !LAYERED.includes(id))).toEqual([...TOGGLED].sort());
   });
 
-  it('lengthens every duration a supported item can change, and supports no ability that changes one', () => {
+  it('lengthens every duration a supported item or ability can change', () => {
     const read: (readonly [condition: string, reader: string])[] = [];
     for (const id of settable) {
       const callback = String(sim.conditions.getByID(id).durationCallback ?? '');
       for (const match of callback.matchAll(/has(?:Item|Ability)\('(\w+)'\)/g)) read.push([id, match[1]!]);
     }
     expect(read.length).toBeGreaterThan(3);
-    expect(read.filter(([, reader]) => ABILITIES[reader] !== undefined)).toEqual([]);
-    const unanswered = read.filter(
-      ([condition, reader]) => ITEMS[reader] !== undefined && (ITEMS[reader].lengthens?.(UNREAD, condition as ID) ?? null) === null
-    );
+    expect(read.some(([, reader]) => ABILITIES[reader] !== undefined)).toBe(true);
+    const unanswered = read.filter(([condition, reader]) => {
+      const entry = ITEMS[reader] ?? ABILITIES[reader];
+      return entry !== undefined && (entry.lengthens?.(UNREAD, condition as ID) ?? null) === null;
+    });
     expect(unanswered).toEqual([]);
   });
 

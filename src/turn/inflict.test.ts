@@ -76,10 +76,6 @@ describe('what a status move leaves on its target', () => {
 
 describe('a status move this cannot answer for is refused', () => {
   const used = (scenario: BattleSpec) => () => executeMove(resolve(scenario), ATTACKER);
-  it('refuses a status aimed through a Substitute', () => {
-    expect(used(spec('Thunder Wave', {...BLISSEY, volatiles: [{id: 'substitute', state: {hp: 100}}]}))).toThrow(/has not been reviewed for hit/);
-  });
-
   it('refuses a status aimed at an item it has never been shown', () => {
     expect(used(spec('Thunder Wave', {...BLISSEY, item: 'Lum Berry'}))).toThrow(/not supported/);
   });
