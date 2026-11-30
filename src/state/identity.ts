@@ -1,5 +1,5 @@
 import type {BoostsTable, TypeName} from '@pkmn/data';
-import type {ActiveMove, Battle, ResolvedBattle} from './battle';
+import type {ActiveMove, Battle, BattleState, ResolvedBattle} from './battle';
 import type {ConditionSet, ConditionState} from './conditions';
 import type {Classification} from './role';
 import {INVARIANT, TELEMETRY, keyEncoder, keyed} from './role';
@@ -102,11 +102,16 @@ function encodeReordering(reordering: Battle['reordering']): string {
   return reordering.map(change => `${change.slot.side}.${change.slot.index}@${change.order}${change.repeat ? '+' : ''}`).join(',');
 }
 
+function encodeRecalling(recalling: BattleState['recalling']): string {
+  return recalling === undefined ? ABSENT : `${recalling.side}.${recalling.index}`;
+}
+
 const BATTLE: Classification<Battle> = {
   build: INVARIANT,
   vitals: keyed(vitalsKey),
   commitment: TELEMETRY,
   active: keyed(encodeActive),
+  recalling: keyed(encodeRecalling),
   reordering: keyed(encodeReordering),
   moved: keyed(moved => (moved === undefined ? ABSENT : moved.map(slot => `${slot.side}.${slot.index}`).join(','))),
   copying: keyed(copying => (copying === undefined ? ABSENT : copying.map(copy => `${copy.holder.side}.${copy.holder.index}${copy.stat}${copy.stages}`).join(','))),
@@ -119,6 +124,7 @@ const RESOLVED: Classification<ResolvedBattle> = {
   vitals: keyed(vitalsKey),
   producedBy: TELEMETRY,
   active: keyed(encodeActive),
+  recalling: keyed(encodeRecalling),
 };
 
 export const resolvedKey = keyEncoder(RESOLVED);

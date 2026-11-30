@@ -3,7 +3,7 @@ import {resolve, type PokemonSpec} from '../spec';
 import {gen} from '../test/dex';
 import {sideBuild, vitalsAt} from './battle';
 import {participant} from './ids';
-import {ON_LEAVING, leftField} from './leaving';
+import {ON_LEAVING, cameIn, leftField} from './leaving';
 import type {PokemonVitals} from './vitals';
 
 const lead = participant(0, 0);
@@ -33,13 +33,14 @@ describe('what a Pokemon keeps when it leaves the field', () => {
     const left = leftField({...vitals, hurtThisTurn: true, usedItemThisTurn: true, activeTurns: 3, lastMove: 'tackle' as ID}, member);
     expect(left.boosts).toEqual({atk: 0, def: 0, spa: 0, spd: 0, spe: 0, accuracy: 0, evasion: 0});
     expect(left.volatiles).toEqual([]);
-    expect([left.hurtThisTurn, left.usedItemThisTurn, left.activeTurns, left.lastMove]).toEqual([false, false, 0, null]);
+    expect([left.hurtThisTurn, left.usedItemThisTurn, left.lastMove]).toEqual([false, false, null]);
+    expect(left.activeTurns).toBe(3);
     expect([left.hp, left.item?.id, left.status?.id, left.pp]).toEqual([100, 'leftovers', 'brn', [10, 3]]);
   });
 
-  it('starts a toxic count again but keeps how long it has slept', () => {
+  it('keeps its status as it was, toxic count and sleep turns included, since toxic counts again only on the way back in', () => {
     const toxic = fielded({species: 'Dragapult', moves: ['Splash'], status: {id: 'tox', state: {stage: 4}}});
-    expect(leftField(toxic.vitals, toxic.member).status).toEqual({id: 'tox', state: {}});
+    expect(leftField(toxic.vitals, toxic.member).status).toEqual({id: 'tox', state: {stage: 4}});
     const asleep = fielded({species: 'Dragapult', moves: ['Splash'], status: {id: 'slp', state: {time: 2, startTime: 3}}});
     expect(leftField(asleep.vitals, asleep.member).status).toEqual(asleep.vitals.status);
   });
@@ -68,10 +69,12 @@ describe('what a Pokemon keeps when it leaves the field', () => {
     expect(leftField(vitals, member).types).toEqual(['Fairy']);
   });
 
-  it('forgets its ability state except what outlasts its time on the field', () => {
+  it('carries its ability state to the bench and starts it again only on the way back in, keeping what outlasts its time on the field', () => {
     const {vitals, member} = fielded({species: 'Dragapult', moves: ['Splash']});
-    const marked = {...vitals, abilityState: {bondTriggered: true, choiceLock: 'tackle'}};
-    expect(leftField(marked, member).abilityState).toEqual({});
-    expect(leftField(marked, member, ['bondTriggered']).abilityState).toEqual({bondTriggered: true});
+    const marked = {...vitals, activeTurns: 2, abilityState: {bondTriggered: true, choiceLock: 'tackle'}};
+    const benched = leftField(marked, member);
+    expect(benched.abilityState).toEqual({bondTriggered: true, choiceLock: 'tackle'});
+    const back = cameIn(benched, {choiceLock: ''}, ['bondTriggered']);
+    expect([back.abilityState, back.activeTurns]).toEqual([{choiceLock: '', bondTriggered: true}, 0]);
   });
 });

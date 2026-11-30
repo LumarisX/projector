@@ -1,4 +1,5 @@
 import type {BoostsTable, GenderName, Generation, StatsTable} from '@pkmn/data';
+import type {StatSystemId} from '@pdz/sets';
 import type {ConditionScalar, GameType, SideIndex} from '../state';
 
 export type ConditionSpec = string | {readonly id: string; readonly state?: {readonly [key: string]: ConditionScalar}};
@@ -40,7 +41,11 @@ export type ActionSpec = {
   readonly mega?: boolean;
 };
 
-export type SideActionSpec = ActionSpec | string | readonly (ActionSpec | string)[];
+export type SwitchSpec = {
+  readonly switch: number;
+};
+
+export type SideActionSpec = ActionSpec | SwitchSpec | string | readonly (ActionSpec | SwitchSpec | string)[];
 
 export type SideSpec = {
   readonly team: PokemonSpec | readonly PokemonSpec[];
@@ -62,6 +67,8 @@ export type FieldSpec = {
 
 export type BattleSpec = {
   readonly gen: Generation;
+  readonly mechanics?: readonly string[];
+  readonly statSystem?: StatSystemId;
   readonly gameType?: GameType;
   readonly p1: SideSpec;
   readonly p2: SideSpec;

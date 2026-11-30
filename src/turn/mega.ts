@@ -36,7 +36,8 @@ function tiedWeather(battle: Battle, order: readonly Participant[]): boolean {
 
 function evolving(battle: Battle, place: Participant): boolean {
   const vitals = vitalsAt(battle, place);
-  return actionAt(battle.commitment, place).mega && !vitals.megaEvolved && !fainted(vitals) && !commanding(scope(battle, place));
+  const action = actionAt(battle.commitment, place);
+  return action.kind === 'move' && action.mega && !vitals.megaEvolved && !fainted(vitals) && !commanding(scope(battle, place));
 }
 
 export function megaEvolved(battle: Battle): Battle {

@@ -1,4 +1,5 @@
 import type {Ability, ID, Item, TypeName} from '@pkmn/data';
+import {mechanicsOf} from '../mechanics/layers';
 import {gen} from '../test/dex';
 import {moveAction} from './action';
 import type {Battle} from './battle';
@@ -73,6 +74,7 @@ const BLISSEY = build('Blissey', NATURAL_CURE, ['Seismic Toss', 'Soft-Boiled']);
 
 const BUILD: BattleBuild = {
   gen,
+  mechanics: mechanicsOf(['gen9']),
   gameType: 'singles',
   sides: [
     {id: 'p1', team: [BLISSEY]},

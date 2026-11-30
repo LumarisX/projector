@@ -1,7 +1,7 @@
 import type {Move} from '@pkmn/data';
 import {refuse} from '../refuse';
 import type {Battle, BattleState, Participant, SideIndex, Target} from '../state';
-import {FIELD, SIDE_INDICES, actionAt, atSide, atSlot, fainted, opposing, places, samePlace, sideVitals, vitalsAt, withActive} from '../state';
+import {FIELD, SIDE_INDICES, atSide, moveActionAt, atSlot, fainted, opposing, places, samePlace, sideVitals, vitalsAt, withActive} from '../state';
 import {consultedBy, scope} from '../mechanics';
 import {ignoresAbility} from './breaks';
 import {actionSpeed} from './speed';
@@ -93,12 +93,12 @@ function outside(battle: Battle, place: Participant, move: Move): void {
 }
 
 function declaredBy(battle: Battle, place: Participant): Participant | null {
-  return actionAt(battle.commitment, place).declaredTarget;
+  return moveActionAt(battle.commitment, place).declaredTarget;
 }
 
 function followedBy(battle: Battle, place: Participant, move: Move): Participant | null {
   if (move.tracksTarget !== true) return null;
-  const followed = actionAt(battle.commitment, place).followed;
+  const followed = moveActionAt(battle.commitment, place).followed;
   return followed === undefined || fainted(vitalsAt(battle, followed)) ? null : followed;
 }
 

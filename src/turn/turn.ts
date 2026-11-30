@@ -1,10 +1,11 @@
-import {commanding, scope} from '../mechanics';
+import {commanding, knobsOf, scope} from '../mechanics';
 import type {Distribution} from '../probability';
 import {certain, flatMap, map} from '../probability';
 import {refuse} from '../refuse';
 import type {Battle, Participant, Reorder, ResolvedBattle, TeamSlot} from '../state';
 import {
   SIDE_INDICES,
+  actionAt,
   battleKey,
   fainted,
   places,
@@ -13,9 +14,12 @@ import {
   sameSlot,
   sideVitals,
   slotAt,
+  switching,
   vitalsAt,
   vitalsOf,
+  withRecalling,
   withoutMoved,
+  withoutRecalling,
   withoutReordering,
 } from '../state';
 import {unseen} from './target';
@@ -25,7 +29,8 @@ import {chosen} from './prevent';
 import {declaredMove} from './variant';
 import type {Queued} from './protect';
 import {megaEvolved} from './mega';
-import {MOVE_ORDER, movePriority, rankedActions, rankedOrder, type Rank} from './order';
+import {MOVE_ORDER, SWITCH_ORDER, actionPriority, rankedActions, rankedOrder, type Rank} from './order';
+import {switched, untrapped} from './switch';
 import {actionSpeed} from './speed';
 import {residuals, wipedOut} from './residual';
 import {unheired} from './faint';
@@ -48,7 +53,6 @@ type Waiting = {
 
 type Queue = readonly Waiting[];
 
-const DYNAMIC_SPEED = 8;
 
 function queueKey(queue: Queue): string {
   return queue.map(({mover, order, fraction}) => `${mover.side}.${mover.index}@${order}:${fraction}`).join('|');
@@ -96,14 +100,14 @@ function queueOf(battle: Battle, ranked: readonly Rank[]): Queue {
 
 function resorted(battle: Battle, rest: Queue): Distribution<Queue> {
   const left = standing(battle, rest);
-  if (battle.build.gen.num < DYNAMIC_SPEED) {
-    if (left.some(({order}) => order !== MOVE_ORDER)) refuse(`an action was moved in the queue, and before gen ${DYNAMIC_SPEED} this does not re-sort it`);
+  if (!knobsOf(battle).dynamicSpeed) {
+    if (left.some(({order}) => order !== MOVE_ORDER && order !== SWITCH_ORDER)) refuse(`an action was moved in the queue, and under these rules the turn is not re-sorted`);
     return certain(left, queueKey);
   }
   if (left.length < 2) return certain(left, queueKey);
   const ranked = left.map(({mover, order, fraction}) => {
     const place = placeOf(battle, mover);
-    return {place, order, priority: movePriority(battle, place), fraction, speed: actionSpeed(battle, place)};
+    return {place, order, priority: actionPriority(battle, place), fraction, speed: actionSpeed(battle, place)};
   });
   return map(rankedOrder(ranked), queueKey, order => queueOf(battle, order));
 }
@@ -117,12 +121,49 @@ function following(battle: Battle, queue: Queue): Distribution<ResolvedBattle> {
     });
   }
   if (fainted(vitalsOf(battle, next.mover))) return following(battle, rest);
+  const place = placeOf(battle, next.mover);
+  if (commanding(scope(battle, place))) return following(battle, rest);
+  const action = actionAt(battle.commitment, place);
+  if (action.kind === 'switch') return switchedFrom(battle, place, action.to, rest);
+  const evolved = megaEvolved(battle);
+  if (evolved !== battle) {
+    if (!knobsOf(battle).dynamicSpeed) refuse(`a Pokemon mega evolves after a switch, and under these rules the turn is not re-sorted`);
+    const opened = updated(uncopied(evolved));
+    return flatMap(resorted(opened, queue), resolvedKey, order => following(opened, order));
+  }
   const pending = standing(battle, rest).map(({mover}) => placeOf(battle, mover));
-  return flatMap(acts(battle, placeOf(battle, next.mover), queuedAfter(battle, rest), pending), resolvedKey, after => {
-    uncopied(after);
-    const waiting = reordered(rest, after.reordering ?? []);
-    const settledBattle = withoutReordering(after);
-    return flatMap(resorted(settledBattle, waiting), resolvedKey, order => following(settledBattle, order));
+  return flatMap(acts(battle, place, queuedAfter(battle, rest), pending), resolvedKey, after => continued(after, rest));
+}
+
+function continued(after: Battle, rest: Queue): Distribution<ResolvedBattle> {
+  uncopied(after);
+  const waiting = reordered(rest, after.reordering ?? []);
+  const settledBattle = withoutReordering(after);
+  return flatMap(resorted(settledBattle, waiting), resolvedKey, order => following(settledBattle, order));
+}
+
+const PURSUIT = 'pursuit';
+
+function pursuing(battle: Battle, waiting: Waiting, switcher: Participant): boolean {
+  if (fainted(vitalsOf(battle, waiting.mover))) return false;
+  const place = placeOf(battle, waiting.mover);
+  if (place.side === switcher.side || switching(battle.commitment, place)) return false;
+  return declaredMove(battle, place).id === PURSUIT;
+}
+
+function switchedFrom(battle: Battle, place: Participant, to: number, rest: Queue): Distribution<ResolvedBattle> {
+  const chasing = rest.filter(waiting => pursuing(battle, waiting, place));
+  if (chasing.length === 0) return flatMap(switched(battle, place, to), resolvedKey, after => continued(after, rest));
+  const chaser = chasing[0]!;
+  if (chasing.length > 1) refuse(`two Pokemon use Pursuit on one that switches out, an order this does not model`);
+  const left = rest.filter(waiting => waiting !== chaser);
+  const chaserPlace = placeOf(battle, chaser.mover);
+  if (megaEvolved(battle) !== battle) refuse(`a Pokemon mega evolves on a turn Pursuit cuts in before a switch, which this does not model`);
+  const pending = standing(battle, left).map(({mover}) => placeOf(battle, mover));
+  return flatMap(acts(withRecalling(battle, slotAt(battle, place)), chaserPlace, queuedAfter(battle, left), pending), resolvedKey, pursued => {
+    const after = withoutRecalling(pursued);
+    if (fainted(vitalsAt(after, place)) || wipedOut(after)) return continued(after, left);
+    return flatMap(switched(after, place, to), resolvedKey, swapped => continued(swapped, left));
   });
 }
 
@@ -130,9 +171,12 @@ export function projectTurn(battle: Battle): Distribution<ResolvedBattle> {
   bystanding(battle);
   startsUncured(battle);
   startsSettled(battle);
+  untrapped(battle);
   for (const place of places(battle)) {
-    if (!fainted(vitalsAt(battle, place)) && !commanding(scope(battle, place))) chosen(battle, place, declaredMove(battle, place));
+    if (fainted(vitalsAt(battle, place)) || commanding(scope(battle, place)) || switching(battle.commitment, place)) continue;
+    chosen(battle, place, declaredMove(battle, place));
   }
-  const opening = updated(uncopied(megaEvolved(battle)));
+  const switches = places(battle).some(place => switching(battle.commitment, place));
+  const opening = updated(uncopied(switches ? battle : megaEvolved(battle)));
   return flatMap(rankedActions(opening), resolvedKey, ranked => following(opening, queueOf(opening, ranked)));
 }

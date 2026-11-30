@@ -6,12 +6,12 @@ import {
   ALWAYS,
   NEVER,
   afterwards,
-  awaiting,
   chained,
   governedBy,
   damages,
   fixed,
   heals,
+  type Arrival,
   type Chance,
   type ConditionFields,
   type Interference,
@@ -35,11 +35,12 @@ import {
   weatherSuppressed,
   powderProof,
   scope,
+  wields,
   type Engagement,
   type Scope,
 } from './scope';
-import {CONFUSION, FREEZE, HAIL, SANDSTORM, SLEEP, typeBlocks} from './status';
-import {CHAMPIONS_FULL_PARALYSIS, CHAMPIONS_STAYS_FROZEN, playsChampions} from './rules';
+import {CONFUSION, FREEZE, HAIL, POISON, SANDSTORM, SLEEP, TOXIC, typeBlocks} from './status';
+import {knobsOf} from './layers';
 
 const WEAKENED_BY_GRASS: readonly string[] = ['earthquake', 'bulldoze', 'magnitude'];
 
@@ -96,10 +97,6 @@ const FLASH_FIRE = 'flashfire' as ID;
 
 const EARLY_BIRD = 'earlybird' as ID;
 
-const FULL_PARALYSIS: Chance = [1, 4];
-
-const THAW: Chance = [4, 5];
-
 const SELF_HIT: Chance = [33, 100];
 
 const CONFUSION_POWER = 40;
@@ -107,7 +104,7 @@ const CONFUSION_POWER = 40;
 const PARALYSIS: Participation = {
   speedOrder: -101,
   speed: view => (hasAbility(view, QUICK_FEET) ? null : afterwards(speed => Math.floor((speed * 50) / 100))),
-  prevents: view => ({stops: playsChampions(view.state.build.gen) ? CHAMPIONS_FULL_PARALYSIS : FULL_PARALYSIS}),
+  prevents: view => ({stops: knobsOf(view.state).fullParalysis}),
 };
 
 function countdown(view: Scope, entry: ConditionState | null | undefined, what: string): number {
@@ -126,16 +123,17 @@ const ASLEEP: Participation = {
 
 const POLAR_FLARE = 'polarflare' as ID;
 
-function thawing(view: Scope): Interference {
+function thawing(view: Scope, staysFrozen: Chance): Interference {
   const left = countdown(view, selfVitals(view).status, 'frz') - 1;
   if (left <= 0) return {stops: NEVER, ends: true};
-  return {stops: CHAMPIONS_STAYS_FROZEN, ends: true, state: {time: left}};
+  return {stops: staysFrozen, ends: true, state: {time: left}};
 }
 
 const FROZEN: Participation = {
   prevents: (view, move) => {
     if (move.flags['defrost'] === 1) return {stops: NEVER, ends: true};
-    return playsChampions(view.state.build.gen) ? thawing(view) : {stops: THAW, ends: true};
+    const freeze = knobsOf(view.state).freeze;
+    return freeze.kind === 'countdown' ? thawing(view, freeze.staysFrozen) : {stops: freeze.staysFrozen, ends: true};
   },
   damagingHit: (_view, move) => (move.type === 'Fire' && move.category !== 'Status' && move.id !== POLAR_FLARE ? {kind: 'cure'} : null),
 };
@@ -159,7 +157,7 @@ function weatherChip(source: ID, share: number): Participation {
     upkeep: view => {
       const vitals = selfVitals(view);
       if (weatherSuppressed(view.state)) return null;
-      return typeBlocks(view.state.build.gen.num, source, vitals.types) ? null : damages(maxhp(selfBuild(view)) / share);
+      return typeBlocks(knobsOf(view.state), source, vitals.types) ? null : damages(maxhp(selfBuild(view)) / share);
     },
   };
 }
@@ -229,17 +227,53 @@ function attractedBy(view: Scope): Participant {
   return found;
 }
 
+const HEAVY_DUTY_BOOTS = 'heavydutyboots' as ID;
+
+function booted(view: Scope): boolean {
+  return wields(view, HEAVY_DUTY_BOOTS);
+}
+
+function rockSteps(view: Scope): number {
+  const chart = view.state.build.gen.types.get('Rock');
+  if (chart === undefined) refuse(`this generation has no Rock type for Stealth Rock to hit with`);
+  const steps = selfVitals(view).types.reduce((sum, type) => {
+    const value = chart.effectiveness[type];
+    return sum + (value === 2 ? 1 : value === 0.5 ? -1 : 0);
+  }, 0);
+  return Math.max(-6, Math.min(6, steps));
+}
+
+const SPIKES_ID = 'spikes' as ID;
+
+const TOXIC_SPIKES_ID = 'toxicspikes' as ID;
+
+const SPIKES: readonly number[] = [0, 3, 4, 6];
+
+function layersOf(view: Scope, id: ID): number {
+  const layers = counter(getCondition(ownConditions(view), id), 'layers');
+  if (layers === undefined) refuse(`the side condition "${id}" names no layers, which it always has once set`);
+  return layers;
+}
+
+function toxicSpikes(view: Scope): Arrival | null {
+  if (!grounded(view)) return null;
+  const types = selfVitals(view).types;
+  if (types.includes('Poison')) return {kind: 'absorbed'};
+  if (types.includes('Steel') || booted(view)) return null;
+  return {kind: 'poison', status: (layersOf(view, TOXIC_SPIKES_ID) >= 2 ? TOXIC : POISON) as ID};
+}
+
 const neutral: {[id: string]: Participation} = {
   trickroom: governedBy('turn/speed'),
-  stealthrock: awaiting('S1'),
-  spikes: awaiting('S1'),
-  toxicspikes: awaiting('S1'),
-  stickyweb: awaiting('S1'),
+  stealthrock: {entering: view => (booted(view) ? null : {kind: 'damage', amount: (maxhp(selfBuild(view)) * 2 ** rockSteps(view)) / 8})},
+  spikes: {entering: view => (!grounded(view) || booted(view) ? null : {kind: 'damage', amount: (SPIKES[layersOf(view, SPIKES_ID)] ?? 0) * maxhp(selfBuild(view)) / 24})},
+  toxicspikes: {entering: toxicSpikes},
+  stickyweb: {entering: view => (!grounded(view) || booted(view) ? null : {kind: 'lowered', boosts: {spe: -1}})},
   gastroacid: governedBy('mechanics/scope'),
   stall: governedBy('turn/protect'),
   allyswitch: governedBy('turn/allyswitch'),
-  commanding: governedBy('mechanics/scope'),
-  commanded: governedBy('turn/start'),
+  commanding: {pins: true},
+  commanded: {pins: true},
 };
 
 export const CONDITIONS: Table = {
@@ -247,7 +281,7 @@ export const CONDITIONS: Table = {
   mist: {blocksBoost: (view, move, _stat, stages) => stages < 0 && !selfDirected(view) && !(move?.infiltrates ?? false)},
   brn: chip(16),
   psn: chip(8),
-  tox: {residual: stung},
+  tox: {residual: stung, resetsOnEntry: ['stage']},
   par: PARALYSIS,
   frz: FROZEN,
   slp: ASLEEP,

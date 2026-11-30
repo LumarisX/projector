@@ -139,6 +139,9 @@ export const SIGNATURES: {readonly [K in Hook]: readonly Signature[]} = {
   breaks: [{names: ['onModifyMove', 'onAnyModifyMove', 'onSourceModifyMove'], reads: /ignoreAbility/}],
   start: [{names: ['onStart', 'onSideConditionStart']}],
   end: [{names: ['onEnd']}],
+  leave: [{names: ['onSwitchOut']}],
+  enter: [{names: ['onSwitchIn', 'onAnySwitchIn']}],
+  trap: [{names: ['onTrapPokemon', 'onFoeTrapPokemon', 'onMaybeTrapPokemon', 'onFoeMaybeTrapPokemon']}],
   weight: [{names: ['onModifyWeight']}],
   take: [{names: ['onTakeItem'], reads: /activeMove/}],
   residual: [

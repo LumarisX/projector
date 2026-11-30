@@ -81,8 +81,14 @@ export const CONSULTED: {readonly [K in Hook]: readonly Consultation[]} = {
   residual: AROUND,
   update: [{role: 'self', sites: BORNE}],
   breaks: [{role: 'self', sites: BORNE}],
-  start: [{role: 'self', sites: ['ability']}],
-  end: [{role: 'self', sites: ['ability']}],
+  start: [{role: 'self', sites: ['ability', 'item']}],
+  end: [{role: 'self', sites: ['ability', 'item']}],
+  leave: [{role: 'self', sites: BORNE}],
+  enter: AROUND,
+  trap: [
+    {role: 'attacker', sites: ['ability']},
+    {role: 'target', sites: BORNE},
+  ],
   weight: [{role: 'self', sites: BORNE}],
   take: [{role: 'self', sites: BORNE}],
 };

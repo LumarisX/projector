@@ -1,5 +1,5 @@
 import type {ID, Move} from '@pkmn/data';
-import {LAST_ORDER, consultedIn, engagement, statusStates} from '../mechanics';
+import {LAST_ORDER, consultedIn, engagement, knobsOf, statusStates} from '../mechanics';
 import type {Affliction, Answering, BoostTable, Chance, Engagement, Retort} from '../mechanics';
 import type {Distribution} from '../probability';
 import {branch, certain, flatMap} from '../probability';
@@ -56,7 +56,7 @@ function inflicted(battle: Battle, holder: Participant, attacker: Participant, m
   const arms = afflictions.map(({status, chance}) => ({
     status,
     chance,
-    states: takesStatus(view, move, status) ? statusStates(battle.build.gen, status) : null,
+    states: takesStatus(view, move, status) ? statusStates(knobsOf(battle), status) : null,
   }));
   let denominator = 1n;
   let spread = 1n;

@@ -1,5 +1,5 @@
 import type {ID, Move, Specie} from '@pkmn/data';
-import {ABILITIES as MECHANIC_ABILITIES, CONDITIONS, ITEMS as MECHANIC_ITEMS, STRONG_WEATHERS, typeBlocks} from '../mechanics';
+import {ABILITIES as MECHANIC_ABILITIES, CONDITIONS, ITEMS as MECHANIC_ITEMS, STRONG_WEATHERS, inferredLayers, mechanicsOf, typeBlocks} from '../mechanics';
 import type {BattleSpec, ConditionSpec, FieldSpec, PokemonSpec, SideSpec} from '../spec';
 import {resolve} from '../spec';
 import {participant} from '../state';
@@ -140,10 +140,12 @@ function borne(placements: readonly Placement[], site: Site): readonly Condition
 }
 
 function settles(species: Specie, placement: Placement): boolean {
-  return placement.site !== 'status' || !typeBlocks(gen.num, placement.id as ID, species.types);
+  return placement.site !== 'status' || !typeBlocks(mechanicsOf(inferredLayers(gen)).knobs, placement.id as ID, species.types);
 }
 
 const TOLERANT: readonly string[] = ABILITIES.filter(id => MECHANIC_ABILITIES[id]?.blocksStatus === undefined);
+
+const UNCURING: readonly string[] = ABILITIES.filter(id => MECHANIC_ABILITIES[id]?.cures === undefined);
 
 const IDLE_AT_END: readonly string[] = ABILITIES.filter(id => MECHANIC_ABILITIES[id]?.residual === undefined);
 
@@ -160,7 +162,8 @@ function member(next: () => number, species: Specie, borneHere: readonly Placeme
   const status = borne(placements, 'status')[0];
   const volatiles = borne(placements, 'volatile');
   const open = quiet ? MUTE_ABILITIES : ABILITIES;
-  const tolerated = status === undefined ? open : open.filter(id => TOLERANT.includes(id));
+  const statusTolerated = status === undefined ? open : open.filter(id => TOLERANT.includes(id));
+  const tolerated = status === undefined && volatiles.length === 0 ? statusTolerated : statusTolerated.filter(id => UNCURING.includes(id));
   const abilities = countsDown(placements) ? tolerated.filter(id => IDLE_AT_END.includes(id)) : tolerated;
   return {
     species: species.name,

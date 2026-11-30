@@ -164,6 +164,30 @@ function alliedSwap(entering: string, partner: Member): BattleSpec {
   };
 }
 
+function switchesIn(incoming: Member, conditions?: readonly ConditionSpec[], outgoing: Member = {}): BattleSpec {
+  const p1: SideSpec = {
+    team: [
+      {species: SLOW, ability: NEUTRAL, moves: ['Splash'], ...outgoing},
+      {species: MID, ability: NEUTRAL, moves: ['Splash'], ...incoming},
+    ],
+    action: {switch: 1},
+  };
+  return battle(conditions === undefined ? p1 : {...p1, conditions}, side(FAST, 'Tackle'));
+}
+
+function trappedBy(species: string, ability: string, trapped: string): BattleSpec {
+  return battle(
+    {
+      team: [
+        {species: trapped, ability: NEUTRAL, moves: ['Splash']},
+        {species: MID, ability: NEUTRAL, moves: ['Splash']},
+      ],
+      action: {switch: 1},
+    },
+    side(species, 'Splash', {ability})
+  );
+}
+
 function benchedBehind(ability: string): BattleSpec {
   return battle(side(FAST, 'Tackle'), {
     team: [
@@ -246,7 +270,7 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   libero: {spec: attacks('Tackle', {ability: 'Libero'})},
   limber: {spec: attacked('Body Slam', {ability: 'Limber'})},
   magicguard: {spec: attacks('Tackle', {ability: 'Magic Guard', status: 'brn'})},
-  magnetpull: {spec: attacks('Tackle', {ability: 'Magnet Pull'}), inert: 'traps a foe, and nothing switches'},
+  magnetpull: {spec: trappedBy('Magnezone', 'Magnet Pull', 'Metagross'), refuses: 'is trapped, so it could not have chosen to switch'},
   merciless: {spec: attacks('Tackle', {ability: 'Merciless'}, {status: 'psn'})},
   mindseye: {spec: attacked('Sand Attack', {ability: "Mind's Eye"})},
   moxie: {spec: knocksOutWith('Moxie')},
@@ -254,13 +278,21 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   eelevate: {spec: {...knocksOutWith('Eelevate'), gen: futureGen}},
   analytic: {spec: battle(side(SLOW, 'Dragon Claw', {ability: 'Analytic'}), side(FAST, 'Splash'))},
   rivalry: {spec: attacks('Tackle', {ability: 'Rivalry', gender: 'M'}, {gender: 'F'})},
-  stakeout: {spec: attacks('Tackle', {ability: 'Stakeout'}), inert: 'boosts against a Pokemon that came in this turn, and nothing switches'},
+  stakeout: {
+    spec: battle(side(FAST, 'Tackle', {ability: 'Stakeout'}), {
+      team: [
+        {species: SLOW, ability: NEUTRAL, moves: ['Splash']},
+        {species: MID, ability: NEUTRAL, moves: ['Splash']},
+      ],
+      action: {switch: 1},
+    }),
+  },
   chillingneigh: {spec: knocksOutWith('Chilling Neigh')},
   grimneigh: {spec: knocksOutWith('Grim Neigh')},
   asoneglastrier: {spec: knocksOutWith('As One (Glastrier)')},
   asonespectrier: {spec: knocksOutWith('As One (Spectrier)')},
   multiscale: {spec: attacked('Dragon Claw', {ability: 'Multiscale'}, {hp: 100})},
-  naturalcure: {spec: attacks('Tackle', {ability: 'Natural Cure', status: 'brn'}), inert: 'cures on switch-out, and nothing switches'},
+  naturalcure: {spec: switchesIn({}, undefined, {ability: 'Natural Cure', status: 'brn'})},
   noability: {
     spec: {gen: controlGen, p1: side(CONTROL_SPECIES, 'Tackle', {ability: 'No Ability'}), p2: side(SLOW, 'Splash')},
     mod: CONTROL_MOD,
@@ -281,7 +313,7 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   protean: {spec: attacks('Tackle', {ability: 'Protean'})},
   quickdraw: {spec: jumps('Tackle', {ability: 'Quick Draw'})},
   quickfeet: {spec: race({ability: 'Quick Feet', status: 'par'}, MID)},
-  regenerator: {spec: attacks('Tackle', {ability: 'Regenerator'}), inert: 'heals on switch-out, and nothing switches'},
+  regenerator: {spec: switchesIn({}, undefined, {ability: 'Regenerator', hp: 300})},
   rockhead: {spec: attacks('Double-Edge', {ability: 'Rock Head'})},
   roughskin: {spec: attacked('Tackle', {ability: 'Rough Skin'})},
   sandrush: {spec: race({ability: 'Sand Rush'}, MID, {weather: 'sandstorm'})},
@@ -464,7 +496,7 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   hungerswitch: {spec: attacks('Tackle', {species: 'Morpeko', ability: 'Hunger Switch'})},
   forecast: {spec: {...attacks('Sunny Day', {species: 'Castform', ability: 'Forecast'}), gen: pastGen}},
   stancechange: {spec: {...attacks('Shadow Ball', {species: 'Aegislash', ability: 'Stance Change'}), gen: pastGen}},
-  zerotohero: {spec: attacked('Tackle', {species: 'Palafin', ability: 'Zero to Hero'}), inert: 'acts as its holder switches out, and nothing switches within a turn'},
+  zerotohero: {spec: switchesIn({}, undefined, {species: 'Palafin', ability: 'Zero to Hero'})},
   terashift: {spec: attacked('Tackle', {species: 'Terapagos-Terastal', ability: 'Tera Shift'}), inert: 'acts as its holder enters, and nothing enters within a turn'},
   battlebond: {awaits: 'a knockout that rewards needs a second Pokemon on the bench; src/test/abilitystate.test.ts checks it'},
   guarddog: {spec: battle(side(FAST, 'Skill Swap', {ability: 'Guard Dog', boosts: {atk: 1}}), side(SLOW, 'Splash', {ability: 'Intimidate'}))},
@@ -542,8 +574,8 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   colorchange: {spec: attacked('Flamethrower', {ability: 'Color Change'})},
   heavymetal: {spec: attacks('Heavy Slam', {ability: 'Heavy Metal'})},
   lightmetal: {spec: attacked('Low Kick', {ability: 'Light Metal'})},
-  arenatrap: {spec: attacked('Tackle', {ability: 'Arena Trap'}), inert: 'traps, and nothing switches within a turn'},
-  shadowtag: {spec: attacked('Tackle', {ability: 'Shadow Tag'}), inert: 'traps, and nothing switches within a turn'},
+  arenatrap: {spec: trappedBy('Dugtrio', 'Arena Trap', SLOW), refuses: 'is trapped, so it could not have chosen to switch'},
+  shadowtag: {spec: trappedBy('Gothitelle', 'Shadow Tag', SLOW), refuses: 'is trapped, so it could not have chosen to switch'},
   runaway: {spec: attacked('Tackle', {ability: 'Run Away'}), inert: 'lets its holder flee a wild battle, and a projection has none'},
   ballfetch: {spec: attacked('Tackle', {ability: 'Ball Fetch'}), inert: 'fetches a thrown Poke Ball, which only a wild battle throws'},
   honeygather: {spec: attacked('Tackle', {ability: 'Honey Gather'}), inert: 'finds Honey after a battle, never during one'},
@@ -734,7 +766,19 @@ const ITEM_SCENARIOS: {readonly [id: string]: Coverage} = {
   eviolite: {spec: battle(side(FAST, 'Tackle'), side('Chansey', 'Splash', {item: 'Eviolite'}))},
   expertbelt: {spec: battle(side(FAST, 'Poison Jab', {item: 'Expert Belt'}), side(MID, 'Splash'))},
   focussash: {spec: attacked('Dragon Claw', {item: 'Focus Sash'}, {boosts: {atk: 6}, hp: 100})},
-  heavydutyboots: {spec: attacks('Tackle', {item: 'Heavy-Duty Boots'}), inert: 'ignores hazards, and nothing switches into any'},
+  heavydutyboots: {spec: switchesIn({item: 'Heavy-Duty Boots'}, ['stealthrock'])},
+  shedshell: {
+    spec: battle(
+      {
+        team: [
+          {species: SLOW, ability: NEUTRAL, moves: ['Splash'], item: 'Shed Shell'},
+          {species: MID, ability: NEUTRAL, moves: ['Splash']},
+        ],
+        action: {switch: 1},
+      },
+      side('Gothitelle', 'Splash', {ability: 'Shadow Tag'})
+    ),
+  },
   laxincense: {awaits: PAST_GENERATION},
   leek: {awaits: PAST_GENERATION},
   leftovers: {spec: attacks('Tackle', {item: 'Leftovers', hp: 100})},
@@ -844,9 +888,9 @@ const CONDITION_SCENARIOS: {readonly [id: string]: Coverage} = {
   sandstorm: {spec: attacks('Tackle', {}, {}, {weather: 'sandstorm'})},
   slp: {spec: attacks('Tackle', {status: {id: 'slp', state: {time: 2, startTime: 3}}})},
   snowscape: {spec: attacks('Tackle', {}, {}, {weather: 'snowscape'})},
-  spikes: {spec: shielded('Tackle', [layered('spikes')]), inert: 'is walked into, and nothing switches'},
-  stealthrock: {spec: shielded('Tackle', [layered('stealthrock')]), inert: 'is walked into, and nothing switches'},
-  stickyweb: {spec: shielded('Tackle', [layered('stickyweb')]), inert: 'is walked into, and nothing switches'},
+  spikes: {spec: switchesIn({}, [layered('spikes')])},
+  stealthrock: {spec: switchesIn({}, [layered('stealthrock')])},
+  stickyweb: {spec: switchesIn({}, [layered('stickyweb')])},
   substitute: {spec: attacked('Tackle', {volatiles: [{id: 'substitute', state: {hp: 100}}]})},
   sunnyday: {spec: attacks('Flamethrower', {}, {}, {weather: 'sunnyday'})},
   tailwind: {spec: race({}, MID, undefined, ['tailwind'])},
@@ -864,7 +908,7 @@ const CONDITION_SCENARIOS: {readonly [id: string]: Coverage} = {
   unburden: {spec: race({ability: 'Unburden', volatiles: ['unburden']}, MID)},
   disable: {spec: attacks('Tackle', {lastMove: 'Tackle', volatiles: [{id: 'disable', state: {duration: 3, move: 'tackle'}}]}), refuses: DISABLED},
   tox: {spec: attacks('Tackle', {status: 'tox', hp: 100})},
-  toxicspikes: {spec: shielded('Tackle', [layered('toxicspikes')]), inert: 'is walked into, and nothing switches'},
+  toxicspikes: {spec: switchesIn({}, [layered('toxicspikes')])},
   trickroom: {spec: race({}, MID, {pseudoWeather: ['trickroom']})},
   wideguard: {spec: shielded('Hyper Voice', ['wideguard'])},
   wonderroom: {spec: attacks('Tackle', {}, {}, {pseudoWeather: ['wonderroom']})},

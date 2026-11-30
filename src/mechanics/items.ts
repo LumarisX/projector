@@ -1,6 +1,7 @@
 import {toID, type ID, type Move} from '@pkmn/data';
 import {maxhp} from '../state';
-import {ALWAYS, awaiting, chained, damages, governedBy, heals, hitsKey, inflicts, type Participation, type Retort, type Table} from './hooks';
+import {ALWAYS, chained, damages, governedBy, heals, hitsKey, inflicts, type Participation, type Retort, type Table} from './hooks';
+import {knobsOf} from './layers';
 import {attacking, defending, hasAbility, selfBuild, selfVitals, type Engagement} from './scope';
 import {UNSHAKEABLE, barbed, endures, matchup} from './abilities';
 import {certain, evenly, flatMap} from '../probability';
@@ -90,9 +91,9 @@ const DEW_SIGNATURE = signature(LATIS, ['Psychic', 'Dragon']);
 
 const SOUL_DEW: Participation = {
   damageOrder: 15,
-  basePower: (view, move, power) => (view.state.build.gen.num >= 7 ? (DEW_SIGNATURE.basePower?.(view, move, power) ?? null) : null),
+  basePower: (view, move, power) => (knobsOf(view.state).soulDewBoostsMoves ? (DEW_SIGNATURE.basePower?.(view, move, power) ?? null) : null),
   modifyStat: (view, _move, stat) => {
-    if (view.state.build.gen.num >= 7 || (stat !== 'spa' && stat !== 'spd')) return null;
+    if (knobsOf(view.state).soulDewBoostsMoves || (stat !== 'spa' && stat !== 'spd')) return null;
     const holder = stat === 'spa' ? attacking(view) : defending(view);
     return LATIS.includes(selfBuild(holder).species.num) ? chained(0x1800) : null;
   },
@@ -156,12 +157,15 @@ function lengthening(conditions: readonly string[]): Participation {
   return {lengthens: (_view, set) => (conditions.includes(set) ? LENGTHENED : null)};
 }
 
+const CHOICE_LOCK = 'choicelock' as ID;
+
 function locking(item: Participation): Participation {
-  return {...item, locksChoice: () => true};
+  return {...item, locksChoice: () => true, startClears: CHOICE_LOCK};
 }
 
 const neutral: {[id: string]: Participation} = {
-  heavydutyboots: awaiting('S1'),
+  shedshell: {frees: true},
+  heavydutyboots: governedBy('mechanics/conditions'),
   abilityshield: governedBy('mechanics/scope'),
 };
 

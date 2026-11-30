@@ -1,3 +1,4 @@
+import {refuse} from '../refuse';
 import type {Participant} from './ids';
 
 export type MoveAction = {
@@ -8,7 +9,12 @@ export type MoveAction = {
   readonly followed?: Participant;
 };
 
-export type Action = MoveAction;
+export type SwitchAction = {
+  readonly kind: 'switch';
+  readonly to: number;
+};
+
+export type Action = MoveAction | SwitchAction;
 
 export type SideCommitment = readonly Action[];
 
@@ -18,8 +24,22 @@ export function moveAction(slot: number, declaredTarget: Participant | null, meg
   return {kind: 'move', slot, declaredTarget, mega};
 }
 
+export function switchAction(to: number): SwitchAction {
+  return {kind: 'switch', to};
+}
+
 export function actionAt(commitment: Commitment, place: Participant): Action {
   const action = commitment[place.side][place.position];
   if (action === undefined) throw new Error(`no action committed for side ${place.side} position ${place.position}`);
   return action;
+}
+
+export function moveActionAt(commitment: Commitment, place: Participant): MoveAction {
+  const action = actionAt(commitment, place);
+  if (action.kind !== 'move') refuse(`side ${place.side} position ${place.position} switched this turn, and a move that reads the action of a Pokemon that came in is not modelled`);
+  return action;
+}
+
+export function switching(commitment: Commitment, place: Participant): boolean {
+  return commitment[place.side][place.position]?.kind === 'switch';
 }

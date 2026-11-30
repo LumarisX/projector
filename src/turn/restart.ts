@@ -47,7 +47,7 @@ function acting(battle: Battle, place: Participant): boolean {
 }
 
 function settledBefore(battle: Battle, place: Participant, when: Settling): void {
-  for (const {id, site} of consultedBy(scope(battle, place), 'start')) {
+  for (const {id, site} of consultedBy(scope(battle, place), 'start').filter(({site}) => site === 'ability')) {
     const settled = SETTLED_BEFORE[when](tableFor(site)[id] ?? {});
     if (settled !== null) refuse(`Neutralizing Gas ends, and the ability "${id}" it wakes reaches into ${settled}, which this does not model`);
   }

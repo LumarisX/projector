@@ -3,7 +3,7 @@ import type {SparseBoostsTable} from '@pkmn/sim';
 import type {Action, Battle, BattleVitals, ConditionSet, ConditionState, Participant, PokemonBuild, PokemonVitals} from '../../state';
 import {ABILITIES} from '../../mechanics';
 import {BOOST_IDS, hasCondition, shownBuild, vitalsAt} from '../../state';
-import type {ActiveState, ConditionScalar, OracleCondition, OracleField, OracleScenario, OracleSet, OracleSide} from './scenario';
+import type {ActiveState, BenchState, ConditionScalar, OracleCondition, OracleField, OracleScenario, OracleSet, OracleSide} from './scenario';
 import {TRACKED_ABILITY_STATE} from './scenario';
 
 const MIMICRY = 'mimicry';
@@ -94,8 +94,22 @@ function activeState(build: PokemonBuild, vitals: PokemonVitals, turns: number):
   return Object.keys(state).length > 0 ? state : undefined;
 }
 
-function untouched(build: PokemonBuild, vitals: PokemonVitals): boolean {
-  return activeState(build, vitals, BENCH_TURNS) === undefined;
+const SET_ON_THE_BENCH: readonly string[] = ['hp', 'status'];
+
+function benchState(build: PokemonBuild, vitals: PokemonVitals): BenchState | undefined {
+  const state = activeState(build, vitals, BENCH_TURNS);
+  if (state === undefined) return undefined;
+  const unset = Object.keys(state).filter(key => !SET_ON_THE_BENCH.includes(key));
+  if (unset.length > 0) unsupported(`${build.species.name} on the bench with ${unset.sort().join(', ')} of its own`);
+  return state;
+}
+
+function partneredSide(battle: Battle, side: 0 | 1): boolean {
+  return battle.build.gameType === 'doubles' && battle.vitals.sides[side].active.length < 2;
+}
+
+function simIndex(battle: Battle, side: 0 | 1, index: number): number {
+  return partneredSide(battle, side) && index >= 1 ? index + 1 : index;
 }
 
 function leads(battle: Battle, side: 0 | 1): number {
@@ -109,9 +123,11 @@ function oracleSide(battle: Battle, side: 0 | 1): OracleSide {
   const build = battle.build.sides[side];
   const vitals = battle.vitals.sides[side];
   const fielded = leads(battle, side);
+  const bench: {readonly index: number; readonly state: BenchState}[] = [];
   const team = build.team.map((member, index) => {
     const memberVitals = vitals.pokemon[index]!;
-    if (index >= fielded && !untouched(member, memberVitals)) unsupported(`${member.species.name} on the bench in a state of its own`);
+    const held = index >= fielded ? benchState(member, memberVitals) : undefined;
+    if (held !== undefined) bench.push({index: simIndex(battle, side, index), state: held});
     return oracleSet(member, memberVitals);
   });
   const state = activeState(build.team[0]!, vitals.pokemon[0]!, LEAD_TURNS);
@@ -123,6 +139,7 @@ function oracleSide(battle: Battle, side: 0 | 1): OracleSide {
     ...(state === undefined ? {} : {state}),
     ...(allyState === undefined ? {} : {allyState}),
     ...(fielded > 1 ? {paired: true} : {}),
+    ...(bench.length > 0 ? {bench} : {}),
   };
 }
 
@@ -152,6 +169,7 @@ function defaultLocation(target: string, position: number): number | null {
 
 function choiceAt(battle: Battle, side: 0 | 1, position: number, action: Action): string {
   if (hasCondition(vitalsAt(battle, {side, position}).volatiles, COMMANDING)) return 'pass';
+  if (action.kind === 'switch') return `switch ${simIndex(battle, side, action.to) + 1}`;
   const evolving = action.mega ? ' mega' : '';
   if (battle.build.gameType !== 'doubles') return `move ${action.slot + 1}${evolving}`;
   const move = battle.build.sides[side].team[position]!.moves[action.slot]!.move;

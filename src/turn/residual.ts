@@ -7,6 +7,7 @@ import {
   engagement,
   ignoringAbility,
   itemIgnored,
+  knobsOf,
   participation,
   scope,
   statusStates,
@@ -210,7 +211,7 @@ function recovered(battle: Battle, place: Participant, from: Participant): Battl
   return withVitalsAt(emptied, place, {...vitalsAt(emptied, place), item: spent});
 }
 
-function settledResidue(battle: Battle, place: Participant, source: ID, residue: Residue): Distribution<Battle> {
+export function settledResidue(battle: Battle, place: Participant, source: ID, residue: Residue): Distribution<Battle> {
   switch (residue.kind) {
     case 'cure':
       return certain(cured(battle, place), battleKey);
@@ -246,7 +247,7 @@ function settledResidue(battle: Battle, place: Participant, source: ID, residue:
 
 function inflictedOn(battle: Battle, place: Participant, status: ID): Battle {
   if (!takesStatus(engagement(battle, place, place), null, status)) return battle;
-  const states = statusStates(battle.build.gen, status);
+  const states = statusStates(knobsOf(battle), status);
   const only = states[0];
   if (states.length !== 1 || only === undefined) refuse(`a residual that inflicts "${status}" would branch over its length, which this does not model`);
   return afflicted(battle, place, status, only, null, 'a residual');
@@ -348,10 +349,8 @@ function applied(battle: Battle, residual: Residual, current: ConditionState): D
   return weatherUpdates(start, residual) ? map(next, battleKey, settledUpdate) : next;
 }
 
-const WEATHER_UPDATES = 7;
-
 function weatherUpdates(battle: Battle, residual: Residual): boolean {
-  return residual.role === 'upkeep' && residual.where.site === 'weather' && battle.build.gen.num >= WEATHER_UPDATES;
+  return residual.role === 'upkeep' && residual.where.site === 'weather' && knobsOf(battle).weatherUpdates;
 }
 
 function settledUpdate(battle: Battle): Battle {

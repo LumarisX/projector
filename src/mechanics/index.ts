@@ -16,6 +16,7 @@ export {
   awaiting,
   governedBy,
   type Awaited,
+  type Arrival,
   LAST_ORDER,
   NEVER,
   afterwards,
@@ -122,10 +123,10 @@ export {
   BURN,
   FREEZE,
   HAIL,
-  IMMUNITIES,
   PARALYSIS,
   POISON,
   POWDER,
+  TRAPPED,
   RAIN,
   SAMPLED_STATUS,
   SAND,
@@ -175,4 +176,6 @@ export {
   type Scope,
 } from './scope';
 
-export {CHAMPIONS_LEVEL, championsStat, firstTurnOut, maxPPFor, playsChampions, rulesOf, statsFor, unselectableByRule, usedTwiceInARow, type Rules} from './rules';
+export {firstTurnOut, maxPPFor, statsFor, unselectableByRule, usedTwiceInARow} from './rules';
+
+export {GENERATIONS, LAYERS, inferredLayers, knobsOf, mechanicsOf, type CritTable, type Freezing, type Knobs, type Layer, type Mechanics} from './layers';

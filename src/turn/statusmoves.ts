@@ -1,11 +1,10 @@
 import type {Ability, ID, Move} from '@pkmn/data';
-import {POWDER, SLEEP, acrossSides, defending, engagement, modify, plusOrMinus, scope, selfVitals, statusStates, typeBlocks} from '../mechanics';
+import {POWDER, SLEEP, acrossSides, defending, engagement, knobsOf, modify, plusOrMinus, scope, selfVitals, statusStates, typeBlocks} from '../mechanics';
 import type {BoostTable, Engagement} from '../mechanics';
 import type {Distribution} from '../probability';
 import {certain, evenly, flatMap, map} from '../probability';
 import type {Battle, ConditionScalar, Participant} from '../state';
 import {
-  actionAt,
   borneAt,
   buildAt,
   clearAt,
@@ -13,6 +12,7 @@ import {
   fainted,
   hasCondition,
   maxhp,
+  moveActionAt,
   places,
   pp,
   samePlace,
@@ -68,7 +68,7 @@ function boostMove(battle: Battle, place: Participant, move: Move, wanted: Boost
 
 function immuneToPowder(view: Engagement, move: Move): boolean {
   if (move.flags['powder'] !== 1 || !acrossSides(view)) return false;
-  return typeBlocks(view.state.build.gen.num, POWDER, selfVitals(defending(view)).types);
+  return typeBlocks(knobsOf(view.state), POWDER, selfVitals(defending(view)).types);
 }
 
 function stateKey(state: {readonly [key: string]: ConditionScalar}): string {
@@ -84,7 +84,7 @@ function inflictMove(battle: Battle, place: Participant, move: Move, status: ID)
   if (immuneByType(view, move) || immuneToPowder(view, move)) return settled(battle, false);
   return flatMap(lands(battle, place, move), executionKey, landed => {
     if (!landed || !takesStatus(view, move, status)) return settled(battle, false);
-    return flatMap(evenly(statusStates(battle.build.gen, status), stateKey), executionKey, state =>
+    return flatMap(evenly(statusStates(knobsOf(battle), status), stateKey), executionKey, state =>
       flatMap(
         evenly(puppeted(afflicted(battle, target, status, state, place, `the move "${move.name}"`), place, target, status, move), battleStateKey),
         executionKey,
@@ -224,7 +224,7 @@ function instructMove(battle: Battle, place: Participant, move: Move): Distribut
     refuse(`the move "${move.name}" repeats a move used before the projection, aimed where it was aimed then, which this does not track`);
   }
   const flags = repeated.flags as unknown as {readonly [flag: string]: number | undefined};
-  const left = pp(vitalsAt(battle, target), actionAt(battle.commitment, target).slot);
+  const left = pp(vitalsAt(battle, target), moveActionAt(battle.commitment, target).slot);
   return flatMap(lands(battle, place, move), executionKey, landed => {
     if (!landed || last === null || UNREPEATABLE.some(flag => flags[flag] === 1) || left <= 0) return settled(battle, false);
     return settled(withReorder(battle, {slot, order: INSTRUCTED_ORDER, repeat: true}), true);
@@ -303,7 +303,7 @@ function affectedBy(battle: Battle, place: Participant, target: Participant, mov
   const status = inflictingOf(move);
   if (status !== null) {
     if (!takesStatus(view, move, status)) return certain(battle, battleStateKey);
-    return flatMap(evenly(statusStates(battle.build.gen, status), stateKey), battleStateKey, state =>
+    return flatMap(evenly(statusStates(knobsOf(battle), status), stateKey), battleStateKey, state =>
       evenly(puppeted(afflicted(battle, target, status, state, place, cause), place, target, status, move), battleStateKey)
     );
   }

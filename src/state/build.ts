@@ -1,4 +1,5 @@
 import type {Ability, GenderName, Generation, Move, Nature, SideID, Specie, StatID, StatsTable, TypeName} from '@pkmn/data';
+import type {Mechanics} from '../mechanics/layers';
 
 export type MoveBuild = {
   readonly move: Move;
@@ -30,6 +31,7 @@ export type GameType = 'singles' | 'doubles';
 
 export type BattleBuild = {
   readonly gen: Generation;
+  readonly mechanics: Mechanics;
   readonly gameType: GameType;
   readonly sides: readonly [SideBuild, SideBuild];
 };

@@ -1,7 +1,7 @@
 import {resolve} from './resolve';
 import type {BattleSpec} from './types';
 import type {PokemonBuild, PokemonVitals} from '../state';
-import {NO_BOOSTS, NO_CONDITIONS} from '../state';
+import {NO_BOOSTS, NO_CONDITIONS, moveActionAt} from '../state';
 import {gen} from '../test/dex';
 
 const sparse: BattleSpec = {
@@ -133,13 +133,25 @@ describe('what a missing field means', () => {
 
   it('names no target, because what a move aims at is derived from the move rather than defaulted', () => {
     const battle = resolve(sparse);
-    expect(battle.commitment[0][0]?.declaredTarget).toBeNull();
-    expect(battle.commitment[1][0]?.declaredTarget).toBeNull();
+    expect(moveActionAt(battle.commitment, {side: 0, position: 0}).declaredTarget).toBeNull();
+    expect(moveActionAt(battle.commitment, {side: 1, position: 0}).declaredTarget).toBeNull();
   });
 
   it('keeps a target the spec does name', () => {
     const aimed = resolve({...sparse, p1: {team: {species: 'Dragapult'}, action: {move: 'Tackle', target: {side: 1}}}});
-    expect(aimed.commitment[0][0]?.declaredTarget).toEqual({side: 1, position: 0});
+    expect(moveActionAt(aimed.commitment, {side: 0, position: 0}).declaredTarget).toEqual({side: 1, position: 0});
+  });
+
+  it('commits a switch to a Pokemon on the bench', () => {
+    const team = [{species: 'Dragapult'}, {species: 'Blissey'}];
+    expect(resolve({...sparse, p1: {team, action: {switch: 1}}}).commitment[0]).toEqual([{kind: 'switch', to: 1}]);
+  });
+
+  it('refuses a switch to a Pokemon already in, fainted, or missing', () => {
+    const team = [{species: 'Dragapult'}, {species: 'Blissey', hp: 0}];
+    expect(() => resolve({...sparse, p1: {team, action: {switch: 0}}})).toThrow(/already active/);
+    expect(() => resolve({...sparse, p1: {team, action: {switch: 1}}})).toThrow(/has fainted/);
+    expect(() => resolve({...sparse, p1: {team, action: {switch: 2}}})).toThrow(/has nothing at team index 2/);
   });
 });
 

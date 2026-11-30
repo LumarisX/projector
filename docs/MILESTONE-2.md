@@ -1,6 +1,6 @@
 # Milestone 2 — switching
 
-**Planned 2026-11-28.** Nothing below is built yet.
+**Planned 2026-11-28.** S1 and S2 are built (2026-11-28, below); S3 to S5 are not.
 
 Pokémon leave the field and come in, so lines run through a knockout. This sequences the work and states what each
 phase must prove. It does not prescribe an internal design. That is still deliberately unwritten, and nothing here
@@ -58,17 +58,59 @@ The oracle comes first again, because it decides what a switch even produces.
 - **Must prove:** each of those against the sim, including two hazards on one switch-in, a switch-in fainting to
   Stealth Rock, and an entry ability answering a hazard's damage.
 
+### S1 as built (2026-11-28)
+
+Leaving cannot be compared against the sim without something that leaves, so a plain singles switch action moved
+into S1 from S2. 41 scenarios in `src/test/switching.test.ts` match the sim, and each mechanic was broken on purpose
+to show a scenario catches it.
+
+- **The action.** A side declares `{switch: N}` (team index). It ranks at the sim's switch order (103), ahead of
+  every move, faster first, a speed tie branching evenly. The oracle sends `switch N+1`, can now set a benched
+  Pokémon's hp and status, and compares the bench regardless of the sim swapping team positions.
+- **Leaving** (`src/turn/switch.ts`): an Update, then the `leave` hook (Regenerator, Natural Cure, Zero to Hero),
+  then the ability's end (Neutralizing Gas waking the foe, a primal weather or Air Lock lifting), then `leftField`.
+  Reading the sim moved four fields from reset to kept: the status (Toxic counts again only on the way in),
+  active turns, ability state, and the Cud Chew and Disguise state, which the sim re-initialises on entry.
+- **Entering:** `cameIn` re-initialises those, then the `enter` hook and the start handlers run in the sim's
+  `SwitchIn` order (priority, then the effect-type sub-order): the four hazards with Heavy-Duty Boots, grounding,
+  Magic Guard, Safeguard and the Poison-type absorb, Toxic's counter, the entry ability through `started`, a choice
+  item's start, and an Update (a Sitrus Berry after Stealth Rock). A switch-in that faints to a hazard never starts
+  its ability.
+- **Hooks:** `leave` and `enter` are new, `start` and `end` now reach items, and an ability's explicit `onSwitchIn`
+  counts as its start in the census, as the sim's own callback lookup does.
+- **Still refused:** Imposter (Transform is not modelled), a switch in doubles, a switch beside a foe that traps
+  (until S2), Neutralizing Gas coming in beside a primal weather or Slow Start, and Pursuit (already refused by name).
+  Commander's activation needs doubles switching, so it moves to S2.
+
 ## Phase S2 — a switch as an action
 
-- A side may declare a switch instead of a move. Switches resolve before moves, faster first, as the sim orders
-  them.
+- The singles switch action landed in S1. What is left of it here: switching in doubles (positions, partners,
+  Commander activating as Tatsugiri comes in beside Dondozo), and lifting the coarse refusal beside a trapping foe.
 - **Whether a switch is allowed is checked when the turn starts**, the way an unusable move is refused now.
   Trapping decides it: Arena Trap, Shadow Tag, Magnet Pull, the partial-trapping volatiles, Ingrain, and the
   exceptions (Shed Shell, a Ghost type, a foe that shares Shadow Tag).
 - Pursuit either answers here (it acts first on a switching target and doubles its power) or keeps refusing by name.
   Decide when this phase starts, from how much the queue model needs to change.
-- **Must prove:** a switch into a hit, a double switch, a switch blocked by each trap, and Stakeout and the
-  activeTurns-gated abilities against a Pokémon that just came in.
+- **Must prove:** a doubles switch, a switch blocked by each trap and each exception. A switch into a hit, both
+  sides switching, Stakeout and Speed Boost against a fresh switch-in are already proved in S1.
+
+### S2 as built (2026-11-28)
+
+- **Trapping** is a `trap` hook checked as the turn starts: a trapped Pokémon could not have chosen to switch, which
+  is what the sim does too (it rejects the choice), so it refuses rather than projecting a failed switch. Arena Trap
+  (grounded foes), Shadow Tag (foes without it), Magnet Pull (Steel types), Ghost types immune from gen 6, Shed Shell
+  freeing its holder, and Commander's volatiles pinning both Pokémon past Shed Shell and Ghost. The oracle now works
+  out trapping after it applies a scenario's state, as the sim does before each turn's choices.
+- **Pursuit** cuts in before a foe switches out, at double power and never missing, through a `recalling` mark on
+  the battle; a switcher it knocks out never switches. Mega evolution now waits for every switch on a turn with one
+  (the sim's order 104 after 103), so an Intimidate switch-in reaches a Metagross while Clear Body still holds.
+- **Doubles** switch positions and partners, two switches on one side in speed order, and Commander activating
+  either way: Tatsugiri coming in beside Dondozo, or Dondozo beside a Tatsugiri that then loses its queued action.
+- **Found on the way:** the move census scanned gen 9 moves only, so 17 past-generation moves with handlers (Hidden
+  Power, Sky Drop, Geomancy, Synchronoise and others) were answered as plain moves in National Dex play. It now scans
+  the past-generation dex; those refuse by name, and four calling moves joined `CALLING`.
+- **Still refused:** two Pursuit users on one switcher, a mega evolution on a turn Pursuit cuts in, and a mega
+  evolution after a switch before gen 8.
 
 ## Phase S3 — forced out
 

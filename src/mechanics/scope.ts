@@ -1,6 +1,7 @@
 import type {ID, StatID} from '@pkmn/data';
 import type {BattleState, ConditionSet, ConditionState, Participant, PokemonBuild, PokemonVitals} from '../state';
 import {buildAt, fainted, hasCondition, opposing, places, samePlace, sideVitals, vitalsAt} from '../state';
+import {knobsOf} from './layers';
 import {POWDER, typeBlocks} from './status';
 
 export type Scope = {
@@ -53,7 +54,6 @@ export function pseudoWeather(view: Scope): ConditionSet {
   return view.state.vitals.field.pseudoWeather;
 }
 
-const OWN_ABILITY_KEPT = 8;
 
 const NEUTRALIZING_GAS = 'neutralizinggas' as ID;
 
@@ -68,7 +68,7 @@ function flagged(view: Scope, flag: 'breakable' | 'cantsuppress'): boolean {
 export function suppressed(view: Scope): boolean {
   const active = view.state.active;
   if (active === undefined || !active.ignoresAbility) return false;
-  if (samePlace(active.user, view.self) && view.state.build.gen.num >= OWN_ABILITY_KEPT) return false;
+  if (samePlace(active.user, view.self) && knobsOf(view.state).ownAbilityKept) return false;
   if (holds(view, ABILITY_SHIELD)) return false;
   return flagged(view, 'breakable');
 }
@@ -121,7 +121,7 @@ export function hasAbility(view: Scope, id: ID): boolean {
 const OVERCOAT = 'overcoat' as ID;
 
 export function powderProof(view: Scope): boolean {
-  return typeBlocks(view.state.build.gen.num, POWDER, selfVitals(view).types) || hasAbility(view, OVERCOAT);
+  return typeBlocks(knobsOf(view.state), POWDER, selfVitals(view).types) || hasAbility(view, OVERCOAT);
 }
 
 const PLUS = 'plus' as ID;

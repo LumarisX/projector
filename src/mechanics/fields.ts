@@ -39,7 +39,7 @@ export const FIELDS = {
   changesType: {hooks: ['type']},
   bondsHits: {hooks: ['hits']},
   ruins: {hooks: ['damage']},
-  energizes: {hooks: ['update']},
+  energizes: {hooks: ['update', 'start']},
   declares: {hooks: ['hits']},
   hits: {hooks: ['hits']},
   critRatio: {hooks: ['crit']},
@@ -162,6 +162,14 @@ export const FIELDS = {
   startsTerrain: {hooks: ['start']},
   sideStarted: {hooks: ['start']},
   opens: {hooks: ['status']},
+  leaving: {hooks: ['leave']},
+  entering: {hooks: ['enter']},
+  resetsOnEntry: {hooks: ['enter']},
+  startClears: {hooks: ['start']},
+  trapsFoe: {hooks: ['trap']},
+  trapsHolder: {hooks: ['trap']},
+  frees: {hooks: ['trap']},
+  pins: {hooks: ['trap']},
 } as const satisfies {readonly [K in keyof Participation]-?: Field};
 
 export type FieldName = keyof typeof FIELDS;

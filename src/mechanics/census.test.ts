@@ -129,6 +129,7 @@ function inertButShouldNotBe(hook: Hook): readonly string[] {
   for (const {kind, table} of TABLES) {
     for (const [id, participation] of Object.entries(table)) {
       if (declaredHooks(participation).includes(hook)) continue;
+      if (hook === 'enter' && kind === 'ability' && declaredHooks(participation).includes('start')) continue;
       if (participation.unreviewed?.includes(hook) ?? false) continue;
       if (!sitesOf(kind, id).some(site => reached.includes(site))) continue;
       const entry = entryFor(kind, id);

@@ -39,6 +39,7 @@ function partnerOf(place: Participant): Participant {
 }
 
 function followedAcross(action: Action, place: Participant, partner: Participant): Action {
+  if (action.kind !== 'move') return action;
   const aimed = action.followed ?? action.declaredTarget;
   if (aimed === null || aimed.side !== place.side) return action;
   if (aimed.position === place.position) return {...action, followed: partner};

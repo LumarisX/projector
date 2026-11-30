@@ -17,7 +17,25 @@ export type BattleState = {
   readonly build: BattleBuild;
   readonly vitals: BattleVitals;
   readonly active?: ActiveMove;
+  readonly recalling?: TeamSlot;
 };
+
+export function withRecalling<T extends BattleState>(state: T, recalling: TeamSlot): T {
+  return {...state, recalling};
+}
+
+export function withoutRecalling<T extends BattleState>(state: T): T {
+  if (state.recalling === undefined) return state;
+  const {recalling: _cleared, ...rest} = state;
+  return rest as T;
+}
+
+export function recalled(state: BattleState, place: Participant): boolean {
+  const recalling = state.recalling;
+  if (recalling === undefined) return false;
+  const position = state.vitals.sides[recalling.side].active.indexOf(recalling.index);
+  return recalling.side === place.side && position === place.position;
+}
 
 export function withActive<T extends BattleState>(state: T, active: ActiveMove): T {
   return {...state, active};

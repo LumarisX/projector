@@ -1,3 +1,4 @@
+import {GENERATIONS} from '../mechanics';
 import {gen} from '../test/dex';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
@@ -124,15 +125,11 @@ describe('Loaded Dice and Skill Link both switch off a per-hit accuracy check', 
   });
 });
 
-describe('the pre-gen-5 spread is transcribed from the sim, not run against it', () => {
+describe('the two-to-five spread comes from the ruleset', () => {
   const twoToFive = {multihit: [2, 5], multiaccuracy: false} as const;
 
-  it('weighed two, three, four and five hits 3/8, 3/8, 1/8, 1/8', () => {
-    expect(shape(rolledHits(4, twoToFive))).toBe('2:3/8 3:3/8 4:1/8 5:1/8');
-  });
-
-  it('switches to the 35/35/15/15 table at gen 5', () => {
-    expect(shape(rolledHits(5, twoToFive))).toBe('2:7/20 3:7/20 4:3/20 5:3/20');
+  it('weighs two, three, four and five hits 35/35/15/15 in gen 9', () => {
+    expect(shape(rolledHits(GENERATIONS['gen9']!.multiHitSpread, twoToFive))).toBe('2:7/20 3:7/20 4:3/20 5:3/20');
   });
 });
 

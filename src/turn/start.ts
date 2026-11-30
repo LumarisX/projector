@@ -8,6 +8,7 @@ import {
   borneAt,
   buildAt,
   clearAt,
+  condition,
   fainted,
   fresh,
   hasCondition,
@@ -228,6 +229,17 @@ function commandHeld(battle: Battle, place: Participant): boolean {
   return places(battle).some(ally => ally.side === place.side && !samePlace(ally, place) && hasCondition(vitalsAt(battle, ally).volatiles, COMMANDED));
 }
 
+const COMMAND_BOOSTS: BoostTable = {atk: 2, spa: 2, spe: 2, def: 2, spd: 2};
+
+export function commandTaken(battle: Battle, place: Participant): Battle {
+  if (!commandsAlly(battle, place) || hasCondition(vitalsAt(battle, place).volatiles, COMMANDING)) return battle;
+  const ally = places(battle).find(held => held.side === place.side && !samePlace(held, place));
+  if (ally === undefined || hasCondition(vitalsAt(battle, ally).volatiles, COMMANDED)) return battle;
+  const commanding = writeAt(battle, borneAt('volatile', place), condition(COMMANDING), 'the ability "commander"');
+  const commanded = writeAt(commanding, borneAt('volatile', ally), condition(COMMANDED), 'the ability "commander"');
+  return shifted(commanded, ally, ally, null, COMMAND_BOOSTS, false, COMMANDED).battle;
+}
+
 function refuseCommanding(battle: Battle, place: Participant): void {
   if (commandsAlly(battle, place) && !commandHeld(battle, place)) {
     refuse(`Tatsugiri commands an allied Dondozo as soon as both stand, so no turn starts with it not yet commanding`);
@@ -307,7 +319,7 @@ function acted(battle: Battle, place: Participant, entry: Answering<'start'>): B
   if (entry.loafs === true) next = loafStarted(next, place);
   if (entry.terrainTypes !== undefined) next = mimicking(next, place);
   if (entry.suppressesItem === true) next = klutzStarted(next, place);
-  if (entry.commands === true) refuseCommanding(next, place);
+  if (entry.commands === true) next = commandTaken(next, place);
   if (entry.leavesWhenHurt === true) refuseLeaving(next, place);
   if (entry.embodies !== undefined) next = embodied(next, place, entry, ability);
   return next;

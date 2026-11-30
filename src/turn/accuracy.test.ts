@@ -1,7 +1,7 @@
 import {gen} from '../test/dex';
 import {resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
-import {actionAt, buildAt, moveBuild, participant} from '../state';
+import {buildAt, moveActionAt, moveBuild, participant} from '../state';
 import {oracleScenario, runTurn} from '../test/oracle';
 import {lands, moveAccuracy} from './accuracy';
 import {declaredMove} from './variant';
@@ -16,7 +16,7 @@ function spec(attacker: PokemonSpec, move: string, defender: PokemonSpec, weathe
 
 function projected(spec: BattleSpec): number | true {
   const battle = resolve(spec);
-  const action = actionAt(battle.commitment, ATTACKER);
+  const action = moveActionAt(battle.commitment, ATTACKER);
   return moveAccuracy(battle, ATTACKER, DEFENDER, moveBuild(buildAt(battle, ATTACKER), action.slot).move);
 }
 

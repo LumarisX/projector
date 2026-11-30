@@ -1,5 +1,5 @@
 import type {Move} from '@pkmn/data';
-import {consultedBy, scope} from '../mechanics';
+import {consultedBy, knobsOf, scope} from '../mechanics';
 import type {Answering, Backlash, BoostTable, Scope} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
@@ -97,7 +97,7 @@ export function drained(battle: Battle, place: Participant, effects: SelfEffects
   const drain = effects.drain;
   if (drain === null || dealt <= 0) return battle;
   const share = (dealt * drain[0]) / drain[1];
-  const raw = battle.build.gen.num > 4 ? Math.round(share) : Math.max(1, Math.floor(share));
+  const raw = knobsOf(battle).drainRounds ? Math.round(share) : Math.max(1, Math.floor(share));
   if (raw === 0) return battle;
   const amount = raw <= 1 ? 1 : Math.trunc(raw);
   if (!oozing(battle, drainedFrom)) return healed(battle, place, amount);

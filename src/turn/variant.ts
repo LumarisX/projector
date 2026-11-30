@@ -3,7 +3,7 @@ import type {Distribution} from '../probability';
 import {certain} from '../probability';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
-import {actionAt, buildAt, moveBuild} from '../state';
+import {buildAt, moveActionAt, moveBuild} from '../state';
 import {modified} from './modify';
 
 export const SELF_DAMAGING: readonly string[] = [
@@ -24,7 +24,7 @@ export const RANDOM_RESOLUTION: readonly string[] = ['ficklebeam', 'gmaxsnooze',
 
 export const RETARGETING: readonly string[] = ['curse', 'expandingforce', 'terastarstorm'];
 
-export const CALLING: readonly string[] = ['copycat', 'metronome', 'sleeptalk'];
+export const CALLING: readonly string[] = ['assist', 'copycat', 'mefirst', 'metronome', 'mirrormove', 'naturepower', 'sleeptalk'];
 
 export const MODELLED_HANDLERS: readonly string[] = [
   'afteryou',
@@ -61,6 +61,7 @@ export const MODELLED_HANDLERS: readonly string[] = [
   'perishsong',
   'protect',
   'psyblade',
+  'pursuit',
   'quash',
   'quickguard',
   'ragepowder',
@@ -77,6 +78,59 @@ export const MODELLED_HANDLERS: readonly string[] = [
 ];
 
 export const SCRIPTED: readonly string[] = [
+  'aromatherapy',
+  'assist',
+  'autotomize',
+  'bestow',
+  'camouflage',
+  'captivate',
+  'coreenforcer',
+  'craftyshield',
+  'electrify',
+  'flameburst',
+  'flowershield',
+  'foresight',
+  'gearup',
+  'geomancy',
+  'hiddenpower',
+  'iceball',
+  'kingsshield',
+  'lightthatburnsthesky',
+  'magnitude',
+  'matblock',
+  'maxguard',
+  'mefirst',
+  'mindblown',
+  'mindreader',
+  'miracleeye',
+  'mirrormove',
+  'multiattack',
+  'naturalgift',
+  'naturepower',
+  'obstruct',
+  'octolock',
+  'odorsleuth',
+  'psychoshift',
+  'purify',
+  'razorwind',
+  'refresh',
+  'rototiller',
+  'secretpower',
+  'shelltrap',
+  'skullbash',
+  'skydrop',
+  'smellingsalts',
+  'spiderweb',
+  'splinteredstormshards',
+  'spotlight',
+  'synchronoise',
+  'technoblast',
+  'telekinesis',
+  'thousandarrows',
+  'thousandwaves',
+  'trickortreat',
+  'venomdrench',
+  'wakeupslap',
   'acupressure',
   'aurawheel',
   'auroraveil',
@@ -248,7 +302,7 @@ export function moveKey(move: Move): string {
 }
 
 export function declaredMove(battle: Battle, place: Participant): Move {
-  return moveBuild(buildAt(battle, place), actionAt(battle.commitment, place).slot).move;
+  return moveBuild(buildAt(battle, place), moveActionAt(battle.commitment, place).slot).move;
 }
 
 export function resolvedMoves(battle: Battle, place: Participant): Distribution<Move> {

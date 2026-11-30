@@ -57,6 +57,9 @@ export const HOOKS = [
   'end',
   'weight',
   'take',
+  'leave',
+  'enter',
+  'trap',
 ] as const;
 
 export type Hook = (typeof HOOKS)[number];
@@ -348,6 +351,18 @@ export function inSequence(steps: readonly Residue[]): Residue | null {
 
 export type ResidualHook = (view: Scope) => Residue | null;
 
+export type LeavingHook = (view: Scope) => Residue | null;
+
+export type Arrival =
+  | {readonly kind: 'damage'; readonly amount: number}
+  | {readonly kind: 'poison'; readonly status: ID}
+  | {readonly kind: 'lowered'; readonly boosts: BoostTable}
+  | {readonly kind: 'absorbed'};
+
+export type EnteringHook = (view: Scope) => Arrival | null;
+
+export type TrapsHook = (view: Engagement) => boolean;
+
 export type WeatheredHook = (view: Scope, weather: ID) => Residue | null;
 
 export type BlocksResidualHook = (view: Scope, source: ID) => boolean;
@@ -567,6 +582,14 @@ export type Participation = {
   readonly startsTerrain?: StartsTerrainHook;
   readonly sideStarted?: SideStartedHook;
   readonly opens?: OpensHook;
+  readonly leaving?: LeavingHook;
+  readonly entering?: EnteringHook;
+  readonly resetsOnEntry?: readonly string[];
+  readonly startClears?: ID;
+  readonly trapsFoe?: TrapsHook;
+  readonly trapsHolder?: TrapsHook;
+  readonly frees?: boolean;
+  readonly pins?: boolean;
 };
 
 export type Table = {readonly [id: string]: Participation};

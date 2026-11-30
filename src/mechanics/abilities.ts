@@ -75,7 +75,7 @@ import {
   type Scope,
 } from './scope';
 import {BURN, FREEZE, HAIL, PARALYSIS, POISON, PRANKSTER, RAIN, SAND, SANDSTORM, SLEEP, SNOW, SUN, TOXIC, typeBlocks} from './status';
-import {CHAMPIONS_UNSEEN_FIST, playsChampions} from './rules';
+import {knobsOf} from './layers';
 
 const CONFUSION = 'confusion' as ID;
 
@@ -503,15 +503,39 @@ const NEUTRAL: {readonly [id: string]: Participation} = {
   honeygather: INERT,
   levitate: governedBy('mechanics/scope'),
   earlybird: governedBy('mechanics/conditions'),
-  naturalcure: awaiting('S1'),
-  regenerator: awaiting('S1'),
-  magnetpull: awaiting('S2'),
-  arenatrap: awaiting('S2'),
-  shadowtag: awaiting('S2'),
-  runaway: awaiting('S2'),
+  naturalcure: {leaving: view => (selfVitals(view).status === null ? null : CURE)},
+  regenerator: {leaving: view => heals(maxhp(selfBuild(view)) / 3)},
+  magnetpull: {trapsFoe: view => selfVitals(defending(view)).types.includes('Steel')},
+  arenatrap: {trapsFoe: view => grounded(defending(view))},
+  shadowtag: {trapsFoe: view => !hasAbility(defending(view), SHADOW_TAG)},
+  runaway: INERT,
   suctioncups: awaiting('S3'),
   teraformzero: awaiting('Stellar Tera'),
 };
+
+const SLOW_START = 'slowstart';
+
+const SHADOW_TAG = 'shadowtag' as ID;
+
+const PALAFIN = 'Palafin';
+
+const PALAFIN_HERO = 'palafinhero' as ID;
+
+function heroic(view: Scope): Residue | null {
+  const species = selfBuild(view).species;
+  if (species.baseSpecies !== PALAFIN || species.id === PALAFIN_HERO) return null;
+  return {kind: 'forme', shift: {forme: PALAFIN_HERO, permanent: true, damage: 0}, state: null};
+}
+
+function gassedIn(view: Scope): null {
+  for (const place of places(view.state)) {
+    const vitals = vitalsAt(view.state, place);
+    if (fainted(vitals)) continue;
+    if (ABILITIES[vitals.ability.id]?.holdsWeather !== undefined) refuse(`Neutralizing Gas comes in beside a primal weather's holder and ends the weather, which this does not model`);
+    if (vitals.ability.id === SLOW_START) refuse(`Neutralizing Gas comes in and lifts Slow Start, which this does not model`);
+  }
+  return null;
+}
 
 function embodying(species: string, boosts: BoostTable): Participation {
   return {tracks: {embodied: null}, embodies: {species, boosts}};
@@ -856,7 +880,7 @@ export const ABILITIES: Table = {
   embodyaspectteal: embodying('Ogerpon-Teal-Tera', {spe: 1}),
   embodyaspectwellspring: embodying('Ogerpon-Wellspring-Tera', {spd: 1}),
   intimidate: {entryDrops: {atk: -1}},
-  neutralizinggas: {wakes: true},
+  neutralizinggas: {wakes: true, entering: gassedIn},
   innerfocus: {blocksVolatile: (_view, _move, volatile) => volatile === FLINCH, blocksBoost: UNMOVED_BY_INTIMIDATE},
   owntempo: {blocksVolatile: (_view, _move, volatile) => volatile === CONFUSION, cures: curing(CONFUSION), blocksBoost: UNMOVED_BY_INTIMIDATE},
   oblivious: {
@@ -907,7 +931,7 @@ export const ABILITIES: Table = {
   },
   receiver: {inheritsAbility: true},
   powerofalchemy: {inheritsAbility: true},
-  opportunist: {copiesBoosts: true, residual: () => null, answersBoost: () => null},
+  opportunist: {copiesBoosts: true, residual: () => null, answersBoost: () => null, entering: () => null},
   parentalbond: {bondsHits: true},
   swordofruin: {ruins: 'def'},
   beadsofruin: {ruins: 'spd'},
@@ -962,7 +986,7 @@ export const ABILITIES: Table = {
   prankster: {
     priority: (_view, move, priority) => (move.category === 'Status' ? priority + 1 : priority),
     turnsAway: (view, move) =>
-      move.category === 'Status' && acrossSides(view) && typeBlocks(view.state.build.gen.num, PRANKSTER, selfVitals(defending(view)).types),
+      move.category === 'Status' && acrossSides(view) && typeBlocks(knobsOf(view.state), PRANKSTER, selfVitals(defending(view)).types),
   },
   compoundeyes: {accuracyOrder: -1, sourceAccuracy: () => chained(0x14cd)},
   hustle: {
@@ -1152,7 +1176,7 @@ export const ABILITIES: Table = {
   shielddust: {shieldsSecondary: () => true},
   pickpocket: {stealsWhenHit: (view, move) => makesContact(move) && !selfDirected(view)},
   magician: {stealsOnHit: (_view, move) => move.category !== 'Status' && move.id !== FLING},
-  snowwarning: {startsWeather: view => (view.state.build.gen.num >= 9 ? 'snowscape' : 'hail') as ID},
+  snowwarning: {startsWeather: view => knobsOf(view.state).snowWarning},
   moxie: {knocksOut: () => ({atk: 1})},
   unnerve: {forbidsEating: () => true},
   beastboost: BEST_STAT_ON_KNOCKOUT,
@@ -1169,7 +1193,7 @@ export const ABILITIES: Table = {
   asonespectrier: {forbidsEating: () => true, knocksOut: () => ({spa: 1})},
   gluttony: awaiting('quarter-health berries'),
   unseenfist: {
-    piercesProtect: (view, move) => (makesContact(move) ? (playsChampions(view.state.build.gen) ? CHAMPIONS_UNSEEN_FIST : 'whole') : null),
+    piercesProtect: (view, move) => (makesContact(move) ? knobsOf(view.state).unseenFist : null),
   },
   piercingdrill: {piercesProtect: (_view, move) => (makesContact(move) ? 'quarter' : null)},
   poisontouch: {
@@ -1266,7 +1290,7 @@ export const ABILITIES: Table = {
     },
   },
   stancechange: {stance: stanced},
-  zerotohero: awaiting('S1'),
+  zerotohero: {leaving: heroic, entering: () => null},
   terashift: {
     entryForme: view => {
       if (selfBuild(view).species.id === 'terapagos') refuse('Terapagos becomes Terapagos-Terastal as it enters; name that forme instead');

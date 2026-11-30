@@ -1,11 +1,11 @@
 import type {ID, Move} from '@pkmn/data';
-import {consultedBy, engagement, scope, storedStat, truncate, unselectableByRule, usedTwiceInARow} from '../mechanics';
+import {consultedBy, engagement, knobsOf, scope, storedStat, truncate, unselectableByRule, usedTwiceInARow} from '../mechanics';
 import type {Answering, ConditionFields, Interference, Site} from '../mechanics';
 import type {Distribution} from '../probability';
 import {branch, certain, evenly, flatMap, map} from '../probability';
 import {refuse} from '../refuse';
 import type {Battle, Participant, Where} from '../state';
-import {actionAt, borneAt, buildAt, clearAt, condition, fresh, hasCondition, pp, readAt, vitalsAt, vitalsKey, writeAt} from '../state';
+import {borneAt, moveActionAt, buildAt, clearAt, condition, fresh, hasCondition, pp, readAt, vitalsAt, vitalsKey, writeAt} from '../state';
 import {damageKey} from './damage';
 import {endured, struck} from './endure';
 import {boosted} from './speed';
@@ -143,10 +143,10 @@ function interfered(battle: Battle, place: Participant, interferer: Interferer, 
 }
 
 export function chosen(battle: Battle, place: Participant, move: Move): void {
-  if (pp(vitalsAt(battle, place), actionAt(battle.commitment, place).slot) === 0) {
+  if (pp(vitalsAt(battle, place), moveActionAt(battle.commitment, place).slot) === 0) {
     refuse(`the move "${move.name}" has no pp left, so it could not have been chosen; a Pokemon out of pp Struggles, which this does not model`);
   }
-  if (unselectableByRule(battle.build.gen, move, vitalsAt(battle, place).activeTurns)) {
+  if (unselectableByRule(knobsOf(battle), move, vitalsAt(battle, place).activeTurns)) {
     refuse(`"${move.name}" can be chosen only on its user's first turn out under these rules, which this refuses rather than answering anyway`);
   }
   if (usedTwiceInARow(move, vitalsAt(battle, place).lastMove)) {

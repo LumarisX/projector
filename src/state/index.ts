@@ -1,4 +1,4 @@
-export {actionAt, moveAction, type Action, type Commitment, type MoveAction, type SideCommitment} from './action';
+export {actionAt, moveAction, moveActionAt, switchAction, switching, type Action, type Commitment, type MoveAction, type SideCommitment, type SwitchAction} from './action';
 
 export {
   buildAt,
@@ -17,6 +17,9 @@ export {
   withField,
   withSideVitals,
   withActive,
+  withRecalling,
+  withoutRecalling,
+  recalled,
   withStanding,
   withoutActive,
   withReorder,
@@ -87,7 +90,7 @@ export {
 
 export {INVARIANT, TELEMETRY, keyEncoder, keyed, keyedFields, type Classification, type FieldRole} from './role';
 
-export {ON_LEAVING, leftField} from './leaving';
+export {ON_LEAVING, cameIn, leftField} from './leaving';
 
 export {
   BOOST_IDS,

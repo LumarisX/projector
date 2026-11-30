@@ -1,11 +1,13 @@
 import type {ID, Move} from '@pkmn/data';
-import {chain, consultedIn, engagement, modify, truncate} from '../mechanics';
+import {chain, consultedIn, engagement, knobsOf, modify, truncate} from '../mechanics';
 import type {AccuracyHook, Answering, Consulted, Engagement, Role} from '../mechanics';
 import type {Distribution} from '../probability';
 import {branch, certain} from '../probability';
 import {refuse} from '../refuse';
 import type {Battle, BattleState, Participant} from '../state';
-import {vitalsAt} from '../state';
+import {recalled, vitalsAt} from '../state';
+
+export const SURE_ON_A_RECALL: readonly string[] = ['pursuit'];
 import {attacked} from './target';
 
 const TOXIC = 'toxic' as ID;
@@ -92,7 +94,7 @@ function neverMisses(view: Engagement, move: Move): boolean {
 function bypassesAccuracy(view: Engagement, move: Move): boolean {
   if (move.alwaysHit === true) return true;
   if (move.target === 'self' && move.category === 'Status') return true;
-  return move.id === TOXIC && view.state.build.gen.num >= 8 && vitalsAt(view.state, view.attacker).types.includes('Poison');
+  return move.id === TOXIC && knobsOf(view.state).toxicSure && vitalsAt(view.state, view.attacker).types.includes('Poison');
 }
 
 export function moveAccuracy(state: BattleState, attacker: Participant, target: Participant, move: Move): number | true {
@@ -116,7 +118,7 @@ function turnedAway(view: Engagement, move: Move): boolean {
 export function lands(battle: Battle, place: Participant, move: Move, target: Participant = attacked(battle, place, move)): Distribution<boolean> {
   const view = engagement(battle, place, target);
   if (turnedAway(view, move)) return certain(false, String);
-  const accuracy = moveAccuracy(battle, place, target, move);
+  const accuracy = SURE_ON_A_RECALL.includes(move.id) && recalled(battle, target) ? true : moveAccuracy(battle, place, target, move);
   const hits = accuracy === true ? 100 : Math.max(0, Math.min(100, accuracy));
   return branch(
     [

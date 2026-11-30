@@ -1,5 +1,5 @@
 import type {ID, Move} from '@pkmn/data';
-import {POISON, SAMPLED_STATUS, TOXIC, consultedIn, defending, engagement, openingStates, selfVitals, statusStates, typeBlocks} from '../mechanics';
+import {POISON, SAMPLED_STATUS, TOXIC, consultedIn, defending, engagement, knobsOf, openingStates, selfVitals, statusStates, typeBlocks} from '../mechanics';
 import type {Answering, BoostTable, Engagement} from '../mechanics';
 import type {Distribution} from '../probability';
 import {branch, certain} from '../probability';
@@ -102,7 +102,7 @@ function corroded(view: Engagement, status: ID): boolean {
 export function takesStatus(view: Engagement, move: Move | null, status: ID): boolean {
   const vitals = selfVitals(defending(view));
   if (fainted(vitals) || vitals.status !== null) return false;
-  if (typeBlocks(view.state.build.gen.num, status, vitals.types) && !corroded(view, status)) return false;
+  if (typeBlocks(knobsOf(view.state), status, vitals.types) && !corroded(view, status)) return false;
   if (consulted(view).some(entry => entry.blocksStatus?.(view, move, status) ?? false)) return false;
   return !consultedIn(view, 'allied').some(({role, entry}) => role === 'targetAlly' && (entry.allyBlocksStatus?.(view, move, status) ?? false));
 }
@@ -110,14 +110,14 @@ export function takesStatus(view: Engagement, move: Move | null, status: ID): bo
 export function takesVolatile(view: Engagement, move: Move, volatile: ID): boolean {
   const vitals = selfVitals(defending(view));
   if (fainted(vitals) || hasCondition(vitals.volatiles, volatile)) return false;
-  if (typeBlocks(view.state.build.gen.num, volatile, vitals.types)) return false;
+  if (typeBlocks(knobsOf(view.state), volatile, vitals.types)) return false;
   if (consulted(view).some(entry => entry.blocksVolatile?.(view, move, volatile) ?? false)) return false;
   return !consultedIn(view, 'allied').some(({role, entry}) => role === 'targetAlly' && (entry.allyBlocksVolatile?.(view, move, volatile) ?? false));
 }
 
 export function volatileStates(battle: Battle, volatile: ID): readonly State[] {
   const opened = fresh(battle.build.gen, volatile).state;
-  return openingStates(battle.build.gen, volatile).map(state => ({...opened, ...state}));
+  return openingStates(knobsOf(battle), volatile).map(state => ({...opened, ...state}));
 }
 
 type Arm = {
@@ -141,10 +141,10 @@ export function puppeted(battle: Battle, source: Participant, target: Participan
 }
 
 function armsOf(landing: Battle, view: Engagement, target: Participant, move: Move, secondary: Secondary): readonly Arm[] {
-  const gen = landing.build.gen;
+  const knobs = knobsOf(landing);
   const arms: Arm[] = secondary.statuses.map(status => ({
     outcomes: takesStatus(view, move, status)
-      ? statusStates(gen, status).flatMap(state => puppeted(afflicted(landing, target, status, state, view.attacker), view.attacker, target, status, move))
+      ? statusStates(knobs, status).flatMap(state => puppeted(afflicted(landing, target, status, state, view.attacker), view.attacker, target, status, move))
       : null,
   }));
   const volatile = secondary.volatile;
@@ -174,7 +174,7 @@ function reflected(battle: Battle, holder: Participant, source: Participant, sta
   const view = engagement(battle, source, holder);
   const reflects = consultedIn(view, 'status').some(({role, entry}) => role === 'target' && (entry.reflectsStatus?.(view, status) ?? false));
   if (!reflects || !takesStatus(engagement(battle, holder, source), null, status)) return battle;
-  const states = statusStates(battle.build.gen, status);
+  const states = statusStates(knobsOf(battle), status);
   const only = states[0];
   if (states.length !== 1 || only === undefined) refuse(`a reflected "${status}" would branch over its length, which this does not model`);
   return writeAt(battle, borneAt('status', source), condition(status, only), 'a reflected status');

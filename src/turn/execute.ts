@@ -5,8 +5,8 @@ import type {Distribution} from '../probability';
 import {certain, flatMap, label, map} from '../probability';
 import type {Action, Battle, Participant, SideIndex, Target} from '../state';
 import {
-  actionAt,
   atSlot,
+  moveActionAt,
   borneAt,
   buildAt,
   clearAt,
@@ -287,7 +287,7 @@ export function ppCost(battle: Battle, place: Participant): number {
 }
 
 function spend(battle: Battle, place: Participant): Battle {
-  const action = actionAt(battle.commitment, place);
+  const action = moveActionAt(battle.commitment, place);
   const vitals = vitalsAt(battle, place);
   const remaining = pp(vitals, action.slot);
   if (remaining === 0) {
@@ -417,7 +417,7 @@ function dancersAfter(battle: Battle, user: Participant): readonly Participant[]
 function firstAim(battle: Battle, user: Participant, move: Move): Participant {
   const at = targeting(battle, user, move).at;
   if (at.kind !== 'slot') return user;
-  const declared = actionAt(battle.commitment, user).declaredTarget;
+  const declared = moveActionAt(battle.commitment, user).declaredTarget;
   if (declared !== null && !samePlace(declared, at.place) && doubles(battle)) {
     refuse(`"${move.name}" was drawn away from where it was aimed, and which of the two an ally Dancer copies it at is not modelled`);
   }
@@ -435,7 +435,7 @@ function withAction(battle: Battle, place: Participant, action: Action): Battle 
 function dancedBy(battle: Battle, dancer: Participant, user: Participant, aimed: Participant, move: Move, queued: Queued, pending: readonly Participant[]): Distribution<Battle> {
   const base = battle.build.gen.moves.get(move.id);
   if (base === undefined) throw new Error(`this generation has no move "${move.id}" to dance`);
-  const own = actionAt(battle.commitment, dancer);
+  const own = moveActionAt(battle.commitment, dancer);
   const target = aimed.side !== dancer.side && user.side === dancer.side ? aimed : user;
   const copying = withAction(battle, dancer, {kind: 'move', slot: own.slot, mega: false, declaredTarget: AIMED_AT_ONE.includes(base.target) ? target : null});
   const restored = (after: Battle): Battle => withAction(after, dancer, own);

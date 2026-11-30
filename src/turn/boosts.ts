@@ -1,5 +1,5 @@
 import type {BoostID, Move} from '@pkmn/data';
-import {MIRROR_ARMOR, consultedBy, consultedIn, engagement, scope} from '../mechanics';
+import {MIRROR_ARMOR, consultedBy, consultedIn, engagement, knobsOf, scope} from '../mechanics';
 import type {Answering, BoostCause, BoostTable, Engagement} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
@@ -99,10 +99,8 @@ export function copiesApplied(battle: Battle): Battle {
   return next;
 }
 
-const FOES_GONE = 6;
-
 export function foesRemain(battle: Battle, place: Participant): boolean {
-  if (battle.build.gen.num < FOES_GONE) return true;
+  if (!knobsOf(battle).checksFoesRemain) return true;
   const foe = opposing(place.side);
   return unseen(battle, foe) || sideVitals(battle, foe).pokemon.some(vitals => !fainted(vitals));
 }

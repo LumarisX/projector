@@ -1,8 +1,8 @@
 import type {ID, Move} from '@pkmn/data';
-import {COMATOSE, attacking, chained, consultedBy, defending, grounded, hasAbility, pseudoWeather, selfBuild, selfVitals, terrain} from '../mechanics';
+import {COMATOSE, attacking, chained, consultedBy, defending, grounded, hasAbility, knobsOf, pseudoWeather, selfBuild, selfVitals, terrain} from '../mechanics';
 import type {Adjustment, Engagement, Scope} from '../mechanics';
 import {refuse} from '../refuse';
-import {BOOST_IDS} from '../state';
+import {BOOST_IDS, recalled} from '../state';
 import {statSpeed} from './speed';
 
 export type Power = {
@@ -17,7 +17,6 @@ const ELECTRIC_TERRAIN = 'electricterrain' as ID;
 
 const GRAVITY = 'gravity' as ID;
 
-const FACADE_IGNORES_BURN = 6;
 
 function doubledWhen(when: (view: Engagement) => boolean): Power {
   return {power: (view, move) => (when(view) ? move.basePower * 2 : move.basePower)};
@@ -139,7 +138,7 @@ export const POWERS: {readonly [id: string]: Power} = {
       const status = selfVitals(attacking(view)).status;
       return status !== null && status.id !== ('slp' as ID);
     }),
-    ignoresBurn: view => view.state.build.gen.num >= FACADE_IGNORES_BURN,
+    ignoresBurn: view => knobsOf(view.state).facadeIgnoresBurn,
   },
   venoshock: VENOMOUS,
   barbbarrage: VENOMOUS,
@@ -149,6 +148,7 @@ export const POWERS: {readonly [id: string]: Power} = {
   }),
   psyblade: chainedWhen(0x1800, view => terrain(attacking(view))?.id === ELECTRIC_TERRAIN),
   gravapple: chainedWhen(0x1800, view => pseudoWeather(attacking(view)).some(condition => condition.id === GRAVITY)),
+  pursuit: doubledWhen(view => recalled(view.state, view.target)),
   collisioncourse: SUPER_EFFECTIVE,
   electrodrift: SUPER_EFFECTIVE,
 };

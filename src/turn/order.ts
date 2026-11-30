@@ -4,7 +4,7 @@ import type {Distribution} from '../probability';
 import {branch, certain, evenly, flatMap, map} from '../probability';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
-import {places} from '../state';
+import {places, switching} from '../state';
 import {actionSpeed} from './speed';
 import {declaredMove} from './variant';
 
@@ -22,6 +22,12 @@ export function consultedForPriority(view: Scope): readonly Answering<'priority'
 
 export function movePriority(battle: Battle, place: Participant): number {
   return priorityOf(battle, place, declaredMove(battle, place));
+}
+
+export const SWITCH_ORDER = 103;
+
+export function actionPriority(battle: Battle, place: Participant): number {
+  return switching(battle.commitment, place) ? 0 : movePriority(battle, place);
 }
 
 export function priorityOf(battle: Battle, place: Participant, move: Move): number {
@@ -85,8 +91,12 @@ export function ranks(battle: Battle): Distribution<readonly Rank[]> {
   let ranked = certain<readonly Rank[]>([], ranksKey);
   for (const place of places(battle)) {
     if (commanding(scope(battle, place))) continue;
-    const priority = movePriority(battle, place);
     const speed = actionSpeed(battle, place);
+    if (switching(battle.commitment, place)) {
+      ranked = map(ranked, ranksKey, prefix => [...prefix, {place, order: SWITCH_ORDER, priority: 0, fraction: 0, speed}]);
+      continue;
+    }
+    const priority = movePriority(battle, place);
     ranked = flatMap(ranked, ranksKey, prefix =>
       map(fractionalPriority(battle, place), ranksKey, fraction => [...prefix, {place, order: MOVE_ORDER, priority, fraction, speed}])
     );

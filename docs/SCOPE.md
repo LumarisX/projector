@@ -43,11 +43,12 @@ that shape, "flexible" is an intention.
 A mod that changes *data* changes the answer for free. A mod that changes a *handler* cannot, because
 `@pkmn/data` strips handlers, so those changes are hand-modelled once per ruleset. Champions is the first:
 a generation whose dex mod id starts with `champions` (the server registers `champions`, `championsrega`,
-`championsregb` and `championsnatdex`) plays Champions rules, read by `rulesOf` in
-`src/mechanics/rules.ts`:
+`championsregb` and `championsnatdex`) plays Champions rules. Since 2026-11-28 those rules are the
+`champions` layer's knobs in `src/mechanics/layers.ts` (see `RULESETS.md`), not branches:
 
 - stats are `base + points + 20` (HP `base + points + 75`), the spec's `evs` being stat points, with the
-  nature applied after; level does not enter the stat;
+  nature applied after; level does not enter the stat. That is the standard formula at level 50 with the
+  points converted by `@pdz/sets`' stat-point system, which is how it's computed now;
 - level defaults to 50, the level the game plays at;
 - full paralysis is 1 in 8;
 - sleep lasts 2 or 3 turns, drawn from `[2, 3, 3]`;

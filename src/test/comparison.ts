@@ -2,7 +2,7 @@ import {resolve} from '../spec';
 import type {BattleSpec} from '../spec';
 import {add, equals, map, reduce, support, toNumber, type Rational} from '../probability';
 import type {Move} from '@pkmn/data';
-import {consultedBy, scope, unselectableByRule, usedTwiceInARow} from '../mechanics';
+import {consultedBy, knobsOf, scope, unselectableByRule, usedTwiceInARow} from '../mechanics';
 import {BOOST_IDS, participant, shownBuild, vitalsAt} from '../state';
 import type {BattleState, ConditionSet, ConditionState, Participant, PokemonBuild, PokemonVitals} from '../state';
 import {executeMove, projectTurn} from '../turn';
@@ -67,7 +67,7 @@ function boosts(vitals: PokemonVitals): BoostsSnapshot {
 }
 
 function disabledIn(state: BattleState, place: Participant, move: Move): boolean {
-  if (unselectableByRule(state.build.gen, move, vitalsAt(state, place).activeTurns)) return true;
+  if (unselectableByRule(knobsOf(state), move, vitalsAt(state, place).activeTurns)) return true;
   if (usedTwiceInARow(move, vitalsAt(state, place).lastMove)) return true;
   const view = scope(state, place);
   return consultedBy(view, 'prevent').some(({entry}) => entry.disables?.(view, move) ?? false);
@@ -145,8 +145,14 @@ function awaitingReplacement(pokemon: PokemonSnapshot): PokemonSnapshot {
   return pokemon.fainted ? {...pokemon, status: '', statusState: null} : pokemon;
 }
 
+function benchOrdered(pokemon: readonly PokemonSnapshot[]): readonly PokemonSnapshot[] {
+  const fielded = pokemon.filter(member => member.active);
+  const benched = pokemon.filter(member => !member.active).sort((a, b) => (a.species < b.species ? -1 : a.species > b.species ? 1 : 0));
+  return [...fielded, ...benched];
+}
+
 function comparable(snapshot: BattleSnapshot): string {
-  const sides = snapshot.sides.map(side => ({...side, pokemon: side.pokemon.map(awaitingReplacement)}));
+  const sides = snapshot.sides.map(side => ({...side, pokemon: benchOrdered(side.pokemon.map(awaitingReplacement))}));
   return stableStringify({...snapshot, ...UNMODELLED, sides});
 }
 

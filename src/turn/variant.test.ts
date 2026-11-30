@@ -1,11 +1,12 @@
 import {Dex as SimDex} from '@pkmn/sim';
-import {gen} from '../test/dex';
+import {gen, pastGen} from '../test/dex';
 import {resolve} from '../spec';
 import type {BattleSpec} from '../spec';
 import {participant} from '../state';
 import {CALLING, MODELLED_HANDLERS, RANDOM_RESOLUTION, RETARGETING, SCRIPTED, SELF_DAMAGING, resolvedMoves} from './variant';
 import {NO_EFFECT, PERFORMED} from './statusmoves';
 import {POWERS} from './power';
+import {SURE_ON_A_RECALL} from './accuracy';
 import {TRIES} from './try';
 import {MODIFIES} from './modify';
 import {OWN_TRY_HIT} from './tryhit';
@@ -84,7 +85,7 @@ describe('the moves whose resolution is not modelled are derived, not remembered
   it('names every move that uses another move drawn at runtime', () => {
     const scanned = sim.moves
       .all()
-      .filter(move => gen.moves.get(move.id) !== undefined)
+      .filter(move => pastGen.moves.get(move.id) !== undefined)
       .filter(move =>
         Object.values(move as unknown as {readonly [key: string]: unknown}).some(value => typeof value === 'function' && CALLS.test(String(value)))
       )
@@ -93,10 +94,10 @@ describe('the moves whose resolution is not modelled are derived, not remembered
     expect(scanned).toEqual([...CALLING].sort());
   });
 
-  it('names every gen 9 move carrying behaviour the data layer strips', () => {
+  it('names every gen 9 move, past ones included, carrying behaviour the data layer strips', () => {
     const scanned = sim.moves
       .all()
-      .filter(move => gen.moves.get(move.id) !== undefined)
+      .filter(move => pastGen.moves.get(move.id) !== undefined)
       .filter(move => Object.keys(move).some(name => name.startsWith('on') && typeof (move as unknown as Handlers)[name] === 'function'))
       .map(move => move.id)
       .filter(id => !MODELLED_HANDLERS.includes(id))
@@ -117,13 +118,14 @@ describe('the moves whose resolution is not modelled are derived, not remembered
         ((name === 'onModifyMove' || name === 'onModifyType') && MODIFIES[id] !== undefined) ||
         (name === 'onTryHit' && /volatiles\['dynamax'\]/.test(String(handlers[name]))) ||
         ((name === 'onPrepareHit' || name === 'onHit') && stalls(id)) ||
+        (name === 'onModifyMove' && SURE_ON_A_RECALL.includes(id) && POWERS[id] !== undefined) ||
         (PERFORMED[id]?.covers.includes(name) ?? false)
     );
   }
 
   it('exempts a move only where something else in the engine already reads what its handler does', () => {
     for (const id of MODELLED_HANDLERS) {
-      const move = gen.moves.get(id);
+      const move = pastGen.moves.get(id);
       if (move === undefined) continue;
       expect([id, NO_EFFECT.includes(id) || move.hasCrashDamage === true || readElsewhere(id)]).toEqual([id, true]);
     }

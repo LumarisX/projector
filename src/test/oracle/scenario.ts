@@ -91,12 +91,15 @@ export const SOURCE_DEPENDENT: readonly string[] = [
   'yawn',
 ];
 
+export type BenchState = Pick<ActiveState, 'hp' | 'status'>;
+
 export type OracleSide = {
   readonly team: readonly OracleSet[];
   readonly state?: ActiveState;
   readonly allyState?: ActiveState;
   readonly paired?: boolean;
   readonly conditions?: readonly OracleCondition[];
+  readonly bench?: readonly {readonly index: number; readonly state: BenchState}[];
 };
 
 export type OracleField = {
@@ -280,7 +283,7 @@ function readBack(applied: {[key: string]: unknown} | undefined, wanted: OracleC
       throw new Error(`oracle setup: ${where} "${wanted.id}" ${key} is ${String(applied[key])} after setting ${String(value)}`);
     }
   }
-  const unasked = Object.keys(applied).filter(key => !PROVENANCE.has(key) && !(key in named));
+  const unasked = Object.keys(applied).filter(key => !PROVENANCE.has(key) && !(key in named) && applied[key] !== undefined);
   if (unasked.length > 0) {
     throw new Error(`oracle setup: applying "${wanted.id}" gave it ${unasked.sort().join(', ')}, which the spec did not set`);
   }
@@ -397,9 +400,35 @@ export function partnered(scenario: OracleScenario, side: 'p1' | 'p2'): boolean 
   return scenario.gameType === 'doubles' && scenario[side].paired !== true;
 }
 
+function applyBenchState(battle: Battle, side: 'p1' | 'p2', index: number, state: BenchState): void {
+  const pokemon = battle[side].pokemon[index];
+  if (!pokemon || pokemon.isActive) throw new Error(`oracle setup: ${side} has no benched Pokemon at index ${index}`);
+  if (state.hp !== undefined) {
+    pokemon.hp = state.hp;
+    if (pokemon.hp !== state.hp) throw new Error(`oracle setup: ${side} bench ${index} hp is ${pokemon.hp} after setting ${state.hp}`);
+  }
+  if (state.status !== undefined) {
+    const id = known(battle, state.status);
+    pokemon.setStatus(id, null, null, true);
+    if (pokemon.status !== id) throw new Error(`oracle setup: ${side} bench ${index} status is "${pokemon.status}" after setting "${id}"`);
+    readBack(pokemon.statusState as {[key: string]: unknown}, state.status, `${side} bench ${index}`);
+  }
+}
+
 function applySideState(battle: Battle, side: 'p1' | 'p2', spec: OracleSide): void {
   if (spec.state) applyActiveState(battle, side, 0, spec.state);
   if (spec.allyState) applyActiveState(battle, side, 1, spec.allyState);
+  for (const {index, state} of spec.bench ?? []) applyBenchState(battle, side, index, state);
+}
+
+function retrapped(battle: Battle): void {
+  for (const side of battle.sides) {
+    for (const pokemon of side.active) {
+      if (!pokemon || pokemon.fainted) continue;
+      pokemon.trapped = pokemon.maybeTrapped = false;
+      battle.runEvent('TrapPokemon', pokemon);
+    }
+  }
 }
 
 export function buildBattle(scenario: OracleScenario, rolls: SecondaryRolls = 'grouped'): Battle {
@@ -428,6 +457,7 @@ export function buildBattle(scenario: OracleScenario, rolls: SecondaryRolls = 'g
   if (scenario.p2.conditions) applySideConditions(battle, 'p2', scenario.p2.conditions);
   if (scenario.field) applyField(battle, scenario.field);
   if (scenario.turn !== undefined) battle.turn = scenario.turn;
+  retrapped(battle);
 
   return battle;
 }
