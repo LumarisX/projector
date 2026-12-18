@@ -1,6 +1,6 @@
 # Rulesets — one base, layers on top
 
-**Proposed 2026-11-28. R1 is built (2026-11-28, see Phases); R2 to R4 are not.** How the projector should tell one ruleset from another: Champions,
+**Proposed 2026-11-28. R1 is built (2026-11-28) and R2 is built (2026-12-17), see Phases; R3 and R4 are not.** How the projector should tell one ruleset from another: Champions,
 older generations, and rom hacks such as Radical Red. Today it uses `if` statements that read the dex's mod
 id or `gen.num`. This replaces them with layered data, aligned with how `pokemon-draftzone-server` already
 describes rulesets, so the server can eventually tell the projector how to behave.
@@ -163,6 +163,17 @@ aren't supported.
    battle's stack with `inherit` and `null`. The census and the coverage report run per stack.
    *Must prove:* a layer that adds an ability, one that extends one with `inherit`, and one that removes one,
    each against the sim with a matching test mod.
+   *As built:* `Mechanics` carries `tables` (abilities, items, conditions) and `moves` (performed, powers,
+   modifies, tries), read through `tablesOf(state)` and `movesOf(state)`; nothing in the engine imports a
+   global table any more. The stack is assembled in `src/spec/mechanics.ts`, beside the rest of the
+   defaulting, so `mechanics/` reads tables without importing `turn/`. The existing tables are the base every
+   generation layer starts from. A layer's patch replaces an entry, extends it with `{inherit: true, …}`
+   (refused if no earlier layer has it), or removes it with `null`; move tables take the same patches, with
+   `inherit` only on object entries. A spec may name a layer by id or pass a `Layer` object (tests do);
+   stacks of ids are resolved once and cached. `src/test/layered.test.ts` proves add, extend, replace and
+   remove against three sim mods, each with a deliberate break. The census (`src/test/census.ts`) takes a
+   `Stack` of layers plus the sim dex it is checked against; `census.test.ts` runs every hook for gen 9 and
+   Champions, and `npm run todo -- --stack=gen9,champions` reports a stack.
 3. **R3 — fixed ids out of the engine.** Each `governedBy` entry becomes a field the scope helpers read
    (`levitates`, `groundsEveryone`, `ignoresItems`, `suppressesAbilities`, `swapsDefences`, …), so a layer can
    give those behaviours to new entries.

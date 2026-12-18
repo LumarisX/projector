@@ -1,13 +1,27 @@
-import {ABILITIES} from '../src/mechanics/abilities';
-import {CONDITIONS} from '../src/mechanics/conditions';
 import {AWAITED, HOOKS} from '../src/mechanics/hooks';
-import {ITEMS} from '../src/mechanics/items';
-import {PERFORMED} from '../src/turn/statusmoves';
+import {mechanicsOf} from '../src/spec/mechanics';
 import {CALLING, MODELLED_HANDLERS, RANDOM_RESOLUTION, RETARGETING, SCRIPTED, SELF_DAMAGING} from '../src/turn/variant';
-import {unreviewedEntries, unsupportedAbilities} from '../src/test/census';
+import {STACKS, unreviewedEntries, unsupportedAbilities} from '../src/test/census';
 import {coverageGaps} from '../src/test/scenarios';
 
-const gaps = unsupportedAbilities();
+const STACK_FLAG = '--stack=';
+
+const asked = process.argv.find(arg => arg.startsWith(STACK_FLAG))?.slice(STACK_FLAG.length) ?? 'gen9';
+const stack = STACKS.find(candidate => candidate.layers.join(',') === asked);
+if (stack === undefined) {
+  console.log(`no census stack "${asked}"; known: ${STACKS.map(candidate => candidate.layers.join(',')).join(' | ')}`);
+  process.exit(1);
+}
+const {tables, moves} = mechanicsOf(stack.layers);
+const ABILITIES = tables.abilities;
+const ITEMS = tables.items;
+const CONDITIONS = tables.conditions;
+const PERFORMED = moves.performed;
+
+console.log('');
+console.log(`stack ${stack.layers.join(' + ')} (${stack.name})`);
+
+const gaps = unsupportedAbilities(stack);
 const participating = gaps.filter(gap => gap.hooks.length > 0);
 const quiet = gaps.filter(gap => gap.hooks.length === 0);
 
@@ -74,7 +88,7 @@ console.log(`  refused, retargeting     ${RETARGETING.length}`);
 console.log(`  refused, calling         ${CALLING.length}`);
 console.log('');
 
-const held = unreviewedEntries();
+const held = unreviewedEntries(stack);
 
 const label = (entry: (typeof held)[number]): string => `${entry.kind} ${entry.id}`;
 const widest = held.reduce((width, entry) => Math.max(width, label(entry).length), 0) + 2;

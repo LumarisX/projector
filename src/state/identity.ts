@@ -106,12 +106,23 @@ function encodeRecalling(recalling: BattleState['recalling']): string {
   return recalling === undefined ? ABSENT : `${recalling.side}.${recalling.index}`;
 }
 
+function encodeDragging(dragging: BattleState['dragging']): string {
+  return dragging === undefined ? ABSENT : dragging.map(slot => `${slot.side}.${slot.index}`).join(',');
+}
+
+function encodeLeaving(leaving: BattleState['leaving']): string {
+  return leaving === undefined ? ABSENT : leaving.map(held => `${held.slot.side}.${held.slot.index}:${held.cause}>${held.to ?? '-'}`).join(',');
+}
+
 const BATTLE: Classification<Battle> = {
   build: INVARIANT,
   vitals: keyed(vitalsKey),
   commitment: TELEMETRY,
   active: keyed(encodeActive),
   recalling: keyed(encodeRecalling),
+  dragging: keyed(encodeDragging),
+  leaving: keyed(encodeLeaving),
+  ejecting: keyed(encodeDragging),
   reordering: keyed(encodeReordering),
   moved: keyed(moved => (moved === undefined ? ABSENT : moved.map(slot => `${slot.side}.${slot.index}`).join(','))),
   copying: keyed(copying => (copying === undefined ? ABSENT : copying.map(copy => `${copy.holder.side}.${copy.holder.index}${copy.stat}${copy.stages}`).join(','))),
@@ -125,6 +136,9 @@ const RESOLVED: Classification<ResolvedBattle> = {
   producedBy: TELEMETRY,
   active: keyed(encodeActive),
   recalling: keyed(encodeRecalling),
+  dragging: keyed(encodeDragging),
+  leaving: keyed(encodeLeaving),
+  ejecting: keyed(encodeDragging),
 };
 
 export const resolvedKey = keyEncoder(RESOLVED);

@@ -60,6 +60,7 @@ export const HOOKS = [
   'leave',
   'enter',
   'trap',
+  'drag',
 ] as const;
 
 export type Hook = (typeof HOOKS)[number];
@@ -363,6 +364,8 @@ export type EnteringHook = (view: Scope) => Arrival | null;
 
 export type TrapsHook = (view: Engagement) => boolean;
 
+export type Anchor = 'holds' | 'fails';
+
 export type WeatheredHook = (view: Scope, weather: ID) => Residue | null;
 
 export type BlocksResidualHook = (view: Scope, source: ID) => boolean;
@@ -590,6 +593,10 @@ export type Participation = {
   readonly trapsHolder?: TrapsHook;
   readonly frees?: boolean;
   readonly pins?: boolean;
+  readonly anchors?: Anchor;
+  readonly ejectsAttacker?: boolean;
+  readonly ejectsHolder?: boolean;
+  readonly ejectsWhenLowered?: boolean;
 };
 
 export type Table = {readonly [id: string]: Participation};

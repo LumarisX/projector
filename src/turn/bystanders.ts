@@ -1,5 +1,5 @@
 import type {ID} from '@pkmn/data';
-import {ABILITIES, CONDITIONS, ITEMS, heldOnlyToEvolve, type Table} from '../mechanics';
+import {heldOnlyToEvolve, tablesOf, type Table} from '../mechanics';
 import {refuse} from '../refuse';
 import type {BattleState, Participant} from '../state';
 import {fainted, places, vitalsAt} from '../state';
@@ -21,18 +21,19 @@ function reaching(state: BattleState, place: Participant, table: Table, kind: st
 
 export function bystanding(state: BattleState): void {
   if (places(state).length <= ONE_EACH) return;
+  const {abilities, items, conditions} = tablesOf(state);
   for (const place of places(state)) {
     const vitals = vitalsAt(state, place);
     if (fainted(vitals)) continue;
-    tabled(state, ABILITIES, 'ability', vitals.ability.id);
-    reaching(state, place, ABILITIES, 'ability', vitals.ability.id);
+    tabled(state, abilities, 'ability', vitals.ability.id);
+    reaching(state, place, abilities, 'ability', vitals.ability.id);
     if (vitals.item !== null) {
-      tabled(state, ITEMS, 'item', vitals.item.id);
-      reaching(state, place, ITEMS, 'item', vitals.item.id);
+      tabled(state, items, 'item', vitals.item.id);
+      reaching(state, place, items, 'item', vitals.item.id);
     }
     for (const condition of [...(vitals.status === null ? [] : [vitals.status]), ...vitals.volatiles]) {
-      tabled(state, CONDITIONS, 'condition', condition.id);
-      reaching(state, place, CONDITIONS, 'condition', condition.id);
+      tabled(state, conditions, 'condition', condition.id);
+      reaching(state, place, conditions, 'condition', condition.id);
     }
   }
 }

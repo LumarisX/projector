@@ -1,5 +1,5 @@
 import type {Ability, ID, Item, TypeName} from '@pkmn/data';
-import {mechanicsOf} from '../mechanics/layers';
+import {mechanicsOf} from '../spec';
 import {gen} from '../test/dex';
 import {moveAction} from './action';
 import type {Battle} from './battle';

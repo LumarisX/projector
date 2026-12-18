@@ -1,4 +1,4 @@
-import {SIGNATURES, TABLES, entryFor, onlyLogs, participatesIn, sitesOf} from '../test/census';
+import {SIGNATURES, STACKS, TABLES, entryFor, onlyLogs, participatesIn, sitesOf, tablesIn, type Stack} from '../test/census';
 import {gen} from '../test/dex';
 import {CONSULTED} from './consult';
 import {declaredHooks} from './fields';
@@ -10,27 +10,13 @@ import {executeMove} from '../turn';
 
 const ATTACKER = participant(0, 0);
 
-const SWITCHING_MOVES: readonly string[] = [
-  'batonpass',
-  'chillyreception',
-  'circlethrow',
-  'dragontail',
-  'flipturn',
-  'partingshot',
-  'roar',
-  'shedtail',
-  'teleport',
-  'uturn',
-  'voltswitch',
-  'whirlwind',
-];
-
 const CANNOT_BE_REACHED: {readonly [entry: string]: {readonly hooks: readonly Hook[]; readonly by: () => readonly string[]}} = {
   'ability "liquidooze"': {hooks: ['residual'], by: () => ['leechseed', 'strengthsap']},
-  'ability "mountaineer"': {hooks: ['residual', 'self'], by: () => SWITCHING_MOVES},
   'ability "illusion"': {hooks: ['damagingHit', 'end'], by: () => ['transform']},
-  'ability "suctioncups"': {hooks: [], by: () => ['circlethrow', 'dragontail', 'roar', 'whirlwind']},
-  'ability "zenmode"': {hooks: ['end'], by: () => SWITCHING_MOVES},
+};
+
+const ONLY_ONE_SOURCE: {readonly [entry: string]: {readonly hooks: readonly Hook[]; readonly why: string}} = {
+  'ability "mountaineer"': {hooks: ['self'], why: 'its onDamage refuses only Stealth Rock, which arrives as a residual, never backlash'},
 };
 
 function readsAbility(kind: string, id: string, ability: string): boolean {
@@ -81,6 +67,7 @@ function accountedFor(participation: Participation, name: string): boolean {
   if (participation.holdsWeather !== undefined && name === 'onAnySetWeather') return true;
   if (participation.puppeteers === true && name === 'onAnyAfterSetStatus') return true;
   if (participation.forbidsFoeMove !== undefined && name === 'onFoeTryMove') return true;
+  if (participation.ejectsWhenLowered === true && /^onAny(SwitchIn|AfterMega|AfterMove)$/.test(name.replace(/Priority$/, ''))) return true;
   if (declared.includes('allied') && ALLIED.has(name.replace(/Priority$/, ''))) return true;
   return name.replace(/Priority$/, '') === SWITCHING_IN;
 }
@@ -122,20 +109,21 @@ function refuses(move: string): boolean {
   }
 }
 
-function inertButShouldNotBe(hook: Hook): readonly string[] {
+function inertButShouldNotBe(hook: Hook, stack: Stack): readonly string[] {
   const signature = SIGNATURES[hook];
   const reached = CONSULTED[hook].flatMap(consultation => consultation.sites);
   const offenders: string[] = [];
-  for (const {kind, table} of TABLES) {
+  for (const {kind, table} of tablesIn(stack)) {
     for (const [id, participation] of Object.entries(table)) {
       if (declaredHooks(participation).includes(hook)) continue;
       if (hook === 'enter' && kind === 'ability' && declaredHooks(participation).includes('start')) continue;
       if (participation.unreviewed?.includes(hook) ?? false) continue;
-      if (!sitesOf(kind, id).some(site => reached.includes(site))) continue;
-      const entry = entryFor(kind, id);
+      if (!sitesOf(kind, id, stack).some(site => reached.includes(site))) continue;
+      const entry = entryFor(kind, id, stack);
       const named = `${kind} "${id}"`;
       if (CANNOT_BE_REACHED[named]?.hooks.includes(hook) ?? false) continue;
       if (READ_BY_ITEMS[named]?.hooks.includes(hook) ?? false) continue;
+      if (ONLY_ONE_SOURCE[named]?.hooks.includes(hook) ?? false) continue;
       if (entry !== undefined && participatesIn(entry, signature)) offenders.push(named);
     }
   }
@@ -185,10 +173,12 @@ describe('nothing in the tables is called inert for a hook the dex says it parti
     expect(sitesOf('condition', 'confusion').some(site => CONSULTED.start.some(consultation => consultation.sites.includes(site)))).toBe(false);
   });
 
-  for (const hook of HOOKS) {
-    it(`has no entry silently inert for ${hook}`, () => {
-      expect(inertButShouldNotBe(hook)).toEqual([]);
-    });
+  for (const stack of STACKS) {
+    for (const hook of HOOKS) {
+      it(`has no entry silently inert for ${hook} under ${stack.name}`, () => {
+        expect(inertButShouldNotBe(hook, stack)).toEqual([]);
+      });
+    }
   }
 
   it('exempts an entry only while every move that would reach it is itself refused', () => {

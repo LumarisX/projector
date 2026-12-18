@@ -1,6 +1,6 @@
 # Milestone 2 — switching
 
-**Planned 2026-11-28.** S1 and S2 are built (2026-11-28, below); S3 to S5 are not.
+**Planned 2026-11-28.** S1 and S2 are built (2026-11-28) and S3 (2026-12-17), below; S4 is built bar its end-of-turn triggers (2026-12-17); S5 is not.
 
 Pokémon leave the field and come in, so lines run through a knockout. This sequences the work and states what each
 phase must prove. It does not prescribe an internal design. That is still deliberately unwritten, and nothing here
@@ -119,6 +119,32 @@ to show a scenario catches it.
 - **Must prove:** an even branch over a two-Pokémon bench, each blocker, and Dragon Tail's damage landing before the
   drag.
 
+### S3 as built (2026-12-17)
+
+38 scenarios in `src/test/forced.test.ts` match the sim (singles and doubles), and the even branch, the anchors, the
+cancelled action, the drag surviving its user's faint, Life Orb's skip, a spent Red Card and Mountaineer were each
+broken on purpose to show a scenario catches it.
+
+- **The mark.** A forced switch sets `dragging` on the battle (a team slot, like Pursuit's `recalling`), as the sim
+  sets `forceSwitchFlag`. Dragon Tail and Circle Throw set it after secondaries and before the damaging-hit
+  reactions, so Rough Skin still answers and a user it knocks out still drags. Roar and Whirlwind are `PERFORMED`:
+  they fail with nobody able to come in, and otherwise land through Protect and Substitute as the sim has them.
+- **The drag.** After the action, before faints, each marked Pokémon still standing is replaced at random, evenly
+  over the bench, through `switched(…, dragged)`: no Update before leaving (the sim skips `BeforeSwitchOut`), then
+  the same leave and entry as a switch, hazards and entry abilities included. A dragged Pokémon's queued action is
+  gone; the queue drops any mover no longer on the field.
+- **Blockers** are a `drag` hook with one field, `anchors`: Suction Cups and Guard Dog hold (`null` in the sim, so
+  the move still succeeds; Mold Breaker gets through), the Commander volatiles fail the move. Soundproof stops Roar
+  through the existing move blocks.
+- **Red Card** (`ejectsAttacker`) acts after the holder's abilities (Pickpocket, Color Change, Berserk), spends
+  itself even when the attacker is held, and marks the attacker; Life Orb and Shell Bell then skip it, Sheer Force
+  stops the card, and a target Dragon Tail already marked keeps it. Pickpocket steals nothing on a drag.
+- **Found on the way:** Mountaineer's Stealth Rock immunity on entry was unmodelled, behind a census gate that
+  assumed only switching moves bring a Pokémon in; it now declares `blocksResidual` for Stealth Rock. Zen Mode
+  declares the volatile its end clears.
+- **Still refused:** a forced switch or a Red Card among several targets of a spread move. Ingrain is not modelled
+  at all, so it refuses as a volatile.
+
 ## Phase S4 — switching yourself out mid-turn
 
 - U-turn, Volt Switch, Flip Turn, Parting Shot, Teleport and Chilly Reception send in the declared replacement after
@@ -131,13 +157,82 @@ to show a scenario catches it.
 - **Must prove:** each move into a hit and into a miss, an Eject Button and an Eject Pack triggering together on one
   hit, and Emergency Exit crossing half from a residual.
 
+### S4 as built (2026-12-17)
+
+Everything in the phase is built except the two end-of-turn triggers: Emergency Exit crossing half from a residual,
+and an Eject Pack still waiting at the end of the turn. Both are refused. Their replacement comes in before the
+next turn, so they belong with S5. The "must prove" item for a residual crossing moves there with them.
+
+66 scenarios in `src/test/pivot.test.ts` match the sim. Each of these was broken on purpose and a scenario caught it:
+
+- the battle-ending KO
+- the declared replacement
+- Mirror Armor
+- Chilly Reception landing
+- the `noCopy` filter
+- Shed Tail's boosts and Substitute HP
+- Eject Button cancelling a U-turn
+- Eject Button yielding to Dragon Tail
+- the Parting Shot exception for Eject Pack
+- Eject Pack waiting on a pending forced switch
+- Eject Pack firing on a switch-in
+- Emergency Exit under Sheer Force
+- Emergency Exit from Life Orb
+- Emergency Exit from Stealth Rock on a switch-in
+
+- **The replacement** is declared on the move action (`{move, replacement}` in the spec, by team index). It is
+  refused if it names an active or fainted Pokémon. With no replacement declared, the only able bench Pokémon comes
+  in; with two or more able, the switch is refused. The oracle now answers the sim's mid-turn switch request from
+  the scenario's declared replacements. Before this, `runTurn` silently snapshotted a half-run turn.
+- **The mark.** A move that did something sets `leaving` (slot, cause, replacement), as the sim sets `switchFlag`.
+  This happens even when it knocked out its target or hit a Substitute. After the action, drags run first, then the
+  marked Pokémon switches out with no Update before leaving. Nothing switches once the battle is over: knocking out
+  the last foe ends it before the request.
+- **Moves.** Parting Shot switches only when a drop landed or the target has Mirror Armor. Teleport and Baton Pass
+  fail with nobody able to come in. Chilly Reception switches even when the snow fails.
+- **Baton Pass** hands on boosts and every volatile without `noCopy`. Gastro Acid, Power Trick and Power Shift are
+  refused, because the sim changes them as they are copied (`onCopy`, which the data layer strips).
+- **Shed Tail** fails at half HP or less and behind a Substitute. It pays `ceil(max/2)`, sets a Substitute of
+  `floor(max/4)`, and passes only that Substitute.
+- **Eject Button** (`ejectsHolder`) acts after the hit, alongside Red Card. It spends itself, marks the holder with
+  the replacement from the holder's own move action, and cancels the attacker's pending U-turn, as the sim clears
+  the attacker's flag. It gives way to a drag that has already been marked. Sheer Force stops it, and a Substitute
+  keeps it from firing.
+- **Eject Pack** (`ejectsWhenLowered`): any stat drop that actually lands sets an `ejecting` mark on the battle,
+  as the sim sets the item's `eject` state. Parting Shot's own drops don't count. The pack is spent:
+  - after every move, before drags (the sim's `onAnyAfterMove`)
+  - after every switch-in's entry effects (`onAnySwitchIn`)
+
+  It waits while another forced switch is pending, as the sim's `onUseItem` does. So Close Combat into an Eject
+  Button sends the target out first, and the attacker's pack fires as the replacement comes in. Each switch can
+  queue another, so `pivoted` runs again after every switch. Switch actions also run it.
+- **Emergency Exit and Wimp Out** fire when HP crosses from above half to at most half, at the sim's checkpoints:
+  - the attacker, after the hits (Rough Skin, Rocky Helmet), after recoil, and after Life Orb
+  - the target, after Eject Button and Red Card, unless Sheer Force stops it. The check reads HP after berries,
+    so a Sitrus Berry that heals the holder back over half keeps it in.
+  - a Pokémon switching in, after hazards, on a switch action or a self-switch, but not on a drag, because the sim
+    runs the dragged Pokémon's entry outside the action that checks
+
+  Each crossing clears every other pending switch and marks its holder, as the sim clears every `switchFlag`. Run
+  in the sim's order, that gives the sim's winner when an attacker and a target both cross. The old blanket refusal
+  at the start of the turn is gone.
+- **The oracle** fills a missing replacement after a switch action with the Pokémon that just left, when it is the
+  only one able.
+- **Still refused:**
+  - two Pokémon switching themselves out after one action, or two Eject Packs ready at once
+  - a self-switch ahead of a foe's Pursuit
+  - Eject Button among several targets of a spread move, or two targets of one spread move crossing half
+  - Emergency Exit crossing half from a residual, and an Eject Pack still able to fire at the end of the turn (S5)
+
 ## Phase S5 — replacing a knockout
 
 - `nextTurn` and `projectLine` take the replacements for fainted Pokémon. They send them in, faster first, and run
   entry effects before ordering the turn, as the sim does before the next turn's choices.
 - In doubles, two replacements at once enter in speed order.
-- **Must prove:** a line that continues through a knockout matches the sim turn by turn. So do a double knockout and
-  an Intimidate replacement in doubles.
+- The end-of-turn switches S4 refuses come in the same way: Emergency Exit crossing half from a residual, and an
+  Eject Pack spent at the residual.
+- **Must prove:** a line that continues through a knockout matches the sim turn by turn. So do a double knockout, an
+  Intimidate replacement in doubles, and Emergency Exit crossing half from a residual.
 
 ## After this milestone
 

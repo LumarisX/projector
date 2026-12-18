@@ -26,7 +26,7 @@ const REFUSED_ELSEWHERE: readonly string[] = [
   'thawsTarget',
 ];
 
-const MODELLED_FIELDS: readonly string[] = ['recoil', 'drain', 'secondary', 'secondaries'];
+const MODELLED_FIELDS: readonly string[] = ['recoil', 'drain', 'secondary', 'secondaries', 'forceSwitch'];
 
 function spec(move: string, defender: PokemonSpec = {species: 'Blissey'}): BattleSpec {
   return {
@@ -49,11 +49,6 @@ describe('a damaging move cannot quietly drop what it does to its target', () =>
 
   it('refuses a move that grounds what it hits', () => {
     expect(() => run('Smack Down')).toThrow(/also applies "volatileStatus"/);
-  });
-
-  it('refuses a move that drags its target out', () => {
-    expect(() => run('Dragon Tail')).toThrow(/also applies "forceSwitch"/);
-    expect(() => run('Circle Throw')).toThrow(/also applies "forceSwitch"/);
   });
 
   it('refuses a thaw only when there is something to thaw', () => {
@@ -86,8 +81,6 @@ describe('a damaging move cannot quietly drop what it does to its target', () =>
       .sort();
     expect(scanned).toEqual([
       'bind',
-      'circlethrow',
-      'dragontail',
       'firespin',
       'infestation',
       'magmastorm',

@@ -18,7 +18,57 @@ export type BattleState = {
   readonly vitals: BattleVitals;
   readonly active?: ActiveMove;
   readonly recalling?: TeamSlot;
+  readonly dragging?: readonly TeamSlot[];
+  readonly leaving?: readonly Leaving[];
+  readonly ejecting?: readonly TeamSlot[];
 };
+
+export function withEjecting<T extends BattleState>(state: T, slot: TeamSlot): T {
+  const ejecting = state.ejecting ?? [];
+  if (ejecting.some(held => held.side === slot.side && held.index === slot.index)) return state;
+  return {...state, ejecting: [...ejecting, slot]};
+}
+
+export function withoutEjecting<T extends BattleState>(state: T, slot: TeamSlot): T {
+  const kept = (state.ejecting ?? []).filter(held => held.side !== slot.side || held.index !== slot.index);
+  if (kept.length > 0) return {...state, ejecting: kept};
+  if (state.ejecting === undefined) return state;
+  const {ejecting: _cleared, ...rest} = state;
+  return rest as T;
+}
+
+export type Leaving = {
+  readonly slot: TeamSlot;
+  readonly cause: string;
+  readonly to: number | null;
+};
+
+export function withLeaving<T extends BattleState>(state: T, leaving: Leaving): T {
+  const others = (state.leaving ?? []).filter(held => held.slot.side !== leaving.slot.side || held.slot.index !== leaving.slot.index);
+  return {...state, leaving: [...others, leaving]};
+}
+
+export function withoutLeaving<T extends BattleState>(state: T): T {
+  if (state.leaving === undefined) return state;
+  const {leaving: _cleared, ...rest} = state;
+  return rest as T;
+}
+
+export function withDragging<T extends BattleState>(state: T, slot: TeamSlot): T {
+  const dragging = state.dragging ?? [];
+  if (dragging.some(held => held.side === slot.side && held.index === slot.index)) return state;
+  return {...state, dragging: [...dragging, slot]};
+}
+
+export function withoutDragging<T extends BattleState>(state: T): T {
+  if (state.dragging === undefined) return state;
+  const {dragging: _cleared, ...rest} = state;
+  return rest as T;
+}
+
+export function dragging(state: BattleState, slot: TeamSlot): boolean {
+  return (state.dragging ?? []).some(held => held.side === slot.side && held.index === slot.index);
+}
 
 export function withRecalling<T extends BattleState>(state: T, recalling: TeamSlot): T {
   return {...state, recalling};

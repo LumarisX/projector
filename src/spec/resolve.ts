@@ -1,7 +1,8 @@
 import type {GenderName, Generation, ID, SideID, Specie} from '@pkmn/data';
 import {toID} from '@pkmn/data';
-import {ABILITIES, ENDING, inferredLayers, maxPPFor, mechanicsOf, openingStates, statsFor} from '../mechanics';
-import type {Knobs} from '../mechanics';
+import {ENDING, maxPPFor, openingStates, statsFor} from '../mechanics';
+import type {Knobs, Tables} from '../mechanics';
+import {inferredLayers, mechanicsOf} from './mechanics';
 import {known, refuse} from '../refuse';
 import {entered} from '../turn/forme';
 import type {
@@ -38,6 +39,7 @@ const GAME_TYPE: GameType = 'singles';
 type Ruled = {
   readonly gen: Generation;
   readonly knobs: Knobs;
+  readonly tables: Tables;
 };
 
 function conditionState({gen, knobs}: Ruled, spec: ConditionSpec, what: string): ConditionState {
@@ -192,8 +194,8 @@ function lastMoveOf(spec: PokemonSpec, build: PokemonBuild, activeTurns: number)
   return id;
 }
 
-function abilityStateOf(spec: PokemonSpec, build: PokemonBuild, activeTurns: number): AbilityState {
-  const tracked = ABILITIES[build.baseAbility.id]?.tracks;
+function abilityStateOf(ruled: Ruled, spec: PokemonSpec, build: PokemonBuild, activeTurns: number): AbilityState {
+  const tracked = ruled.tables.abilities[build.baseAbility.id]?.tracks;
   const given = spec.abilityState ?? {};
   if (tracked === undefined || activeTurns === 0) {
     if (Object.keys(given).length > 0) refuse(`${build.species.name} keeps no ability state here to set`);
@@ -217,11 +219,11 @@ function gasEnded(vitals: PokemonVitals): PokemonVitals {
   return {...vitals, abilityState: {...vitals.abilityState, [ENDING]: true}};
 }
 
-function spentOf(gen: Generation, spec: PokemonSpec, build: PokemonBuild, activeTurns: number): readonly ID[] {
-  if (spec.spent === undefined) return activeTurns > 0 && ABILITIES[build.baseAbility.id]?.oncePerBattle === true ? [build.baseAbility.id] : [];
+function spentOf(ruled: Ruled, spec: PokemonSpec, build: PokemonBuild, activeTurns: number): readonly ID[] {
+  if (spec.spent === undefined) return activeTurns > 0 && ruled.tables.abilities[build.baseAbility.id]?.oncePerBattle === true ? [build.baseAbility.id] : [];
   const spent = spec.spent.map(name => {
-    const ability = known(gen.abilities.get(name), `ability "${name}"`);
-    if (ABILITIES[ability.id]?.oncePerBattle !== true) refuse(`${build.species.name} cannot have spent "${ability.name}", which acts more than once a battle`);
+    const ability = known(ruled.gen.abilities.get(name), `ability "${name}"`);
+    if (ruled.tables.abilities[ability.id]?.oncePerBattle !== true) refuse(`${build.species.name} cannot have spent "${ability.name}", which acts more than once a battle`);
     return ability.id;
   });
   return [...new Set(spent)].sort();
@@ -252,8 +254,8 @@ function pokemonVitals(ruled: Ruled, spec: PokemonSpec, build: PokemonBuild, act
     lastMove: lastMoveOf(spec, build, activeTurns),
     forme: null,
     busted: false,
-    spent: spentOf(gen, spec, build, activeTurns),
-    abilityState: abilityStateOf(spec, build, activeTurns),
+    spent: spentOf(ruled, spec, build, activeTurns),
+    abilityState: abilityStateOf(ruled, spec, build, activeTurns),
     volatiles: conditions(ruled, spec.volatiles, 'volatile'),
     pp,
   };
@@ -314,8 +316,18 @@ export function sideActions(spec: SideActionSpec, side: SideIndex, builds: reado
     const mega = action.mega === true;
     if (mega && build.mega === null) refuse(`${build.species.name} holds no mega stone it can evolve with`);
     if (mega && evolved) refuse(`side ${SIDE_IDS[side]} has already mega evolved, which a side does once a battle`);
-    return moveAction(slotOf(build, action.move), target(action), mega);
+    const replacement = action.replacement === undefined ? undefined : replacedBy(side, builds, vitals, action.replacement);
+    return moveAction(slotOf(build, action.move), target(action), mega, replacement);
   });
+}
+
+function replacedBy(side: SideIndex, builds: readonly PokemonBuild[], vitals: SideVitals, index: number): number {
+  const build = builds[index];
+  const member = vitals.pokemon[index];
+  if (build === undefined || member === undefined) refuse(`side ${SIDE_IDS[side]} has nothing at team index ${index} to bring in as a replacement`);
+  if (vitals.active.includes(index)) refuse(`${build.species.name} is already active, so it cannot be named as a replacement`);
+  if (member.hp <= 0) refuse(`${build.species.name} has fainted, so it cannot be named as a replacement`);
+  return index;
 }
 
 export function targetsFilled(vitals: BattleVitals, commitment: Commitment): void {
@@ -367,7 +379,7 @@ export function resolve(spec: BattleSpec): Battle {
   const gen = spec.gen;
   const mechanics = mechanicsOf(spec.mechanics ?? inferredLayers(gen));
   const statSystem = spec.statSystem ?? mechanics.knobs.statSystem;
-  const ruled: Ruled = {gen, knobs: {...mechanics.knobs, statSystem}};
+  const ruled: Ruled = {gen, knobs: {...mechanics.knobs, statSystem}, tables: mechanics.tables};
   const turn = spec.turn ?? TURN;
   const p1 = resolveSide(ruled, spec.p1, 0, turn);
   const p2 = resolveSide(ruled, spec.p2, 1, turn);

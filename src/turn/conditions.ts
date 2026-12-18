@@ -1,7 +1,7 @@
 import type {ID, Move} from '@pkmn/data';
 import type {BoostTable, ConditionFields, Opening} from '../mechanics';
 import {toID} from '@pkmn/data';
-import {ABILITIES, CONDITIONS, STRONG_WEATHERS, consultedBy, ignoringAbility, participation, scope} from '../mechanics';
+import {STRONG_WEATHERS, consultedBy, ignoringAbility, participation, scope, tablesOf} from '../mechanics';
 import {refuse} from '../refuse';
 import {abilityEnded} from './end';
 import {terrainChanged, weatherChanged} from './forme';
@@ -49,7 +49,6 @@ export const CARRIED_TO_TARGET: readonly string[] = [
   'forceStatus',
   'volatileStatus',
   'slotCondition',
-  'forceSwitch',
   'stealsBoosts',
 ];
 
@@ -75,7 +74,7 @@ export function settingOf(move: Move): Setting | null {
   if (kind === undefined) return null;
   if (named.length > 1) refuse(`the move "${move.name}" sets ${named.length} things at once, which this does not model`);
   for (const field of EFFECT_FIELDS) {
-    if (field === kind || declared[field] === undefined) continue;
+    if (field === kind || field === 'selfSwitch' || declared[field] === undefined) continue;
     refuse(`the move "${move.name}" also sets "${field}", which this does not model`);
   }
   if (move.accuracy !== true) refuse(`the move "${move.name}" can miss on its way to a side or the field, which this does not model`);
@@ -169,7 +168,7 @@ export function lengthened(battle: Battle, setter: Participant, opened: Conditio
 
 export function layerAdded(battle: Battle, side: SideIndex, id: ID, most: number): Battle {
   const where: Where = {site: 'side', side};
-  participation(CONDITIONS, 'side condition', id, 'residual');
+  participation(tablesOf(battle).conditions, 'side condition', id, 'residual');
   const held = readAt(battle, where, id);
   const layers = held === null ? 0 : (counter(held, 'layers') ?? 1);
   if (layers >= most) return battle;
@@ -179,7 +178,7 @@ export function layerAdded(battle: Battle, side: SideIndex, id: ID, most: number
 export function sets(battle: Battle, at: Target, move: Move, setting: Setting, setter: Participant): Battle | null {
   const opened = lengthened(battle, setter, fresh(battle.build.gen, setting.id));
   const where = addressFor(setting, onto(move, at, setting));
-  participation(CONDITIONS, setting.kind, setting.id, 'residual');
+  participation(tablesOf(battle).conditions, setting.kind, setting.id, 'residual');
   if (where.site === 'side' && LAYERED.includes(setting.id)) {
     refuse(`the move "${move.name}" stacks in layers, which this does not model`);
   }
@@ -195,17 +194,17 @@ export function sets(battle: Battle, at: Target, move: Move, setting: Setting, s
 }
 
 export function startedState(battle: Battle, place: Participant, id: ID, state: ConditionFields, opening: Opening): ConditionFields | null {
-  const opens = CONDITIONS[id]?.opens;
+  const opens = tablesOf(battle).conditions[id]?.opens;
   return opens === undefined ? state : opens(scope(battle, place), state, opening);
 }
 
 export function volatileOpened(battle: Battle, place: Participant, id: ID, opening?: Opening): Battle {
   const vitals = vitalsAt(battle, place);
   if (fainted(vitals) || hasCondition(vitals.volatiles, id)) return battle;
-  participation(CONDITIONS, 'volatile', id, 'residual');
+  participation(tablesOf(battle).conditions, 'volatile', id, 'residual');
   const opened = fresh(battle.build.gen, id);
   if (opening === undefined) {
-    if (CONDITIONS[id]?.opens !== undefined) refuse(`the volatile "${id}" starts at a point whose timing this does not track`);
+    if (tablesOf(battle).conditions[id]?.opens !== undefined) refuse(`the volatile "${id}" starts at a point whose timing this does not track`);
     return writeAt(battle, borneAt('volatile', place), opened, `the volatile "${id}"`);
   }
   const state = startedState(battle, place, id, opened.state, opening);
@@ -218,7 +217,7 @@ function sideStarted(battle: Battle, side: SideIndex, started: ID): Battle {
     if (fainted(vitalsAt(next, place))) continue;
     const view = scope(next, place);
     if (ignoringAbility(view)) continue;
-    const answer = ABILITIES[vitalsAt(next, place).ability.id]?.sideStarted?.(view, started) ?? null;
+    const answer = tablesOf(next).abilities[vitalsAt(next, place).ability.id]?.sideStarted?.(view, started) ?? null;
     if (answer === null) continue;
     next = answer.kind === 'volatile' ? volatileOpened(next, place, answer.id) : shifted(next, place, place, null, answer.boosts).battle;
   }

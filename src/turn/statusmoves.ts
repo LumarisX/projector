@@ -1,5 +1,5 @@
 import type {Ability, ID, Move} from '@pkmn/data';
-import {POWDER, SLEEP, acrossSides, defending, engagement, knobsOf, modify, plusOrMinus, scope, selfVitals, statusStates, typeBlocks} from '../mechanics';
+import {POWDER, SLEEP, acrossSides, defending, engagement, hasAbility, knobsOf, modify, movesOf, plusOrMinus, scope, selfVitals, statusStates, typeBlocks} from '../mechanics';
 import type {BoostTable, Engagement} from '../mechanics';
 import type {Distribution} from '../probability';
 import {certain, evenly, flatMap, map} from '../probability';
@@ -20,12 +20,16 @@ import {
   slotAt,
   vitalsAt,
   withReorder,
+  withVitalsAt,
   writeAt,
 } from '../state';
 import {refuse} from '../refuse';
 import {lands} from './accuracy';
 import {abilitiesSwapped, abilitySet, flagged} from './abilitychange';
 import {allySwitched} from './allyswitch';
+import {forcesSwitch, pulled, switchable} from './drag';
+import {ejectingAsBefore} from './eject';
+import {canPivot, selfSwitches} from './pivot';
 import {shifted} from './boosts';
 import {
   boostingOf,
@@ -48,7 +52,7 @@ import {typeShifted} from './protean';
 import {afflicted, battleStateKey, puppeted, takesStatus, takesVolatile, volatileStates} from './secondary';
 import {attacked, crewOf, doubles, struckBy, targeting} from './target';
 import {failsToTry} from './try';
-import {tryHit} from './tryhit';
+import {SUBSTITUTE, tryHit} from './tryhit';
 import {declaredMove} from './variant';
 
 export const NO_EFFECT: readonly string[] = ['celebrate', 'holdhands', 'splash'];
@@ -128,6 +132,74 @@ function volatileMove(battle: Battle, place: Participant, move: Move, volatile: 
       return settled(writeAt(started, borneAt('volatile', target), condition(volatile, begun), `the move "${move.name}"`), true);
     });
   });
+}
+
+function phaseMove(battle: Battle, place: Participant, move: Move): Distribution<Execution> {
+  const target = attacked(battle, place, move);
+  if (fainted(vitalsAt(battle, target))) return noTarget(battle);
+  const tried = tryHit(battle, place, move);
+  if (tried.stopped) return settled(tried.battle, false);
+  return flatMap(lands(battle, place, move), executionKey, landed => {
+    if (!landed || switchable(battle, target.side).length === 0) return settled(battle, false);
+    const pull = pulled(battle, place, target);
+    return settled(pull.battle, pull.anchor !== 'fails');
+  });
+}
+
+const PARTING_SHOT = 'partingshot';
+
+const CHILLY_RECEPTION = 'chillyreception';
+
+const TELEPORT = 'teleport';
+
+const BATON_PASS = 'batonpass';
+
+const SHED_TAIL = 'shedtail';
+
+export const PIVOTED: readonly string[] = [PARTING_SHOT, CHILLY_RECEPTION, TELEPORT, BATON_PASS, SHED_TAIL];
+
+const MIRROR_ARMOR = 'mirrorarmor' as ID;
+
+const PARTING_DROPS: BoostTable = {atk: -1, spa: -1};
+
+function partingShot(battle: Battle, place: Participant, move: Move): Distribution<Execution> {
+  const target = attacked(battle, place, move);
+  if (fainted(vitalsAt(battle, target))) return noTarget(battle);
+  const tried = tryHit(battle, place, move);
+  if (tried.stopped) return settled(tried.battle, false);
+  return flatMap(lands(battle, place, move), executionKey, landed => {
+    if (!landed) return settled(battle, false);
+    const shift = shifted(battle, place, target, move, PARTING_DROPS);
+    return settled(ejectingAsBefore(shift.battle, battle), shift.moved || hasAbility(scope(battle, target), MIRROR_ARMOR));
+  });
+}
+
+function shedTail(battle: Battle, place: Participant): Distribution<Execution> {
+  const vitals = vitalsAt(battle, place);
+  const max = maxhp(buildAt(battle, place));
+  if (!canPivot(battle, place) || hasCondition(vitals.volatiles, SUBSTITUTE) || vitals.hp <= Math.ceil(max / 2)) return settled(battle, false);
+  const covered = writeAt(battle, borneAt('volatile', place), condition(SUBSTITUTE, {hp: Math.floor(max / 4)}), 'Shed Tail');
+  return settled(withVitalsAt(covered, place, {...vitalsAt(covered, place), hp: vitals.hp - Math.ceil(max / 2)}), true);
+}
+
+function pivotMove(battle: Battle, place: Participant, move: Move): Distribution<Execution> {
+  switch (move.id) {
+    case PARTING_SHOT:
+      return partingShot(battle, place, move);
+    case TELEPORT:
+    case BATON_PASS:
+      return settled(battle, canPivot(battle, place));
+    case SHED_TAIL:
+      return shedTail(battle, place);
+    case CHILLY_RECEPTION: {
+      const setting = settingOf(move);
+      if (setting === null) throw new Error('Chilly Reception sets no weather');
+      const after = sets(battle, targeting(battle, place, move).at, move, setting, place);
+      return settled(after ?? battle, canPivot(battle, place));
+    }
+    default:
+      refuse(`the move "${move.name}" switches its user out in a way this does not model`);
+  }
 }
 
 type AbilityMove = {
@@ -424,19 +496,21 @@ export const PERFORMED: {readonly [id: string]: Performed} = {
   },
 };
 
-export function preparesItself(move: Move): boolean {
-  return move.stallingMove === true || PERFORMED[move.id]?.preparesItself === true;
+export function preparesItself(battle: Battle, move: Move): boolean {
+  return move.stallingMove === true || movesOf(battle).performed[move.id]?.preparesItself === true;
 }
 
 export function statusMove(battle: Battle, place: Participant, move: Move, queued: Queued): Distribution<Execution> {
   if (move.stallingMove === true) return stallMove(battle, place, move, queued);
   if (failsToTry(battle, place, move)) return settled(battle, false);
-  const own = PERFORMED[move.id]?.perform;
+  const own = movesOf(battle).performed[move.id]?.perform;
   if (own !== undefined) return own(battle, place, move, queued);
+  if (selfSwitches(move)) return pivotMove(battle, place, move);
   const spread = struckBy(battle, place, move);
   if (spread.length > 1) return spreadStatus(battle, place, move, spread, queued);
   const crew = crewOf(battle, place, move);
   if (crew.length > 0) return spreadStatus(battle, place, move, crew, queued);
+  if (forcesSwitch(move)) return phaseMove(battle, place, move);
   const share = healingOf(move);
   if (share !== null) return healMove(battle, place, move, share);
   const at = targeting(battle, place, move).at;

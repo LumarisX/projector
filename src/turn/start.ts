@@ -1,5 +1,5 @@
 import type {Ability, ID} from '@pkmn/data';
-import {ABILITIES, CONDITIONS, ITEMS, STRONG_WEATHERS, consultedBy, defencesSwapped, hasAbility, holds, participation, scope} from '../mechanics';
+import {STRONG_WEATHERS, consultedBy, defencesSwapped, hasAbility, holds, participation, scope, tablesOf} from '../mechanics';
 import type {Answering, BoostTable} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
@@ -17,7 +17,6 @@ import {
   places,
   samePlace,
   sideBuild,
-  sideVitals,
   slotAt,
   teamMember,
   vitalsAt,
@@ -52,7 +51,7 @@ const TRACE = 'trace' as ID;
 const COMMANDER = 'commander' as ID;
 
 function brought(battle: Battle, setter: Participant, where: typeof WEATHER | typeof TERRAIN, id: ID): Battle {
-  participation(CONDITIONS, where.site, id, 'residual');
+  participation(tablesOf(battle).conditions, where.site, id, 'residual');
   if (holdsAt(battle, where, id)) return battle;
   if (where.site === 'weather' && weatherHeld(battle, id)) return battle;
   return writeAt(battle, where, lengthened(battle, setter, fresh(battle.build.gen, id)), `the ${where.site} "${id}"`);
@@ -204,7 +203,7 @@ function loafStarted(battle: Battle, place: Participant): Battle {
 
 function klutzStarted(battle: Battle, place: Participant): Battle {
   const item = vitalsAt(battle, place).item;
-  if (item !== null) participation(ITEMS, 'item', item.id, 'start', battle.build.gen);
+  if (item !== null) participation(tablesOf(battle).items, 'item', item.id, 'start', battle.build.gen);
   return battle;
 }
 
@@ -249,20 +248,10 @@ function refuseCommanding(battle: Battle, place: Participant): void {
   }
 }
 
-function replaceable(battle: Battle, place: Participant): boolean {
-  const side = sideVitals(battle, place.side);
-  return side.pokemon.some((member, index) => !side.active.includes(index) && !fainted(member));
-}
-
-function refuseLeaving(battle: Battle, place: Participant): void {
-  const ability = vitalsAt(battle, place).ability.id;
-  if (ABILITIES[ability]?.leavesWhenHurt !== true || !replaceable(battle, place)) return;
-  refuse(`"${ability}" switches its holder out mid-turn once it falls to half, and with a Pokemon able to come in that needs switching, which this does not model`);
-}
 
 function refuseMistyped(battle: Battle, place: Participant): void {
   const vitals = vitalsAt(battle, place);
-  const typedBy = ABILITIES[vitals.ability.id]?.typedBy;
+  const typedBy = tablesOf(battle).abilities[vitals.ability.id]?.typedBy;
   if (typedBy === undefined || vitals.terastallized !== null || buildAt(battle, place).species.baseSpecies !== typedBy.species) return;
   const item = vitals.item === null ? undefined : battle.build.gen.items.get(vitals.item.id);
   const carried = (item as unknown as {readonly [field: string]: unknown} | undefined)?.[typedBy.field];
@@ -288,14 +277,14 @@ function embodied(battle: Battle, place: Participant, entry: Answering<'start'>,
 
 function refuseUnembodied(battle: Battle, place: Participant): void {
   const ability = vitalsAt(battle, place).ability.id;
-  const entry = ABILITIES[ability];
+  const entry = tablesOf(battle).abilities[ability];
   if (entry === undefined || !hasAbility(scope(battle, place), ability) || !embodiable(battle, place, entry)) return;
   refuse(`"${ability}" acts as Ogerpon terastallizes, so no turn starts with a terastallized Ogerpon not yet embodied`);
 }
 
 function refuseUntransformed(battle: Battle, place: Participant): void {
   const ability = vitalsAt(battle, place).ability.id;
-  if (ABILITIES[ability]?.transformsOnEntry !== true || !hasAbility(scope(battle, place), ability)) return;
+  if (tablesOf(battle).abilities[ability]?.transformsOnEntry !== true || !hasAbility(scope(battle, place), ability)) return;
   refuse(`"${ability}" transforms its holder as it comes in, and Transform is not modelled, so no turn starts with it untransformed`);
 }
 
@@ -320,7 +309,6 @@ function acted(battle: Battle, place: Participant, entry: Answering<'start'>): B
   if (entry.terrainTypes !== undefined) next = mimicking(next, place);
   if (entry.suppressesItem === true) next = klutzStarted(next, place);
   if (entry.commands === true) next = commandTaken(next, place);
-  if (entry.leavesWhenHurt === true) refuseLeaving(next, place);
   if (entry.embodies !== undefined) next = embodied(next, place, entry, ability);
   return next;
 }
@@ -363,7 +351,7 @@ function sourced(battle: Battle): void {
   const sky = battle.vitals.field.weather;
   if (sky === null || !STRONG_WEATHERS.includes(sky.id)) return;
   const held = places(battle).some(
-    place => !fainted(vitalsAt(battle, place)) && ABILITIES[vitalsAt(battle, place).ability.id]?.holdsWeather === sky.id && hasAbility(scope(battle, place), vitalsAt(battle, place).ability.id)
+    place => !fainted(vitalsAt(battle, place)) && tablesOf(battle).abilities[vitalsAt(battle, place).ability.id]?.holdsWeather === sky.id && hasAbility(scope(battle, place), vitalsAt(battle, place).ability.id)
   );
   if (!held) refuse(`the weather "${sky.id}" ends as soon as no Pokemon holds the ability that brings it, so no turn starts that way`);
 }
@@ -373,7 +361,6 @@ export function startsSettled(battle: Battle): void {
   for (const place of places(battle)) {
     if (fainted(vitalsAt(battle, place))) continue;
     refuseCommanding(battle, place);
-    refuseLeaving(battle, place);
     refuseUntransformed(battle, place);
     refuseMistyped(battle, place);
     refuseUnembodied(battle, place);

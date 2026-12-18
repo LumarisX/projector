@@ -291,14 +291,14 @@ describe('the abilities that had no handler refuse what they cannot follow', () 
     ).toThrow(/makes it Fire, not Normal/);
   });
 
-  it('refuses an emergency exit handed over mid-turn while a Pokemon waits to come in', () => {
+  it('agrees on an emergency exit handed over mid-turn while a Pokemon waits to come in', () => {
     const spec: BattleSpec = {
       gen,
       p1: {team: {...DRAGAPULT, ability: 'Emergency Exit'}, action: 'Skill Swap'},
       p2: {team: [BLISSEY, {...CLEFABLE, moves: ['Splash']}], action: 'Splash'},
     };
-    expect(() => projectTurn(resolve(spec))).toThrow(/switches its holder out mid-turn/);
-  });
+    expect(turnDifference(spec)).toBeNull();
+  }, 300_000);
 
   it('refuses two dancers of the same speed', () => {
     const spec = pairs(

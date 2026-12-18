@@ -1,5 +1,5 @@
 import type {ID} from '@pkmn/data';
-import {ABILITIES, ENDING, consultedBy, hasAbility, scope} from '../mechanics';
+import {ENDING, consultedBy, hasAbility, scope, tablesOf} from '../mechanics';
 import type {Answering} from '../mechanics';
 import type {Battle, Participant} from '../state';
 import {
@@ -24,7 +24,7 @@ const WEATHER = {site: 'weather'} as const;
 
 export function weatherAbandoned(battle: Battle, place: Participant): Battle {
   const ability = vitalsAt(battle, place).ability.id;
-  const held = ABILITIES[ability]?.holdsWeather;
+  const held = tablesOf(battle).abilities[ability]?.holdsWeather;
   const sky = battle.vitals.field.weather;
   if (held === undefined || sky === null || sky.id !== held) return battle;
   const kept = places(battle).some(
@@ -35,7 +35,7 @@ export function weatherAbandoned(battle: Battle, place: Participant): Battle {
 
 function unburdenDropped(battle: Battle, place: Participant): Battle {
   const vitals = vitalsAt(battle, place);
-  if (ABILITIES[vitals.ability.id]?.unburdens !== true || !hasCondition(vitals.volatiles, UNBURDEN)) return battle;
+  if (tablesOf(battle).abilities[vitals.ability.id]?.unburdens !== true || !hasCondition(vitals.volatiles, UNBURDEN)) return battle;
   return clearAt(battle, borneAt('volatile', place), UNBURDEN, `the end of "${vitals.ability.id}"`);
 }
 
@@ -43,7 +43,7 @@ const CHOICE_LOCK = 'choiceLock';
 
 export function abilityUnlocked(battle: Battle, place: Participant): Battle {
   const vitals = vitalsAt(battle, place);
-  if (ABILITIES[vitals.ability.id]?.locksAbility !== true || vitals.abilityState[CHOICE_LOCK] === '') return battle;
+  if (tablesOf(battle).abilities[vitals.ability.id]?.locksAbility !== true || vitals.abilityState[CHOICE_LOCK] === '') return battle;
   return withVitalsAt(battle, place, withAbilityState(vitals, {[CHOICE_LOCK]: ''}));
 }
 

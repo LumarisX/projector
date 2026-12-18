@@ -1,9 +1,7 @@
 import type {ID} from '@pkmn/data';
-import {ABILITIES} from './abilities';
-import {CONDITIONS} from './conditions';
 import type {Answering} from './fields';
 import {participation, type Hook, type Table} from './hooks';
-import {ITEMS} from './items';
+import {tablesOf, type Tables} from './layers';
 import type {BattleState, Participant} from '../state';
 import {fainted, places, samePlace, vitalsAt} from '../state';
 import {
@@ -89,6 +87,7 @@ export const CONSULTED: {readonly [K in Hook]: readonly Consultation[]} = {
     {role: 'attacker', sites: ['ability']},
     {role: 'target', sites: BORNE},
   ],
+  drag: [{role: 'target', sites: BORNE}],
   weight: [{role: 'self', sites: BORNE}],
   take: [{role: 'self', sites: BORNE}],
 };
@@ -105,9 +104,9 @@ export type Consulted<H extends Hook = Hook> = {
   readonly holder: Participant;
 };
 
-export function tableFor(site: Site): Table {
-  if (site === 'ability') return ABILITIES;
-  return site === 'item' ? ITEMS : CONDITIONS;
+export function tableFor(tables: Tables, site: Site): Table {
+  if (site === 'ability') return tables.abilities;
+  return site === 'item' ? tables.items : tables.conditions;
 }
 
 function present(view: Scope, site: Site): readonly ID[] {
@@ -144,7 +143,7 @@ function gathered<H extends Hook>(view: Scope, hook: H, consultation: Consultati
     }
     if (site === 'item' && itemIgnored(view)) continue;
     for (const id of present(view, site)) {
-      found.push({role: consultation.role, site, id, entry: participation(tableFor(site), site, id, hook, view.state.build.gen), holder: view.self});
+      found.push({role: consultation.role, site, id, entry: participation(tableFor(tablesOf(view.state), site), site, id, hook, view.state.build.gen), holder: view.self});
     }
   }
   return found;

@@ -1,6 +1,5 @@
-import {GENERATIONS} from '../mechanics';
 import {gen} from '../test/dex';
-import {resolve} from '../spec';
+import {GENERATIONS, resolve} from '../spec';
 import type {BattleSpec, PokemonSpec} from '../spec';
 import {ONE, add, multiply, support, type Distribution, type Rational} from '../probability';
 import {participant} from '../state';

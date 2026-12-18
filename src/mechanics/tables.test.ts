@@ -72,7 +72,7 @@ describe('the support tables say what they mean', () => {
   it('tells apart the three kinds of quiet entry', () => {
     expect(ABILITIES['frisk']).toEqual({});
     expect(CONDITIONS['magicroom']?.governedBy).toBe('mechanics/scope');
-    expect(ABILITIES['suctioncups']?.awaits).toBe('S3');
+    expect(ABILITIES['teraformzero']?.awaits).toBe('Stellar Tera');
   });
 
   it('keeps past a holder leaving only state the entry tracks', () => {

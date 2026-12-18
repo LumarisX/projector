@@ -2,7 +2,7 @@ import type {Generation, Item, Move, Specie} from '@pkmn/data';
 import {consultedBy, consultedIn, engagement, scope} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
-import {buildAt, fainted, vitalsAt, withVitalsAt} from '../state';
+import {buildAt, dragging, fainted, slotAt, vitalsAt, withVitalsAt} from '../state';
 import {unburdened} from './unburden';
 
 type Fields = {readonly [field: string]: unknown};
@@ -71,7 +71,7 @@ export function suppressedBy(battle: Battle, place: Participant, move: Move): bo
 }
 
 export function pickpocketed(battle: Battle, place: Participant, target: Participant, move: Move): Battle {
-  if (suppressedBy(battle, place, move)) return battle;
+  if (suppressedBy(battle, place, move) || dragging(battle, slotAt(battle, target))) return battle;
   const view = engagement(battle, place, target);
   const steals = consultedIn(view, 'damagingHit').some(({role, entry}) => role === 'target' && (entry.stealsWhenHit?.(view, move) ?? false));
   return steals ? taken(battle, place, target) : battle;

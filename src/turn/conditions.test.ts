@@ -131,10 +131,6 @@ describe('the setting step refuses what it does not model', () => {
     expect(using('Toxic Spikes')).toThrow(/stacks in layers/);
   });
 
-  it('refuses a setting move that also does something else', () => {
-    expect(using('Chilly Reception')).toThrow(/also sets "selfSwitch"/);
-  });
-
   it('refuses a setting move that carries behaviour the data layer strips', () => {
     expect(using('Aurora Veil')).toThrow(/the data layer strips/);
     expect(using('Healing Wish')).toThrow(/the data layer strips/);

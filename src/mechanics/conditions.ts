@@ -272,8 +272,8 @@ const neutral: {[id: string]: Participation} = {
   gastroacid: governedBy('mechanics/scope'),
   stall: governedBy('turn/protect'),
   allyswitch: governedBy('turn/allyswitch'),
-  commanding: {pins: true},
-  commanded: {pins: true},
+  commanding: {pins: true, anchors: 'fails'},
+  commanded: {pins: true, anchors: 'fails'},
 };
 
 export const CONDITIONS: Table = {

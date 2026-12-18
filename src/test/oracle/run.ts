@@ -1,3 +1,4 @@
+import type {Battle} from '@pkmn/sim';
 import {PARTNER_CHOICE, buildBattle, partnered, type OracleScenario, type SecondaryRolls} from './scenario';
 import {ScriptedRng, installScriptedRng, type Decision, type TiePolicy} from './rng';
 import {snapshotBattle, snapshotKey, type BattleSnapshot} from './snapshot';
@@ -20,6 +21,31 @@ function withPartnerChoice(scenario: OracleScenario, side: 'p1' | 'p2', choice: 
   return partnered(scenario, side) ? `${choice}, ${PARTNER_CHOICE}` : choice;
 }
 
+const MOST_MID_TURN_REQUESTS = 8;
+
+type Requested = {readonly forceSwitch?: readonly boolean[]};
+
+function midTurnAnswer(battle: Battle, scenario: OracleScenario, side: 0 | 1): string {
+  const request = battle.sides[side]!.activeRequest as Requested | null;
+  const flagged = request?.forceSwitch;
+  if (flagged === undefined) return '';
+  return flagged
+    .map((asked, slot) => {
+      if (!asked) return 'pass';
+      const name = scenario.replacements?.[side]?.[slot] ?? null;
+      if (name === null) throw new Error(`oracle: the sim asks side ${side + 1} to replace slot ${slot + 1} mid-turn, and the scenario declares nobody`);
+      return `switch ${name}`;
+    })
+    .join(', ');
+}
+
+function answerMidTurnSwitches(battle: Battle, scenario: OracleScenario): void {
+  for (let asked = 0; battle.requestState === 'switch' && battle.queue.list.length > 0 && !battle.ended; asked++) {
+    if (asked >= MOST_MID_TURN_REQUESTS) throw new Error('oracle: the sim kept asking for mid-turn switches');
+    battle.makeChoices(midTurnAnswer(battle, scenario, 0), midTurnAnswer(battle, scenario, 1));
+  }
+}
+
 export type TurnRun = {
   readonly snapshot: BattleSnapshot;
   readonly decisions: readonly Decision[];
@@ -33,6 +59,7 @@ export function runTurn(scenario: OracleScenario, path: readonly number[] = [], 
   installScriptedRng(battle, rng, ties);
   const [p1, p2] = scenario.choices;
   battle.makeChoices(withPartnerChoice(scenario, 'p1', p1), withPartnerChoice(scenario, 'p2', p2));
+  answerMidTurnSwitches(battle, scenario);
   if (rng.unconsumed > 0) {
     throw new Error(`oracle: ${rng.unconsumed} of ${path.length} scripted decisions were never reached`);
   }

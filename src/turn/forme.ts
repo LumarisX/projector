@@ -1,7 +1,7 @@
 import type {ID} from '@pkmn/data';
 import {toID} from '@pkmn/data';
 import type {FormeShift} from '../mechanics';
-import {ABILITIES, ignoringAbility, scope} from '../mechanics';
+import {ignoringAbility, scope, tablesOf} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, Participant, PokemonBuild} from '../state';
 import {
@@ -67,7 +67,7 @@ export function weatherChangedAt(battle: Battle, place: Participant): Battle {
   if (fainted(vitalsAt(battle, place))) return battle;
   const view = scope(battle, place);
   if (ignoringAbility(view)) return battle;
-  const shift = ABILITIES[vitalsAt(battle, place).ability.id]?.weatherChanges?.(view) ?? null;
+  const shift = tablesOf(battle).abilities[vitalsAt(battle, place).ability.id]?.weatherChanges?.(view) ?? null;
   return shift === null ? battle : formeShifted(battle, place, shift);
 }
 
@@ -81,7 +81,7 @@ export function entered<T extends Battle>(battle: T): T {
     if (fainted(vitalsAt(next, place))) continue;
     const view = scope(next, place);
     if (ignoringAbility(view)) continue;
-    const shift = ABILITIES[vitalsAt(next, place).ability.id]?.entryForme?.(view) ?? null;
+    const shift = tablesOf(next).abilities[vitalsAt(next, place).ability.id]?.entryForme?.(view) ?? null;
     if (shift !== null) next = formeShifted(next, place, shift) as T;
     next = mimicking(next, place) as T;
   }
@@ -94,7 +94,7 @@ export function mimicking(battle: Battle, place: Participant): Battle {
   const view = scope(battle, place);
   const vitals = vitalsAt(battle, place);
   if (fainted(vitals) || ignoringAbility(view)) return battle;
-  const types = ABILITIES[vitals.ability.id]?.terrainTypes?.(view) ?? null;
+  const types = tablesOf(battle).abilities[vitals.ability.id]?.terrainTypes?.(view) ?? null;
   if (types === null || vitals.terastallized !== null || TYPE_LOCKED.includes(memberAt(battle, place).species.num)) return battle;
   if (vitals.types.join('/') === types.join('/')) return battle;
   return withVitalsAt(battle, place, {...vitals, types: [...types]});

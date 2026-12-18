@@ -1,6 +1,5 @@
 import type {BoostID, BoostsTable, ID, Move, TypeName} from '@pkmn/data';
 import {modify} from './arithmetic';
-import {CONDITIONS} from './conditions';
 import {
   ALWAYS,
   NEVER,
@@ -75,7 +74,7 @@ import {
   type Scope,
 } from './scope';
 import {BURN, FREEZE, HAIL, PARALYSIS, POISON, PRANKSTER, RAIN, SAND, SANDSTORM, SLEEP, SNOW, SUN, TOXIC, typeBlocks} from './status';
-import {knobsOf} from './layers';
+import {knobsOf, tablesOf} from './layers';
 
 const CONFUSION = 'confusion' as ID;
 
@@ -306,6 +305,8 @@ function zen(view: Scope): FormeShift | null {
 
 const ZEN_MODE = 'zenmode' as ID;
 
+const STEALTH_ROCK = 'stealthrock' as ID;
+
 function constructed(view: Scope): FormeShift | null {
   const vitals = selfVitals(view);
   if (memberOf(view).species.baseSpecies !== 'Zygarde' || vitals.hp <= 0) return null;
@@ -509,7 +510,7 @@ const NEUTRAL: {readonly [id: string]: Participation} = {
   arenatrap: {trapsFoe: view => grounded(defending(view))},
   shadowtag: {trapsFoe: view => !hasAbility(defending(view), SHADOW_TAG)},
   runaway: INERT,
-  suctioncups: awaiting('S3'),
+  suctioncups: {anchors: 'holds'},
   teraformzero: awaiting('Stellar Tera'),
 };
 
@@ -531,7 +532,7 @@ function gassedIn(view: Scope): null {
   for (const place of places(view.state)) {
     const vitals = vitalsAt(view.state, place);
     if (fainted(vitals)) continue;
-    if (ABILITIES[vitals.ability.id]?.holdsWeather !== undefined) refuse(`Neutralizing Gas comes in beside a primal weather's holder and ends the weather, which this does not model`);
+    if (tablesOf(view.state).abilities[vitals.ability.id]?.holdsWeather !== undefined) refuse(`Neutralizing Gas comes in beside a primal weather's holder and ends the weather, which this does not model`);
     if (vitals.ability.id === SLOW_START) refuse(`Neutralizing Gas comes in and lifts Slow Start, which this does not model`);
   }
   return null;
@@ -744,7 +745,7 @@ export function matchup(view: Engagement, move: Move): Matchup {
 export function windShelters(view: Engagement, move: Move, type: string, value: number): boolean {
   if (value !== 2 || type !== 'Flying' || move.category === 'Status') return false;
   const sky = weather(defending(view))?.id;
-  return sky !== undefined && CONDITIONS[sky]?.sheltersFlying === true;
+  return sky !== undefined && tablesOf(view.state).conditions[sky]?.sheltersFlying === true;
 }
 
 function outlastsWonderGuard(view: Engagement, move: Move): boolean {
@@ -823,7 +824,7 @@ function heldOnto(view: Scope, taker: Participant | null): boolean {
 export const ABILITIES: Table = {
   ...NEUTRAL,
   scrappy: {...SEES_GHOSTS, blocksBoost: UNMOVED_BY_INTIMIDATE},
-  guarddog: {turnsBoost: (_view, stat, _stages, cause) => (cause === INTIMIDATE && stat === 'atk' ? {atk: 1} : null)},
+  guarddog: {anchors: 'holds', turnsBoost: (_view, stat, _stages, cause) => (cause === INTIMIDATE && stat === 'atk' ? {atk: 1} : null)},
   mirrorarmor: {reflectsBoost: (view, _stat, stages, cause) => stages < 0 && !selfDirected(view) && cause !== MIRROR_ARMOR},
   soulheart: {faintBoosts: {spa: 1}},
   liquidvoice: {changesType: (_view, move) => (move.flags['sound'] === 1 ? 'Water' : null)},
@@ -943,7 +944,7 @@ export const ABILITIES: Table = {
   pixilate: ating('pixilate', 'Fairy'),
   refrigerate: ating('refrigerate', 'Ice'),
   normalize: changing('normalize', (view, move) => (!NORMALIZE_KEEPS.includes(move.id) && !teraBlasting(view, move) ? 'Normal' : null)),
-  megasol: {claimsWeather: true, weatherModifyDamage: (view, move, landing, damage) => CONDITIONS.sunnyday?.weatherModifyDamage?.(view, move, landing, damage) ?? null},
+  megasol: {claimsWeather: true, weatherModifyDamage: (view, move, landing, damage) => tablesOf(view.state).conditions.sunnyday?.weatherModifyDamage?.(view, move, landing, damage) ?? null},
   plus: CHARGED,
   minus: CHARGED,
   symbiosis: {givesItem: () => true},
@@ -952,7 +953,7 @@ export const ABILITIES: Table = {
   flashfire: {...absorbing('Fire', () => ({kind: 'volatile', id: FLASH_FIRE})), endsVolatile: FLASH_FIRE},
   bulletproof: flagBlocks('bullet'),
   soundproof: flagBlocks('sound'),
-  mountaineer: {blocksMove: (view, move) => move.type === 'Rock' && freshlyIn(view)},
+  mountaineer: {blocksMove: (view, move) => move.type === 'Rock' && freshlyIn(view), blocksResidual: (_view, source) => source === STEALTH_ROCK},
   goodasgold: {blocksMove: (_view, move) => move.category === 'Status'},
   telepathy: {blocksMove: (view, move) => !acrossSides(view) && move.category !== 'Status'},
   wonderguard: {blocksMove: (view, move) => move.category !== 'Status' && !outlastsWonderGuard(view, move)},
@@ -1268,6 +1269,7 @@ export const ABILITIES: Table = {
     blocksVolatile: (view, _move, volatile) => volatile === 'yawn' && meteor(defending(view)),
   },
   zenmode: {
+    endsVolatile: ZEN_MODE,
     residual: forming(zen),
     entryForme: view => {
       settledForme(view, 'Darmanitan');

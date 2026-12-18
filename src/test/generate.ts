@@ -1,7 +1,7 @@
 import type {ID, Move, Specie} from '@pkmn/data';
-import {ABILITIES as MECHANIC_ABILITIES, CONDITIONS, ITEMS as MECHANIC_ITEMS, STRONG_WEATHERS, inferredLayers, mechanicsOf, typeBlocks} from '../mechanics';
+import {ABILITIES as MECHANIC_ABILITIES, CONDITIONS, ITEMS as MECHANIC_ITEMS, STRONG_WEATHERS, typeBlocks} from '../mechanics';
 import type {BattleSpec, ConditionSpec, FieldSpec, PokemonSpec, SideSpec} from '../spec';
-import {resolve} from '../spec';
+import {inferredLayers, mechanicsOf, resolve} from '../spec';
 import {participant} from '../state';
 import {actsOnStart, executeMove} from '../turn';
 import {gen} from './dex';

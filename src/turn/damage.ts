@@ -1,7 +1,7 @@
 import type {ID, Move, StatID} from '@pkmn/data';
 import {attacking, chain, chained, consultedIn, defending, edible, engagement, grounded, modify, truncate} from '../mechanics';
 import type {Adjustment, Answering, DamageStat, Engagement, Landing, Role, Scope} from '../mechanics';
-import {ABILITIES, hasAbility, ignoringAbility, scope, selfBuild, selfVitals, storedStat, windShelters} from '../mechanics';
+import {hasAbility, ignoringAbility, movesOf, scope, selfBuild, selfVitals, storedStat, tablesOf, windShelters} from '../mechanics';
 import type {Distribution} from '../probability';
 import {evenly, flatMap, label} from '../probability';
 import {refuse} from '../refuse';
@@ -9,7 +9,6 @@ import type {Battle, Participant} from '../state';
 import {fainted, places, samePlace, vitalsAt} from '../state';
 import {attacked, spreads} from './target';
 import {critKey, critical} from './crit';
-import {POWERS} from './power';
 import {boosted} from './speed';
 import {piercedForAQuarter} from './protect';
 import {immunityIgnored} from './immunity';
@@ -139,9 +138,10 @@ function applied(value: number, adjustments: readonly (Adjustment | null)[]): nu
 const TERA_FLOOR = 60;
 
 function startingPower(view: Engagement, move: Move): number {
-  const formula = POWERS[move.id]?.power;
+  const powers = movesOf(view.state).powers;
+  const formula = powers[move.id]?.power;
   if (formula === undefined) {
-    if (VARIABLE_POWER.includes(move.id) && POWERS[move.id] === undefined) {
+    if (VARIABLE_POWER.includes(move.id) && powers[move.id] === undefined) {
       refuse(`the move "${move.name}" works out its own base power, which this does not model`);
     }
     if (move.basePower === 0) refuse(`the move "${move.name}" has no base power to work from`);
@@ -155,7 +155,7 @@ function refuseTeraFloor(view: Engagement, move: Move, power: number): void {
   if (attacker.terastallized === null) return;
   if (attacker.terastallized === 'Stellar') refuse(`a Stellar terastallised attacker boosts each type once, which this does not model`);
   if (!attacker.types.includes(move.type) || power >= TERA_FLOOR || move.priority > 0 || move.multihit !== undefined) return;
-  if ((move.basePower === 0 || move.basePower === 150) && POWERS[move.id]?.power !== undefined) return;
+  if ((move.basePower === 0 || move.basePower === 150) && movesOf(view.state).powers[move.id]?.power !== undefined) return;
   refuse(`a terastallised attacker raises a weak move of its tera type to ${TERA_FLOOR} base power, which no oracle scenario can check`);
 }
 
@@ -171,7 +171,7 @@ function fieldwide(view: Engagement): readonly Answering<'damage'>[] {
   for (const place of places(view.state)) {
     const holder = scope(view.state, place);
     const vitals = selfVitals(holder);
-    const entry = ABILITIES[vitals.ability.id];
+    const entry = tablesOf(view.state).abilities[vitals.ability.id];
     if (fainted(vitals) || entry?.fieldBasePower === undefined || ignoringAbility(holder) || seen.has(vitals.ability.id)) continue;
     seen.add(vitals.ability.id);
     found.push(entry);
@@ -182,7 +182,7 @@ function fieldwide(view: Engagement): readonly Answering<'damage'>[] {
 export function basePowerOf(view: Engagement, move: Move, typeMod: number): number {
   let power = startingPower(view, move);
   refuseTeraFloor(view, move, power);
-  const own = POWERS[move.id]?.basePower;
+  const own = movesOf(view.state).powers[move.id]?.basePower;
   const chainOrder: Powering[] = own === undefined ? [] : [{order: 0, adjust: () => own(view, move, typeMod)}];
   for (const {entry, role} of borneByBoth(view, 'damage')) {
     const hook = role === 'target' ? entry.foeBasePower : entry.basePower;
@@ -243,7 +243,7 @@ const RUINED = 0xc00;
 
 function ruinsOf(view: Scope): StatID | undefined {
   if (ignoringAbility(view)) return undefined;
-  return ABILITIES[selfVitals(view).ability.id]?.ruins;
+  return tablesOf(view.state).abilities[selfVitals(view).ability.id]?.ruins;
 }
 
 function ruined(view: Engagement, owner: Scope, stat: StatID): Adjustment | null {
@@ -371,7 +371,7 @@ function charged(battle: Battle, place: Participant, move: Move, landing: Landin
     landing,
     typeMod,
     stab: move.type === NEUTRAL_TYPE ? null : stabFor(view, move),
-    burned: attacker.status?.id === BURN && physical && !hasAbility(attacking(view), GUTS) && !(POWERS[move.id]?.ignoresBurn?.(view) ?? false),
+    burned: attacker.status?.id === BURN && physical && !hasAbility(attacking(view), GUTS) && !(movesOf(view.state).powers[move.id]?.ignoresBurn?.(view) ?? false),
     pierced: piercedForAQuarter(view, move),
     base: damage,
   };

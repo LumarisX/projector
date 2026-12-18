@@ -1,8 +1,7 @@
-import {resolve, type BattleSpec} from '../spec';
+import {GENERATIONS, inferredLayers, mechanicsOf, resolve, type BattleSpec} from '../spec';
 import {buildAt, participant} from '../state';
 import {championsGen} from '../test/champions';
 import {gen, generations} from '../test/dex';
-import {GENERATIONS, inferredLayers, mechanicsOf} from './layers';
 
 const LEAD = participant(0, 0);
 

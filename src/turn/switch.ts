@@ -1,10 +1,10 @@
 import type {ID} from '@pkmn/data';
-import {ABILITIES, TRAPPED, consultedBy, consultedIn, damages, declaredHooks, engagement, ignoringAbility, knobsOf, scope, statusStates, typeBlocks} from '../mechanics';
+import {TRAPPED, consultedBy, consultedIn, damages, declaredHooks, engagement, ignoringAbility, knobsOf, scope, statusStates, tablesOf, typeBlocks} from '../mechanics';
 import type {Answering, Arrival, Site} from '../mechanics';
 import type {Distribution} from '../probability';
 import {certain, evenly, flatMap, map} from '../probability';
 import {refuse} from '../refuse';
-import type {AbilityState, Battle, ConditionScalar, Participant, Where} from '../state';
+import type {AbilityState, Battle, ConditionScalar, Participant, PokemonVitals, Where} from '../state';
 import {
   battleKey,
   borneAt,
@@ -28,6 +28,7 @@ import {
 } from '../state';
 import {shifted} from './boosts';
 import {abilityEnded} from './end';
+import {packed} from './eject';
 import {fallen} from './faint';
 import {formeShifted, mimicking} from './forme';
 import {regressed} from './regress';
@@ -62,8 +63,8 @@ function switchInPriority(battle: Battle, site: Site, id: ID): number {
   return typeof declared === 'number' ? declared : 0;
 }
 
-function leaving(battle: Battle, place: Participant): Distribution<Battle> {
-  const settled = updated(battle);
+function leaving(battle: Battle, place: Participant, dragged: boolean): Distribution<Battle> {
+  const settled = dragged ? battle : updated(battle);
   return consultedBy(scope(settled, place), 'leave').reduce<Distribution<Battle>>(
     (sofar, {id, entry}) =>
       flatMap(sofar, battleKey, next => {
@@ -83,22 +84,42 @@ function itemEnded(battle: Battle, place: Participant): Battle {
 
 function initialState(index: number, battle: Battle, place: Participant): AbilityState {
   const ability = teamMember(sideBuild(battle, place.side), index).baseAbility.id;
-  const tracked = ABILITIES[ability]?.tracks ?? {};
+  const tracked = tablesOf(battle).abilities[ability]?.tracks ?? {};
   const state: {[key: string]: string | number | boolean} = {};
   for (const [key, value] of Object.entries(tracked)) if (value !== null) state[key] = value;
   return state;
 }
 
-function withdrawn(battle: Battle, place: Participant, to: number): Battle {
+export type Passing = 'copyvolatile' | 'shedtail';
+
+const SUBSTITUTE = 'substitute' as ID;
+
+const CHANGED_AS_COPIED: readonly string[] = ['gastroacid', 'powershift', 'powertrick'];
+
+function passed(battle: Battle, outgoing: PokemonVitals, incoming: PokemonVitals, passing: Passing | null): PokemonVitals {
+  if (passing === null) return incoming;
+  const volatiles = outgoing.volatiles.filter(entry =>
+    passing === 'shedtail' ? entry.id === SUBSTITUTE : effectOf(battle, 'volatile', entry.id)?.['noCopy'] !== true
+  );
+  for (const entry of volatiles) {
+    if (CHANGED_AS_COPIED.includes(entry.id)) refuse(`"${entry.id}" is passed to a Pokemon coming in and changes as it is copied, which this does not model`);
+  }
+  return {...incoming, volatiles, boosts: passing === 'shedtail' ? incoming.boosts : outgoing.boosts};
+}
+
+function withdrawn(battle: Battle, place: Participant, to: number, passing: Passing | null): Battle {
   const side = sideVitals(battle, place.side);
   const from = side.active[place.position];
   const incoming = side.pokemon[to];
   if (from === undefined || incoming === undefined) throw new Error(`side ${place.side} cannot switch position ${place.position} to team index ${to}`);
+  const outgoing = side.pokemon[from];
+  if (outgoing === undefined) throw new Error(`side ${place.side} has no Pokemon at team index ${from}`);
   const member = teamMember(sideBuild(battle, place.side), from);
   const ability = teamMember(sideBuild(battle, place.side), to).baseAbility.id;
   const pokemon = side.pokemon.map((vitals, index) => {
     if (index === from) return leftField(vitals, member);
-    return index === to ? cameIn(incoming, initialState(to, battle, place), ABILITIES[ability]?.outlasting ?? []) : vitals;
+    if (index !== to) return vitals;
+    return passed(battle, outgoing, cameIn(incoming, initialState(to, battle, place), tablesOf(battle).abilities[ability]?.outlasting ?? []), passing);
   });
   const active = side.active.map((index, position) => (position === place.position ? to : index));
   return withSideVitals(battle, place.side, {...side, active, pokemon});
@@ -167,8 +188,8 @@ function abilityStarted(battle: Battle, place: Participant): Battle {
   const ability = vitalsAt(battle, place).ability.id;
   const view = scope(battle, place);
   if (ignoringAbility(view)) return battle;
-  if (ABILITIES[ability]?.transformsOnEntry === true) refuse(`"${ability}" transforms its holder as it comes in, and Transform is not modelled`);
-  const shift = ABILITIES[ability]?.entryForme?.(view) ?? null;
+  if (tablesOf(battle).abilities[ability]?.transformsOnEntry === true) refuse(`"${ability}" transforms its holder as it comes in, and Transform is not modelled`);
+  const shift = tablesOf(battle).abilities[ability]?.entryForme?.(view) ?? null;
   return started(mimicking(shift === null ? battle : formeShifted(battle, place, shift), place), place);
 }
 
@@ -241,9 +262,9 @@ export function untrapped(battle: Battle): void {
   }
 }
 
-export function switched(battle: Battle, place: Participant, to: number): Distribution<Battle> {
-  return flatMap(leaving(battle, place), battleKey, left => {
-    const swapped = updated(withdrawn(itemEnded(abilityEnded(left, place), place), place, to));
-    return map(entering(swapped, place), battleKey, after => updated(after));
+export function switched(battle: Battle, place: Participant, to: number, dragged = false, passing: Passing | null = null): Distribution<Battle> {
+  return flatMap(leaving(battle, place, dragged), battleKey, left => {
+    const swapped = updated(withdrawn(itemEnded(abilityEnded(left, place), place), place, to, passing));
+    return map(entering(swapped, place), battleKey, after => packed(updated(after)));
   });
 }

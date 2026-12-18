@@ -1,5 +1,5 @@
 import type {ID, Item} from '@pkmn/data';
-import {ITEMS, consultedBy, edible, participation, scope, selfBuild} from '../mechanics';
+import {consultedBy, edible, participation, scope, selfBuild, tablesOf} from '../mechanics';
 import type {Answering, Residue, Site} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
@@ -78,7 +78,7 @@ export function chewed(battle: Battle, place: Participant): Battle {
   if (chewing === null) return battle;
   if (chewing.counter > 1) return withVitalsAt(battle, place, withChewing(vitals, {...chewing, counter: chewing.counter - 1}));
   const cleared = withVitalsAt(battle, place, withChewing(vitals, null));
-  const berry = participation(ITEMS, 'item', chewing.berry.id, 'update', battle.build.gen);
+  const berry = participation(tablesOf(battle).items, 'item', chewing.berry.id, 'update', battle.build.gen);
   return healedBy(cleared, place, berry.eaten?.(scope(cleared, place)) ?? null, 'chews a berry');
 }
 

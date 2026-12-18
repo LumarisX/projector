@@ -3,7 +3,7 @@ import {MIRROR_ARMOR, consultedBy, consultedIn, engagement, knobsOf, scope} from
 import type {Answering, BoostCause, BoostTable, Engagement} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
-import {BOOST_IDS, fainted, opposing, places, sideVitals, slotAt, vitalsAt, withBoosts, withCopy, withoutCopying, withVitalsAt} from '../state';
+import {BOOST_IDS, fainted, opposing, places, sideVitals, slotAt, vitalsAt, withBoosts, withCopy, withEjecting, withoutCopying, withVitalsAt} from '../state';
 import {unseen} from './target';
 
 const MAX_STAGE = 6;
@@ -26,6 +26,10 @@ function tracked(move: Move | null, stat: string): BoostID {
 
 function capped(current: number, stages: number): number {
   return Math.max(-MAX_STAGE, Math.min(MAX_STAGE, current + stages)) - current;
+}
+
+function ejectsWhenLowered(view: Engagement): boolean {
+  return consultedIn(view, 'boost').some(({role, site, entry}) => role === 'target' && site === 'item' && entry.ejectsWhenLowered === true);
 }
 
 function consulted(view: Engagement): readonly Answering<'boost'>[] {
@@ -146,6 +150,7 @@ export function shifted(
     if (applied === 0) continue;
     next = raised(next, target, shift.stat, applied);
     moved = true;
+    if (applied < 0 && ejectsWhenLowered(view)) next = withEjecting(next, slotAt(next, target));
     if (applied > 0 && !copy) next = copiedBy(next, target, shift.stat, applied);
     next = answered(next, source, target, move, shift, cause);
   }

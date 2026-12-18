@@ -1,8 +1,5 @@
 import type {ID} from '@pkmn/data';
 import {
-  ABILITIES,
-  CONDITIONS,
-  ITEMS,
   consultedBy,
   engagement,
   ignoringAbility,
@@ -11,9 +8,10 @@ import {
   participation,
   scope,
   statusStates,
+  tablesOf,
   weatherSuppressed,
 } from '../mechanics';
-import type {Answering, Chance, ConditionFields, Residue, Scope, Table} from '../mechanics';
+import type {Answering, Chance, ConditionFields, Residue, Scope, Table, Tables} from '../mechanics';
 import type {Distribution} from '../probability';
 import {branch, certain, evenly, flatMap, map} from '../probability';
 import type {Battle, BattleState, ConditionState, Participant, Where} from '../state';
@@ -101,10 +99,10 @@ function effectFor(battle: Battle, where: Where, id: ID): object {
   return found as unknown as object;
 }
 
-function tableFor(where: Where): {readonly table: Table; readonly kind: string} {
-  if (where.site === 'ability') return {table: ABILITIES, kind: 'ability'};
-  if (where.site === 'item') return {table: ITEMS, kind: 'item'};
-  return {table: CONDITIONS, kind: where.site === 'side' ? 'side condition' : where.site};
+function tableFor(tables: Tables, where: Where): {readonly table: Table; readonly kind: string} {
+  if (where.site === 'ability') return {table: tables.abilities, kind: 'ability'};
+  if (where.site === 'item') return {table: tables.items, kind: 'item'};
+  return {table: tables.conditions, kind: where.site === 'side' ? 'side condition' : where.site};
 }
 
 export function gathered(battle: Battle): readonly Residual[] {
@@ -120,7 +118,7 @@ export function gathered(battle: Battle): readonly Residual[] {
   }
 
   const add = (where: Where, id: ID, role: Role, state: ConditionState | null, at: Participant | null): void => {
-    const {table, kind} = tableFor(where);
+    const {table, kind} = tableFor(tablesOf(battle), where);
     const entry = participation(table, kind, id, 'residual', battle.build.gen);
     const hook = role === 'upkeep' ? entry.upkeep : entry.residual;
     const lasting = role !== 'ambient' && (counter(state, 'duration') ?? 0) > 0;

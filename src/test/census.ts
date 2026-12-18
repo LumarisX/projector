@@ -1,12 +1,19 @@
 import {toID} from '@pkmn/data';
-import {Dex as SimDex} from '@pkmn/sim';
-import {ABILITIES} from '../mechanics/abilities';
-import {CONDITIONS} from '../mechanics/conditions';
+import {Dex as SimDex, type ModdedDex} from '@pkmn/sim';
 import type {Site} from '../mechanics/consult';
 import {type Hook, type Table} from '../mechanics/hooks';
-import {ITEMS} from '../mechanics/items';
+import {mechanicsOf, type LayerName} from '../spec/mechanics';
+import {CHAMPIONS_MOD} from './champions';
 
-const sim = SimDex.forGen(9);
+export type Stack = {
+  readonly name: string;
+  readonly layers: readonly LayerName[];
+  readonly sim: ModdedDex;
+};
+
+export const GEN9_STACK: Stack = {name: 'gen 9', layers: ['gen9'], sim: SimDex.forGen(9)};
+
+export const STACKS: readonly Stack[] = [GEN9_STACK, {name: 'Champions', layers: ['gen9', 'champions'], sim: SimDex.mod(CHAMPIONS_MOD)}];
 
 export type Signature = {
   readonly names: readonly string[];
@@ -142,6 +149,7 @@ export const SIGNATURES: {readonly [K in Hook]: readonly Signature[]} = {
   leave: [{names: ['onSwitchOut']}],
   enter: [{names: ['onSwitchIn', 'onAnySwitchIn']}],
   trap: [{names: ['onTrapPokemon', 'onFoeTrapPokemon', 'onMaybeTrapPokemon', 'onFoeMaybeTrapPokemon']}],
+  drag: [{names: ['onDragOut']}],
   weight: [{names: ['onModifyWeight']}],
   take: [{names: ['onTakeItem'], reads: /activeMove/}],
   residual: [
@@ -167,13 +175,21 @@ export const SIGNATURES: {readonly [K in Hook]: readonly Signature[]} = {
   ],
 };
 
-export const TABLES: readonly {readonly kind: string; readonly table: Table}[] = [
-  {kind: 'ability', table: ABILITIES},
-  {kind: 'item', table: ITEMS},
-  {kind: 'condition', table: CONDITIONS},
-];
+export type Tabled = {readonly kind: string; readonly table: Table};
 
-export function entryFor(kind: string, id: string): object | undefined {
+export function tablesIn(stack: Stack): readonly Tabled[] {
+  const {tables} = mechanicsOf(stack.layers);
+  return [
+    {kind: 'ability', table: tables.abilities},
+    {kind: 'item', table: tables.items},
+    {kind: 'condition', table: tables.conditions},
+  ];
+}
+
+export const TABLES: readonly Tabled[] = tablesIn(GEN9_STACK);
+
+export function entryFor(kind: string, id: string, stack: Stack = GEN9_STACK): object | undefined {
+  const {sim} = stack;
   const found = kind === 'ability' ? sim.abilities.get(id) : kind === 'item' ? sim.items.get(id) : sim.conditions.get(id);
   return found.exists ? (found as unknown as object) : undefined;
 }
@@ -257,10 +273,11 @@ function placeAdded(found: Map<string, Set<Site>>, holder: object): void {
   }
 }
 
-let placed: Map<string, Set<Site>> | null = null;
+const PLACED = new Map<ModdedDex, Map<string, Set<Site>>>();
 
-function placements(): Map<string, Set<Site>> {
-  if (placed !== null) return placed;
+function placements(sim: ModdedDex): Map<string, Set<Site>> {
+  const placed = PLACED.get(sim);
+  if (placed !== undefined) return placed;
   const found = new Map<string, Set<Site>>();
   for (const move of sim.moves.all()) {
     place(found, move);
@@ -274,15 +291,15 @@ function placements(): Map<string, Set<Site>> {
     place(found, item);
     placeAdded(found, item);
   }
-  placed = found;
+  PLACED.set(sim, found);
   return found;
 }
 
-export function sitesOf(kind: string, id: string): readonly Site[] {
+export function sitesOf(kind: string, id: string, stack: Stack = GEN9_STACK): readonly Site[] {
   if (kind === 'ability') return ['ability'];
   if (kind === 'item') return ['item'];
-  const found = new Set<Site>(placements().get(id) ?? []);
-  const condition = sim.conditions.get(id);
+  const found = new Set<Site>(placements(stack.sim).get(id) ?? []);
+  const condition = stack.sim.conditions.get(id);
   const typed = condition.exists ? BY_EFFECT_TYPE[String((condition as unknown as {readonly effectType?: unknown}).effectType ?? '')] : undefined;
   if (typed !== undefined) found.add(typed);
   return [...found];
@@ -294,10 +311,11 @@ export type Gap = {
   readonly hooks: readonly Hook[];
 };
 
-export function unsupportedAbilities(): readonly Gap[] {
+export function unsupportedAbilities(stack: Stack = GEN9_STACK): readonly Gap[] {
   const gaps: Gap[] = [];
-  for (const ability of sim.abilities.all()) {
-    if (ABILITIES[ability.id] !== undefined) continue;
+  const {abilities} = mechanicsOf(stack.layers).tables;
+  for (const ability of stack.sim.abilities.all()) {
+    if (abilities[ability.id] !== undefined) continue;
     gaps.push({id: ability.id, name: ability.name, hooks: hooksClaimedBy(ability as unknown as object)});
   }
   return gaps.sort((a, b) => b.hooks.length - a.hooks.length || a.id.localeCompare(b.id));
@@ -309,9 +327,9 @@ export type Reservation = {
   readonly hooks: readonly Hook[];
 };
 
-export function unreviewedEntries(): readonly Reservation[] {
+export function unreviewedEntries(stack: Stack = GEN9_STACK): readonly Reservation[] {
   const held: Reservation[] = [];
-  for (const {kind, table} of TABLES) {
+  for (const {kind, table} of tablesIn(stack)) {
     for (const id of Object.keys(table)) {
       const hooks = table[id]?.unreviewed ?? [];
       if (hooks.length > 0) held.push({kind, id, hooks});

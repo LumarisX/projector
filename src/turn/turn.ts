@@ -25,6 +25,9 @@ import {
 import {unseen} from './target';
 import {bystanding} from './bystanders';
 import {carriedOut} from './execute';
+import {dragged} from './drag';
+import {exited, exitsAtResidual, packed, packsAtResidual} from './eject';
+import {pivotMarked, pivoted} from './pivot';
 import {chosen} from './prevent';
 import {declaredMove} from './variant';
 import type {Queued} from './protect';
@@ -39,9 +42,12 @@ import {startsUncured, updated} from './update';
 import {startsSettled} from './start';
 
 function acts(battle: Battle, place: Participant, queued: Queued, pending: readonly Participant[]): Distribution<Battle> {
-  return map(carriedOut(battle, place, queued, pending), battleKey, execution => {
-    const after = regressed(battle, execution.battle);
-    return wipedOut(after) ? after : updated(after);
+  const move = declaredMove(battle, place);
+  return flatMap(carriedOut(battle, place, queued, pending), battleKey, execution => {
+    const marked = packed(pivotMarked(regressed(battle, execution.battle), place, move, execution.landed));
+    return flatMap(dragged(marked), battleKey, phazed =>
+      wipedOut(phazed) ? certain(phazed, battleKey) : map(pivoted(phazed, pending), battleKey, after => (wipedOut(after) ? after : updated(after)))
+    );
   });
 }
 
@@ -86,7 +92,7 @@ function placeOf(battle: Battle, mover: TeamSlot): Participant {
 }
 
 function standing(battle: Battle, queue: Queue): Queue {
-  return queue.filter(({mover}) => !fainted(vitalsOf(battle, mover)));
+  return queue.filter(({mover}) => sideVitals(battle, mover.side).active.includes(mover.index) && !fainted(vitalsOf(battle, mover)));
 }
 
 function queuedAfter(battle: Battle, rest: Queue): Queued {
@@ -115,12 +121,14 @@ function resorted(battle: Battle, rest: Queue): Distribution<Queue> {
 function following(battle: Battle, queue: Queue): Distribution<ResolvedBattle> {
   const [next, ...rest] = queue;
   if (next === undefined || wipedOut(battle)) {
-    return map(residuals(withoutMoved(withoutReordering(battle))), resolvedKey, after => {
+    const settling = packsAtResidual(withoutMoved(withoutReordering(battle)));
+    return map(residuals(settling), resolvedKey, after => {
+      exitsAtResidual(settling, after);
       unheired(battle, after);
       return resolved(uncopied(after));
     });
   }
-  if (fainted(vitalsOf(battle, next.mover))) return following(battle, rest);
+  if (standing(battle, [next]).length === 0) return following(battle, rest);
   const place = placeOf(battle, next.mover);
   if (commanding(scope(battle, place))) return following(battle, rest);
   const action = actionAt(battle.commitment, place);
@@ -153,7 +161,7 @@ function pursuing(battle: Battle, waiting: Waiting, switcher: Participant): bool
 
 function switchedFrom(battle: Battle, place: Participant, to: number, rest: Queue): Distribution<ResolvedBattle> {
   const chasing = rest.filter(waiting => pursuing(battle, waiting, place));
-  if (chasing.length === 0) return flatMap(switched(battle, place, to), resolvedKey, after => continued(after, rest));
+  if (chasing.length === 0) return flatMap(switchedThen(battle, place, to, rest), resolvedKey, after => continued(after, rest));
   const chaser = chasing[0]!;
   if (chasing.length > 1) refuse(`two Pokemon use Pursuit on one that switches out, an order this does not model`);
   const left = rest.filter(waiting => waiting !== chaser);
@@ -163,7 +171,16 @@ function switchedFrom(battle: Battle, place: Participant, to: number, rest: Queu
   return flatMap(acts(withRecalling(battle, slotAt(battle, place)), chaserPlace, queuedAfter(battle, left), pending), resolvedKey, pursued => {
     const after = withoutRecalling(pursued);
     if (fainted(vitalsAt(after, place)) || wipedOut(after)) return continued(after, left);
-    return flatMap(switched(after, place, to), resolvedKey, swapped => continued(swapped, left));
+    return flatMap(switchedThen(after, place, to, left), resolvedKey, swapped => continued(swapped, left));
+  });
+}
+
+function switchedThen(battle: Battle, place: Participant, to: number, rest: Queue): Distribution<Battle> {
+  return flatMap(switched(battle, place, to), battleKey, entered => {
+    const swapped = exited(battle, entered, place);
+    if (swapped.leaving === undefined || wipedOut(swapped)) return certain(swapped, battleKey);
+    const pending = standing(swapped, rest).map(({mover}) => placeOf(swapped, mover));
+    return map(pivoted(swapped, pending), battleKey, after => (wipedOut(after) ? after : updated(after)));
   });
 }
 

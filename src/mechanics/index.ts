@@ -89,6 +89,7 @@ export {
   type ShieldsSecondaryHook,
   type Absorption,
   type AbsorbsHook,
+  type Anchor,
   type CuresHook,
   type EatsWhenHook,
   type EatenHook,
@@ -178,4 +179,22 @@ export {
 
 export {firstTurnOut, maxPPFor, statsFor, unselectableByRule, usedTwiceInARow} from './rules';
 
-export {GENERATIONS, LAYERS, inferredLayers, knobsOf, mechanicsOf, type CritTable, type Freezing, type Knobs, type Layer, type Mechanics} from './layers';
+export {
+  CHAMPIONS_KNOBS,
+  GEN6_KNOBS,
+  GEN7_KNOBS,
+  GEN9_KNOBS,
+  knobsOf,
+  movesOf,
+  tablesOf,
+  type CritTable,
+  type Entry,
+  type Freezing,
+  type Knobs,
+  type Layer,
+  type Mechanics,
+  type MovePatch,
+  type MoveTables,
+  type Patch,
+  type Tables,
+} from './layers';

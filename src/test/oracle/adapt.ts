@@ -184,12 +184,32 @@ function choice(battle: Battle, side: 0 | 1): string {
   return actions.map((action, position) => choiceAt(battle, side, position, action)).join(', ');
 }
 
+function replacementsOf(battle: Battle, side: 0 | 1): readonly (string | null)[] {
+  const vitals = battle.vitals.sides[side];
+  const team = battle.build.sides[side].team;
+  const able = vitals.pokemon.flatMap((member, index) => (!vitals.active.includes(index) && member.hp > 0 ? [index] : []));
+  return battle.commitment[side].map((action, position) => {
+    const left = action.kind === 'switch' ? [...able.filter(index => index !== action.to), vitals.active[position]!] : able;
+    const declared = action.kind === 'move' ? action.replacement : undefined;
+    const index = declared ?? (left.length === 1 ? left[0] : undefined);
+    return index === undefined ? null : team[index]!.species.name;
+  });
+}
+
+type Replacements = NonNullable<OracleScenario['replacements']>;
+
+function replacements(battle: Battle): {readonly replacements: Replacements} | Record<string, never> {
+  const declared: Replacements = [replacementsOf(battle, 0), replacementsOf(battle, 1)];
+  return declared.some(side => side.some(name => name !== null)) ? {replacements: declared} : {};
+}
+
 export function oracleScenario(battle: Battle, mod?: string): OracleScenario {
   const field = oracleField(battle.vitals.field);
   const scenario = {
     p1: oracleSide(battle, 0),
     p2: oracleSide(battle, 1),
     choices: [choice(battle, 0), choice(battle, 1)] as [string, string],
+    ...replacements(battle),
     ...(mod === undefined ? {} : {mod}),
     ...(battle.build.gameType === 'doubles' ? {gameType: 'doubles' as const} : {}),
     ...(battle.vitals.turn === 1 ? {} : {turn: battle.vitals.turn}),

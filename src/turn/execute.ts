@@ -50,6 +50,8 @@ import {wipedOut} from './residual';
 import {modified} from './modify';
 import {attacked, doubles, struckBy, targeting} from './target';
 import {carriedToTarget, declares, settingOf} from './conditions';
+import {carded, forcesSwitch, pulled} from './drag';
+import {buttoned, exited} from './eject';
 import {attempted, chosen} from './prevent';
 import {failsToTry} from './try';
 import {battleStateKey, secondaries} from './secondary';
@@ -142,7 +144,9 @@ function deliver(
             const healed = drained(struck.battle, place, effects, dealt, target);
             const dropped = selfDropped(healed, place, effects);
             return map(
-              flatMap(secondaries(dropped, place, target, move), battleStateKey, after => punished(after, place, target, move, dealt, execution.battle)),
+              flatMap(secondaries(dropped, place, target, move), battleStateKey, after =>
+                punished(forcesSwitch(move) ? pulled(after, place, target).battle : after, place, target, move, dealt, execution.battle)
+              ),
               executionKey,
               after => ({...struck, battle: updated(after, 'turn', withheldBy(battle, place, [target], move, declared))})
             );
@@ -183,13 +187,16 @@ function spreadHit(battle: Battle, place: Participant, move: Move, landed: reado
         executionKey,
         after => {
           const held = withheldBy(start, place, landed, move, 1);
-          const done = restarted(withStanding(updated(after, 'turn', held), []), 'hits');
-          const recoil = updated(recoiled(done, place, effects, total), 'turn', held);
+          const done = restarted(withStanding(updated(exited(start, after, place), 'turn', held), []), 'hits');
+          const recoil = updated(exited(done, recoiled(done, place, effects, total), place), 'turn', held);
           const halved = hits.reduce(
             (running, {target, dealt}) => recolored(halfway(running, place, target, move, dealt), place, target, move),
             recoil
           );
-          return {battle: selfRaised(tolled(halved, place, effects, total), place, effects), landed: true};
+          const exiting = suppressedBy(halved, place, move) ? [] : landed.filter(target => exited(start, halved, target) !== halved);
+          if (exiting.length > 1) refuse(`the move "${move.name}" drops two Pokemon that leave when hurt to half at once, an order this does not model`);
+          const left = exiting.reduce((running, target) => exited(start, running, target), halved);
+          return {battle: selfRaised(exited(left, tolled(left, place, effects, total), place), place, effects), landed: true};
         }
       );
     }),
@@ -208,6 +215,13 @@ function stealsInSpread(battle: Battle, place: Participant, targets: readonly Pa
 
 function spreadPerformed(battle: Battle, place: Participant, move: Move, targets: readonly Participant[]): Distribution<Execution> {
   if (move.multihit !== undefined) refuse(`the move "${move.name}" hits more than once and more than one Pokemon, which this does not model`);
+  if (forcesSwitch(move)) refuse(`the move "${move.name}" forces out more than one Pokemon, which this does not model`);
+  if (targets.some(target => carded(battle, place, target, move) !== battle)) {
+    refuse(`the move "${move.name}" strikes a Red Card holder among several targets, an order this does not model`);
+  }
+  if (targets.some(target => buttoned(battle, place, target, move) !== battle)) {
+    refuse(`the move "${move.name}" strikes an Eject Button holder among several targets, an order this does not model`);
+  }
   for (const target of targets) {
     const carried = unmodelledEffect(battle, target, move);
     if (carried !== null) refuse(`the move "${move.name}" also applies "${carried}" to its target, which this does not model`);
@@ -508,7 +522,7 @@ function statusPrepared(battle: Battle, place: Participant, move: Move): Battle 
   const shifted = typeShifted(battle, place, move);
   if (shifted === battle) return battle;
   if (move.id === ALLY_SWITCH) refuse(`Protean and Libero act on Ally Switch only if its counter lets it through, at a point this does not separate`);
-  if (preparesItself(move) || failsToTry(battle, place, move) || aimedAtFallen(battle, place, move)) return battle;
+  if (preparesItself(battle, move) || failsToTry(battle, place, move) || aimedAtFallen(battle, place, move)) return battle;
   return shifted;
 }
 
@@ -570,9 +584,9 @@ function substituteStruck(
             held === undefined || hp - absorbed <= 0
               ? clearAt(start, where, SUBSTITUTE, cause)
               : writeAt(start, where, condition(SUBSTITUTE, {...held.state, hp: hp - absorbed}), cause);
-          const drawn = drainedBySubstitute(recoiled(worn, place, effects, absorbed), place, effects, absorbed, target);
+          const drawn = drainedBySubstitute(exited(worn, recoiled(worn, place, effects, absorbed), place), place, effects, absorbed, target);
           const settled = updated(selfDropped(balloonPopped(drawn, target, place), place, effects), 'turn', []);
-          const after = pilfered(tolled(settled, place, effects, 0), place, target, move);
+          const after = pilfered(exited(settled, tolled(settled, place, effects, 0), place), place, target, move);
           return {battle: selfRaised(after, place, effects), landed: true};
         }),
         'crits',
@@ -596,9 +610,11 @@ function strikesOne(battle: Battle, place: Participant, target: Participant, mov
             : map(delivered(primed(battle, place, [target], move), place, target, move, declared, effects), executionKey, execution => {
             const dealt = dealtTo(battle, execution.battle, target);
             const held = withheldBy(battle, place, [target], move, declared);
-            const settled = updated(recoiled(execution.battle, place, effects, dealt), 'turn', held);
+            const struck = exited(battle, execution.battle, place);
+            const settled = updated(exited(struck, recoiled(struck, place, effects, dealt), place), 'turn', held);
             const picked = pickpocketed(recolored(halfway(settled, place, target, move, dealt), place, target, move), place, target, move);
-            const after = pilfered(tolled(picked, place, effects, dealt), place, target, move);
+            const ejected = suppressedBy(picked, place, move) ? picked : exited(battle, carded(buttoned(picked, place, target, move), place, target, move), target);
+            const after = pilfered(exited(ejected, tolled(ejected, place, effects, dealt), place), place, target, move);
             return {...execution, battle: selfRaised(after, place, effects)};
           })
         )

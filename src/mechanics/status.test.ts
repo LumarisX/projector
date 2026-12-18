@@ -1,6 +1,6 @@
 import {Dex as SimDex} from '@pkmn/sim';
 import type {ID, TypeName} from '@pkmn/data';
-import {GENERATIONS} from './layers';
+import {GENERATIONS} from '../spec';
 import {typeBlocks} from './status';
 
 const sim = SimDex.forGen(9);

@@ -188,14 +188,18 @@ function trappedBy(species: string, ability: string, trapped: string): BattleSpe
   );
 }
 
-function benchedBehind(ability: string): BattleSpec {
-  return battle(side(FAST, 'Tackle'), {
-    team: [
-      {species: SLOW, ability},
-      {species: MID, ability: NEUTRAL, moves: ['Splash']},
-    ],
-    action: 'Splash',
-  });
+function hurtToHalf(ability: string): BattleSpec {
+  return {
+    gen,
+    p1: {team: {species: 'Garchomp', ability: 'Rough Skin', moves: ['Tackle']}, action: 'Tackle'},
+    p2: {
+      team: [
+        {species: 'Garchomp', ability, hp: 200, moves: ['Splash']},
+        {species: 'Blissey', ability: 'Natural Cure', moves: ['Splash']},
+      ],
+      action: 'Splash',
+    },
+  };
 }
 
 function drawnAway(move: string, holder: string, drawer: Member, drawerAction = 'Splash'): BattleSpec {
@@ -587,7 +591,7 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
     spec: {...attacked('Close Combat', {species: 'Silvally', ability: 'RKS System'}), gen: pastGen},
     inert: "gives Silvally its memory's type, which the forme already names; src/test/abilities.test.ts shows a mismatch refusing",
   },
-  suctioncups: {spec: attacked('Tackle', {ability: 'Suction Cups'}), inert: 'stops only a forced switch, and every move that forces one is refused'},
+  suctioncups: {spec: attacked('Tackle', {ability: 'Suction Cups'}), inert: 'stops only a forced switch, which src/test/forced.test.ts compares'},
   teraformzero: {
     spec: attacked('Tackle', {ability: 'Teraform Zero'}, {}, {weather: 'raindance'}),
     inert: 'clears the field as Terapagos terastallizes into its Stellar forme, which a turn does not model',
@@ -596,8 +600,8 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   dancer: {spec: battle(side(FAST, 'Swords Dance'), side(SLOW, 'Splash', {ability: 'Dancer'}))},
   persistent: {spec: {...attacks('Tailwind', {ability: 'Persistent'}), gen: capGen}},
   imposter: {spec: attacked('Tackle', {ability: 'Imposter'}), refuses: 'transforms its holder as it comes in'},
-  emergencyexit: {spec: benchedBehind('Emergency Exit'), refuses: 'switches its holder out mid-turn'},
-  wimpout: {spec: benchedBehind('Wimp Out'), refuses: 'switches its holder out mid-turn'},
+  emergencyexit: {spec: hurtToHalf('Emergency Exit')},
+  wimpout: {spec: hurtToHalf('Wimp Out')},
 };
 
 const SLOWEST = 'Toxapex';
@@ -805,6 +809,30 @@ const ITEM_SCENARIOS: {readonly [id: string]: Coverage} = {
   luminousmoss: {spec: attacked('Surf', {item: 'Luminous Moss'})},
   snowball: {spec: attacked('Ice Beam', {item: 'Snowball'})},
   shellbell: {spec: attacks('Tackle', {item: 'Shell Bell', hp: 100})},
+  redcard: {
+    spec: {
+      gen,
+      p1: {team: [{species: 'Garchomp', ability: 'Rough Skin', moves: ['Tackle']}, {species: 'Blissey', ability: 'Natural Cure', moves: ['Splash']}], action: 'Tackle'},
+      p2: {team: {species: 'Snorlax', ability: 'Thick Fat', item: 'Red Card', moves: ['Splash']}, action: 'Splash'},
+    },
+  },
+  ejectbutton: {
+    spec: {
+      gen,
+      p1: {team: {species: 'Garchomp', ability: 'Rough Skin', moves: ['Tackle']}, action: 'Tackle'},
+      p2: {
+        team: [{species: 'Snorlax', ability: 'Thick Fat', item: 'Eject Button', moves: ['Splash']}, {species: 'Blissey', ability: 'Natural Cure', moves: ['Splash']}],
+        action: 'Splash',
+      },
+    },
+  },
+  ejectpack: {
+    spec: {
+      gen,
+      p1: {team: [{species: 'Garchomp', ability: 'Rough Skin', item: 'Eject Pack', moves: ['Close Combat']}, {species: 'Blissey', ability: 'Natural Cure', moves: ['Splash']}], action: 'Close Combat'},
+      p2: {team: {species: 'Snorlax', ability: 'Thick Fat', moves: ['Splash']}, action: 'Splash'},
+    },
+  },
   kingsrock: {spec: attacks('Tackle', {item: "King's Rock"})},
   razorfang: {spec: attacks('Tackle', {item: 'Razor Fang'})},
   flameorb: {spec: attacks('Tackle', {item: 'Flame Orb'})},

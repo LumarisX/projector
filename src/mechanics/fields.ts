@@ -170,6 +170,10 @@ export const FIELDS = {
   trapsHolder: {hooks: ['trap']},
   frees: {hooks: ['trap']},
   pins: {hooks: ['trap']},
+  anchors: {hooks: ['drag']},
+  ejectsAttacker: {hooks: ['damagingHit']},
+  ejectsHolder: {hooks: ['damagingHit']},
+  ejectsWhenLowered: {hooks: ['boost', 'enter', 'end', 'residual']},
 } as const satisfies {readonly [K in keyof Participation]-?: Field};
 
 export type FieldName = keyof typeof FIELDS;

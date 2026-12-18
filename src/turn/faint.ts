@@ -1,5 +1,5 @@
 import type {ID, Move} from '@pkmn/data';
-import {ABILITIES, consultedBy, ignoringAbility, scope} from '../mechanics';
+import {consultedBy, ignoringAbility, scope, tablesOf} from '../mechanics';
 import type {BoostTable} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, BattleState, Participant} from '../state';
@@ -50,7 +50,7 @@ export function unheired(before: BattleState, after: BattleState): void {
 }
 
 function mournful(battle: BattleState, place: Participant): boolean {
-  return ABILITIES[vitalsAt(battle, place).ability.id]?.faintBoosts !== undefined;
+  return tablesOf(battle).abilities[vitalsAt(battle, place).ability.id]?.faintBoosts !== undefined;
 }
 
 function counted(after: Battle, holder: Participant, fell: readonly Participant[]): number {

@@ -117,6 +117,7 @@ export type OracleScenario = {
   readonly p2: OracleSide;
   readonly field?: OracleField;
   readonly choices: readonly [string, string];
+  readonly replacements?: readonly [readonly (string | null)[], readonly (string | null)[]];
 };
 
 const SEED = 'sodium,0000000000000000000000000000000000000000000000000000000000000000' as const;

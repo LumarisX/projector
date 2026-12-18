@@ -1,5 +1,5 @@
 import type {ID} from '@pkmn/data';
-import {ENDING, abilityKept, consultedBy, declaredHooks, scope, stillStanding, tableFor} from '../mechanics';
+import {ENDING, abilityKept, consultedBy, declaredHooks, scope, stillStanding, tableFor, tablesOf} from '../mechanics';
 import type {Participation} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
@@ -48,7 +48,7 @@ function acting(battle: Battle, place: Participant): boolean {
 
 function settledBefore(battle: Battle, place: Participant, when: Settling): void {
   for (const {id, site} of consultedBy(scope(battle, place), 'start').filter(({site}) => site === 'ability')) {
-    const settled = SETTLED_BEFORE[when](tableFor(site)[id] ?? {});
+    const settled = SETTLED_BEFORE[when](tableFor(tablesOf(battle), site)[id] ?? {});
     if (settled !== null) refuse(`Neutralizing Gas ends, and the ability "${id}" it wakes reaches into ${settled}, which this does not model`);
   }
 }

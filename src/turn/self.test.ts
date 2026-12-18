@@ -111,10 +111,6 @@ describe('the user of a move is refused whatever this cannot answer for', () => 
     expect(executing({species: 'Gengar', ability: 'Levitate'}, 'Explosion')).toThrow(/faints its user/);
   });
 
-  it('refuses a move that switches its user out', () => {
-    expect(executing({species: 'Scizor', ability: 'Technician'}, 'U-turn')).toThrow(/switches its user out/);
-  });
-
   it('refuses a move that leaves a volatile on its own user', () => {
     expect(executing({species: 'Blissey', ability: 'Natural Cure'}, 'Hyper Beam')).toThrow(/applies "volatileStatus" to its user/);
   });

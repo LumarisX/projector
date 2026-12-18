@@ -1,8 +1,11 @@
-import type {Generation, ID, Move, TypeName} from '@pkmn/data';
+import type {ID, Move, TypeName} from '@pkmn/data';
 import type {StatSystemId} from '@pdz/sets';
 import type {Weighted} from '../probability';
-import {refuse} from '../refuse';
-import type {Breach, Chance} from './hooks';
+import type {Modify} from '../turn/modify';
+import type {Power} from '../turn/power';
+import type {Performed} from '../turn/statusmoves';
+import type {Try} from '../turn/try';
+import type {Breach, Chance, Participation, Table} from './hooks';
 
 export type Freezing =
   | {readonly kind: 'chance'; readonly staysFrozen: Chance}
@@ -35,14 +38,39 @@ export type Knobs = {
   readonly typeImmunities: {readonly [id: string]: readonly TypeName[]};
 };
 
+export type Entry<T> = T extends (...args: never[]) => unknown ? T | null : T | (T & {readonly inherit: true}) | null;
+
+export type Patch<T> = {readonly [id: string]: Entry<T>};
+
+export type MoveTables = {
+  readonly performed: {readonly [id: string]: Performed};
+  readonly powers: {readonly [id: string]: Power};
+  readonly modifies: {readonly [id: string]: Modify};
+  readonly tries: {readonly [id: string]: Try};
+};
+
+export type Tables = {
+  readonly abilities: Table;
+  readonly items: Table;
+  readonly conditions: Table;
+};
+
+export type MovePatch = {readonly [K in keyof MoveTables]?: Patch<MoveTables[K][string]>};
+
 export type Layer = {
   readonly id: string;
   readonly knobs?: Partial<Knobs>;
+  readonly abilities?: Patch<Participation>;
+  readonly items?: Patch<Participation>;
+  readonly conditions?: Patch<Participation>;
+  readonly moves?: MovePatch;
 };
 
 export type Mechanics = {
   readonly layers: readonly string[];
   readonly knobs: Knobs;
+  readonly tables: Tables;
+  readonly moves: MoveTables;
 };
 
 function boostedPP(move: Move): number {
@@ -56,7 +84,7 @@ function championsPP(move: Move): number {
   return move.noPPBoosts ? pp : (pp / 5 + 1) * 4;
 }
 
-const GEN9_KNOBS: Knobs = {
+export const GEN9_KNOBS: Knobs = {
   statSystem: 'evs',
   level: 100,
   statsAtLevel: null,
@@ -97,7 +125,7 @@ const GEN9_KNOBS: Knobs = {
   },
 };
 
-const GEN7_KNOBS: Knobs = {
+export const GEN7_KNOBS: Knobs = {
   ...GEN9_KNOBS,
   terastallizes: false,
   snowWarning: 'hail' as ID,
@@ -108,7 +136,7 @@ const GEN7_KNOBS: Knobs = {
 
 const {prankster: _prankster, ...BEFORE_PRANKSTER} = GEN9_KNOBS.typeImmunities;
 
-const GEN6_KNOBS: Knobs = {
+export const GEN6_KNOBS: Knobs = {
   ...GEN7_KNOBS,
   soulDewBoostsMoves: false,
   weatherUpdates: false,
@@ -116,52 +144,29 @@ const GEN6_KNOBS: Knobs = {
   typeImmunities: BEFORE_PRANKSTER,
 };
 
-export const GENERATIONS: {readonly [id: string]: Knobs} = {
-  gen9: GEN9_KNOBS,
-  gen7: GEN7_KNOBS,
-  gen6: GEN6_KNOBS,
+export const CHAMPIONS_KNOBS: Partial<Knobs> = {
+  statSystem: 'statPoints',
+  level: 50,
+  statsAtLevel: 50,
+  maxPP: championsPP,
+  fullParalysis: [1, 8],
+  sleepTurns: [2, 3, 3],
+  freeze: {kind: 'countdown', turns: 3, staysFrozen: [3, 4]},
+  unseenFist: 'quarter',
+  terastallizes: false,
+  firstTurnOnly: ['fakeout', 'firstimpression'],
 };
 
-export const LAYERS: {readonly [id: string]: Layer} = {
-  champions: {
-    id: 'champions',
-    knobs: {
-      statSystem: 'statPoints',
-      level: 50,
-      statsAtLevel: 50,
-      maxPP: championsPP,
-      fullParalysis: [1, 8],
-      sleepTurns: [2, 3, 3],
-      freeze: {kind: 'countdown', turns: 3, staysFrozen: [3, 4]},
-      unseenFist: 'quarter',
-      terastallizes: false,
-      firstTurnOnly: ['fakeout', 'firstimpression'],
-    },
-  },
-};
-
-export function mechanicsOf(layers: readonly string[]): Mechanics {
-  const [base, ...over] = layers;
-  const knobs = base === undefined ? undefined : GENERATIONS[base];
-  if (knobs === undefined) refuse(`a ruleset starts from a generation layer, and "${base ?? ''}" is not one that is built`);
-  let merged: Knobs = knobs;
-  for (const id of over) {
-    const layer = LAYERS[id];
-    if (layer === undefined) refuse(`there is no mechanics layer "${id}"`);
-    merged = {...merged, ...layer.knobs};
-  }
-  return {layers, knobs: merged};
-}
-
-const CHAMPIONS_MOD = 'champions';
-
-export function inferredLayers(gen: Generation): readonly string[] {
-  const base = `gen${gen.num}`;
-  if (GENERATIONS[base] === undefined) refuse(`no mechanics layer is built for generation ${gen.num} yet`);
-  const modid = (gen.dex as unknown as {readonly modid?: unknown}).modid;
-  return typeof modid === 'string' && modid.startsWith(CHAMPIONS_MOD) ? [base, CHAMPIONS_MOD] : [base];
-}
-
-export function knobsOf(state: {readonly build: {readonly mechanics: Mechanics}}): Knobs {
+export function knobsOf(state: Mechanical): Knobs {
   return state.build.mechanics.knobs;
+}
+
+type Mechanical = {readonly build: {readonly mechanics: Mechanics}};
+
+export function tablesOf(state: Mechanical): Tables {
+  return state.build.mechanics.tables;
+}
+
+export function movesOf(state: Mechanical): MoveTables {
+  return state.build.mechanics.moves;
 }

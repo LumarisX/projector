@@ -3,7 +3,7 @@ import {consultedBy, knobsOf, scope} from '../mechanics';
 import type {Answering, Backlash, BoostTable, Scope} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
-import {buildAt, maxhp, vitalsAt, withDamage, withHp, withVitalsAt} from '../state';
+import {buildAt, dragging, maxhp, slotAt, vitalsAt, withDamage, withHp, withVitalsAt} from '../state';
 import {foesRemain, shifted} from './boosts';
 import {mended} from './heal';
 
@@ -50,7 +50,6 @@ export function selfEffects(move: Move): SelfEffects {
   if (move.mindBlownRecoil) refuse(`the move "${move.name}" recoils between hits rather than after the move, which this does not model`);
   if (move.id === CHLOROBLAST) refuse(`the move "${move.name}" recoils off its user's own maximum hp, which this does not model`);
   if (move.selfdestruct !== undefined) refuse(`the move "${move.name}" faints its user, which this does not model`);
-  if (move.selfSwitch !== undefined) refuse(`the move "${move.name}" switches its user out, which this does not model`);
   if (move.heal !== undefined) refuse(`the move "${move.name}" heals its user by a share of its maximum hp, which this does not model`);
   return {
     move,
@@ -126,7 +125,7 @@ export function recoiled(battle: Battle, place: Participant, effects: SelfEffect
 
 export function tolled(battle: Battle, place: Participant, effects: SelfEffects, dealt: number): Battle {
   const {move} = effects;
-  if (vitalsAt(battle, place).hp === 0) return battle;
+  if (vitalsAt(battle, place).hp === 0 || dragging(battle, slotAt(battle, place))) return battle;
   let next = battle;
   const borne = consulted(scope(next, place));
   if (borne.some(entry => entry.suppressesBacklash?.(scope(next, place), move) ?? false)) return next;

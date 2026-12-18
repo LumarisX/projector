@@ -4,7 +4,7 @@ import {resolve} from '../spec';
 import type {BattleSpec} from '../spec';
 import {participant} from '../state';
 import {CALLING, MODELLED_HANDLERS, RANDOM_RESOLUTION, RETARGETING, SCRIPTED, SELF_DAMAGING, resolvedMoves} from './variant';
-import {NO_EFFECT, PERFORMED} from './statusmoves';
+import {NO_EFFECT, PERFORMED, PIVOTED} from './statusmoves';
 import {POWERS} from './power';
 import {SURE_ON_A_RECALL} from './accuracy';
 import {TRIES} from './try';
@@ -118,6 +118,7 @@ describe('the moves whose resolution is not modelled are derived, not remembered
         ((name === 'onModifyMove' || name === 'onModifyType') && MODIFIES[id] !== undefined) ||
         (name === 'onTryHit' && /volatiles\['dynamax'\]/.test(String(handlers[name]))) ||
         ((name === 'onPrepareHit' || name === 'onHit') && stalls(id)) ||
+        (PIVOTED.includes(id) && (name === 'onTry' || name === 'onTryHit' || name === 'onHit')) ||
         (name === 'onModifyMove' && SURE_ON_A_RECALL.includes(id) && POWERS[id] !== undefined) ||
         (PERFORMED[id]?.covers.includes(name) ?? false)
     );
