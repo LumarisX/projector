@@ -111,10 +111,10 @@ describe('a Pokemon hurt this turn', () => {
   });
 });
 
-describe('a terastallised attacker is refused where the sim would raise its base power', () => {
-  it('refuses a weak move of its tera type, which the oracle cannot check', () => {
-    const battle = resolve(spec('Tackle', {...USER, teraType: 'Normal', terastallized: true}));
-    expect(() => executeMove(battle, ATTACKER)).toThrow(/no oracle scenario can check/);
+describe('a terastallised attacker', () => {
+  it('refuses a Stellar one, whose boosts last once a type', () => {
+    const battle = resolve(spec('Tackle', {...USER, teraType: 'Stellar', terastallized: true}));
+    expect(() => executeMove(battle, ATTACKER)).toThrow(/does not track over a turn/);
   });
 
   it('answers a strong move of its tera type, which the floor never touches', () => {

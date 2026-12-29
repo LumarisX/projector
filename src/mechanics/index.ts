@@ -1,4 +1,4 @@
-export {ABILITIES, COMATOSE, INTIMIDATE, MIRROR_ARMOR, windShelters} from './abilities';
+export {ABILITIES, COMATOSE, INTIMIDATE, MIRROR_ARMOR, dampened, stepsAgainst, strongerPoisoned} from './abilities';
 
 export {chain, modify, truncate} from './arithmetic';
 
@@ -152,6 +152,9 @@ export {
   engagement,
   foeConditions,
   grounded,
+  immunityNegated,
+  underGravity,
+  weighedDown,
   hasAbility,
   powderProof,
   plusOrMinus,
@@ -172,6 +175,9 @@ export {
   suppressed,
   terrain,
   weather,
+  sheltered,
+  skyOver,
+  skyOverUser,
   weatherSuppressed,
   type Engagement,
   type Scope,
@@ -191,6 +197,8 @@ export {
   type Entry,
   type Freezing,
   type Knobs,
+  type Order,
+  type Stellar,
   type Layer,
   type Mechanics,
   type MovePatch,

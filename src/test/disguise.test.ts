@@ -1,6 +1,4 @@
 import type {BattleSpec, PokemonSpec} from '../spec';
-import {resolve} from '../spec';
-import {projectTurn} from '../turn';
 import {turnDifference} from './comparison';
 import {gen} from './dex';
 
@@ -45,9 +43,8 @@ describe('disguise answers the way the sim does', () => {
   for (const [name, spec] of Object.entries(CASES)) it(name, () => expect(turnDifference(spec)).toBeNull(), TIMEOUT);
 });
 
-describe('disguise refuses what it cannot check', () => {
-  it('refuses a terastallized mimikyu breaking its disguise', () => {
-    const spec = singles(QUAKE, 'Earthquake', {...MIMIKYU, teraType: 'Fairy', terastallized: true});
-    expect(() => projectTurn(resolve(spec))).toThrow(/while terastallized/);
-  });
+describe('a terastallized mimikyu', () => {
+  it('keeps its tera type as its disguise breaks', () => {
+    expect(turnDifference(singles(QUAKE, 'Earthquake', {...MIMIKYU, teraType: 'Fairy', terastallized: true}))).toBeNull();
+  }, TIMEOUT);
 });

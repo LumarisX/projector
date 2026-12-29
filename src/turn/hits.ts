@@ -39,7 +39,7 @@ export function isBondedHit(move: Move): boolean {
 const BONDED_HITS = 2;
 
 export function bonded(battle: Battle, place: Participant, move: Move): boolean {
-  if (move.category === 'Status' || move.multihit !== undefined || spreads(battle, place, move)) return false;
+  if (move.category === 'Status' || move.multihit !== undefined || move.ohko !== undefined || spreads(battle, place, move)) return false;
   const flags = move.flags as unknown as {readonly [flag: string]: number | undefined};
   if (UNBONDED.some(flag => flags[flag] === 1)) return false;
   const view = engagement(battle, place, attacked(battle, place, move));

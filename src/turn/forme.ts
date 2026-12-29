@@ -39,13 +39,13 @@ export function formeChanged(battle: Battle, place: Participant, forme: ID | nul
   const shown = home ? member : member.formes[forme];
   if (shown === undefined) refuse(`${member.species.name} has no forme "${forme}" to change into`);
   const vitals = vitalsAt(battle, place);
-  if (vitals.terastallized !== null) refuse(`${member.species.name} changes forme while terastallized, which the oracle cannot check`);
   const ability = shown.species.abilities['0'];
   if (permanent && !keepsAbility && ability !== undefined && toID(ability) !== vitals.ability.id) {
     refuse(`${member.species.name} takes the ability "${ability}" as it changes forme for good, which this does not model`);
   }
+  const types = vitals.terastallized === null || vitals.terastallized === 'Stellar' ? shown.species.types : vitals.types;
   const hp = healthAfter(vitals.hp, shownBuild(member, vitals), shown, permanent);
-  return withVitalsAt(battle, place, {...vitals, hp, forme: home ? null : {id: shown.species.id, permanent}, types: shown.species.types});
+  return withVitalsAt(battle, place, {...vitals, hp, forme: home ? null : {id: shown.species.id, permanent}, types});
 }
 
 export function formeShifted(battle: Battle, place: Participant, shift: FormeShift): Battle {

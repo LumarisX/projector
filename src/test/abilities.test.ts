@@ -251,6 +251,8 @@ const CASES: {readonly [name: string]: BattleSpec} = {
     {...SNORLAX, volatiles: [{id: 'substitute', state: {hp: 115}}]}
   ),
   'magician takes from a substitute holder': singles({...DRAGAPULT, ability: 'Magician'}, 'Tackle', {...BLISSEY, item: 'Leftovers', volatiles: [{id: 'substitute', state: {hp: 162}}]}),
+  'a disguise behind a substitute stays out of the hit': singles(DRAGAPULT, 'Shadow Ball', {species: 'Mimikyu', ability: 'Disguise', volatiles: [{id: 'substitute', state: {hp: 60}}]}),
+  'an ice face behind a substitute stays out of the hit': singles(DRAGAPULT, 'Tackle', {species: 'Eiscue', ability: 'Ice Face', volatiles: [{id: 'substitute', state: {hp: 60}}]}),
   'an air balloon pops behind a substitute': singles(DRAGAPULT, 'Tackle', {...BLISSEY, item: 'Air Balloon', volatiles: [{id: 'substitute', state: {hp: 162}}]}),
   'a commanding tatsugiri takes no action and nothing hits it': commanded(['Splash', at('Tackle', 1, 0)], [at('Tackle', 0, 0), 'Splash']),
   'a spread move keeps its spread modifier past a commanding tatsugiri': commanded(['Splash', 'Splash'], ['Hyper Voice', 'Splash']),
@@ -268,6 +270,8 @@ const CASES: {readonly [name: string]: BattleSpec} = {
   'tera keeps the stab of its holder’s own types': singles({...DRAGAPULT, teraType: 'Fairy', terastallized: true}, 'Dragon Claw', BLISSEY),
   'tera into one of its own types doubles stab': singles({...DRAGAPULT, teraType: 'Dragon', terastallized: true}, 'Dragon Claw', BLISSEY),
   'adaptability on a matching tera type': singles({...DRAGAPULT, ability: 'Adaptability', teraType: 'Dragon', terastallized: true}, 'Dragon Claw', BLISSEY),
+  'a weak move of the tera type is raised to 60 power': singles({...DRAGAPULT, teraType: 'Normal', terastallized: true}, 'Tackle', BLISSEY),
+  'a priority move of the tera type is not raised': singles({...DRAGAPULT, teraType: 'Normal', terastallized: true}, 'Quick Attack', BLISSEY),
   'a tera type sets what a hit meets': singles(DRAGAPULT, 'Shadow Ball', {...BLISSEY, teraType: 'Ghost', terastallized: true}),
   'arceus holding the plate its forme names matches': singles(DRAGAPULT, 'Close Combat', {species: 'Arceus-Water', ability: 'Multitype', item: 'Splash Plate'}),
 };

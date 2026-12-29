@@ -141,6 +141,10 @@ const CASES: {readonly [name: string]: BattleSpec} = {
   'eelevate raises its best stat after a knockout by a move that ignores abilities': future(
     withBench({...DRAGAPULT, ability: 'Eelevate'}, 'Sunsteel Strike', {...BLISSEY, hp: 1})
   ),
+  'eelevate keeps its holder out of reach of earthquake': future(singles(DRAGAPULT, 'Earthquake', {...BLISSEY, ability: 'Eelevate'})),
+  'eelevate is broken through by mold breaker': future(
+    singles({...DRAGAPULT, ability: 'Mold Breaker'}, 'Earthquake', {...BLISSEY, ability: 'Eelevate'})
+  ),
   'eelevate raises nothing once the last foe falls': future(singles({...DRAGAPULT, ability: 'Eelevate'}, 'Tackle', {...BLISSEY, hp: 1})),
   'a hit drops a disguise and changes nothing else': withBench(DRAGAPULT, 'Tackle', ZOROARK),
   'gastro acid drops a disguise and changes nothing else': withBench(DRAGAPULT, 'Gastro Acid', ZOROARK),

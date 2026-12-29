@@ -1,5 +1,18 @@
-import type {ID, Move} from '@pkmn/data';
-import {COMATOSE, attacking, chained, consultedBy, defending, grounded, hasAbility, knobsOf, pseudoWeather, selfBuild, selfVitals, terrain} from '../mechanics';
+import type {ID, Move, TypeName} from '@pkmn/data';
+import {
+  COMATOSE,
+  attacking,
+  chained,
+  consultedBy,
+  defending,
+  grounded,
+  hasAbility,
+  knobsOf,
+  pseudoWeather,
+  selfBuild,
+  selfVitals,
+  terrain,
+} from '../mechanics';
 import type {Adjustment, Engagement, Scope} from '../mechanics';
 import {refuse} from '../refuse';
 import {BOOST_IDS, recalled} from '../state';
@@ -9,6 +22,7 @@ export type Power = {
   readonly power?: (view: Engagement, move: Move) => number;
   readonly basePower?: (view: Engagement, move: Move, typeMod: number) => Adjustment | null;
   readonly ignoresBurn?: (view: Engagement) => boolean;
+  readonly typeSteps?: (view: Engagement, type: TypeName, steps: number) => number;
 };
 
 const POISONED: readonly ID[] = ['psn', 'tox'] as ID[];
@@ -16,7 +30,6 @@ const POISONED: readonly ID[] = ['psn', 'tox'] as ID[];
 const ELECTRIC_TERRAIN = 'electricterrain' as ID;
 
 const GRAVITY = 'gravity' as ID;
-
 
 function doubledWhen(when: (view: Engagement) => boolean): Power {
   return {power: (view, move) => (when(view) ? move.basePower * 2 : move.basePower)};
@@ -56,7 +69,7 @@ function flailed(view: Engagement): number {
   return 20;
 }
 
-function squeezed(top: number) {
+export function squeezed(top: number) {
   return (view: Engagement): number => {
     const target = defending(view);
     const share = Math.floor((selfVitals(target).hp * 4096) / selfBuild(target).stats.hp);
@@ -64,11 +77,15 @@ function squeezed(top: number) {
   };
 }
 
-function weightOf(view: Scope): number {
+export function weightOf(view: Scope): number {
   const changers = consultedBy(view, 'weight').filter(({entry}) => entry.weighs !== undefined);
-  if (changers.length > 1) refuse(`${changers.length} effects change ${selfBuild(view).species.name}'s weight, and the order they apply in is not modelled`);
+  if (changers.length > 1)
+    refuse(`${changers.length} effects change ${selfBuild(view).species.name}'s weight, and the order they apply in is not modelled`);
   const base = Math.round(selfBuild(view).species.weightkg * 10);
-  return Math.max(1, changers.reduce((weight, {entry}) => entry.weighs?.(view, weight) ?? weight, base));
+  return Math.max(
+    1,
+    changers.reduce((weight, {entry}) => entry.weighs?.(view, weight) ?? weight, base)
+  );
 }
 
 function byTargetWeight(view: Engagement): number {
@@ -149,6 +166,13 @@ export const POWERS: {readonly [id: string]: Power} = {
   psyblade: chainedWhen(0x1800, view => terrain(attacking(view))?.id === ELECTRIC_TERRAIN),
   gravapple: chainedWhen(0x1800, view => pseudoWeather(attacking(view)).some(condition => condition.id === GRAVITY)),
   pursuit: doubledWhen(view => recalled(view.state, view.target)),
+  freezedry: {typeSteps: (_view, type, steps) => (type === 'Water' ? 1 : steps)},
+  flyingpress: {
+    typeSteps: (view, type, steps) => {
+      const value = view.state.build.gen.types.get('Flying')?.effectiveness[type];
+      return steps + (value === 2 ? 1 : value === 0.5 ? -1 : 0);
+    },
+  },
   collisioncourse: SUPER_EFFECTIVE,
   electrodrift: SUPER_EFFECTIVE,
 };

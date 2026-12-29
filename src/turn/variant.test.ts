@@ -8,6 +8,7 @@ import {NO_EFFECT, PERFORMED, PIVOTED} from './statusmoves';
 import {POWERS} from './power';
 import {SURE_ON_A_RECALL} from './accuracy';
 import {TRIES} from './try';
+import {PRIORITY_SHIFTING} from './order';
 import {MODIFIES} from './modify';
 import {OWN_TRY_HIT} from './tryhit';
 import {GENDER_GATED} from './conditions';
@@ -112,6 +113,8 @@ describe('the moves whose resolution is not modelled are derived, not remembered
     return names.every(
       name =>
         (name === 'onBasePower' && POWERS[id]?.basePower !== undefined) ||
+        (name === 'onModifyPriority' && PRIORITY_SHIFTING.includes(id)) ||
+        (name === 'onEffectiveness' && POWERS[id]?.typeSteps !== undefined) ||
         (name === 'onTryHit' && OWN_TRY_HIT[id] !== undefined) ||
         (name === 'onTryImmunity' && GENDER_GATED.includes(id)) ||
         (name === 'onTry' && TRIES[id] !== undefined) ||
@@ -178,7 +181,7 @@ describe('the resolution step refuses what it does not model', () => {
   });
 
   it('refuses a move whose own handler the data layer strips', () => {
-    expect(() => resolvedMoves(resolve(specFor('Freeze-Dry')), ATTACKER)).toThrow(/the data layer strips/);
+    expect(() => resolvedMoves(resolve(specFor('Rapid Spin')), ATTACKER)).toThrow(/the data layer strips/);
     expect(() => resolvedMoves(resolve(specFor('Thief')), ATTACKER)).toThrow(/the data layer strips/);
     expect(() => resolvedMoves(resolve(specFor('False Swipe')), ATTACKER)).toThrow(/the data layer strips/);
     expect(() => resolvedMoves(resolve(specFor('Sucker Punch')), ATTACKER)).toThrow(/the data layer strips/);

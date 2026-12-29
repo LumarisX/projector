@@ -1,4 +1,4 @@
-import type {Generation} from '@pkmn/data';
+import type {Generation, Move} from '@pkmn/data';
 import {
   ABILITIES,
   CHAMPIONS_KNOBS,
@@ -13,6 +13,8 @@ import {
   type MoveTables,
   type Patch,
   type Tables,
+  chained,
+  strongerPoisoned,
 } from '../mechanics';
 import {refuse} from '../refuse';
 import {MODIFIES} from '../turn/modify';
@@ -36,8 +38,25 @@ export const GENERATIONS: {readonly [id: string]: Knobs} = {
   gen6: GEN6_KNOBS,
 };
 
+const {endsVolatile: _fades, ...KEEPS_ITS_FLAMES} = ABILITIES['flashfire']!;
+
 export const LAYERS: {readonly [id: string]: Layer} = {
-  champions: {id: 'champions', knobs: CHAMPIONS_KNOBS},
+  champions: {
+    id: 'champions',
+    knobs: CHAMPIONS_KNOBS,
+    abilities: {
+      runaway: {frees: true},
+      specialorder: {entryBoost: {spa: 1}},
+      flashfire: KEEPS_ITS_FLAMES,
+      stalwart: {
+        reshapes: (_view, move) => ({...move, tracksTarget: move.target !== 'scripted', flags: {...move.flags, bypasssub: 1}}) as Move,
+      },
+      toxicboost: strongerPoisoned(0x2000),
+    },
+    conditions: {
+      flashfire: {inherit: true, modifyStat: (_view, move, stat) => ((stat === 'atk' || stat === 'spa') && move.type === 'Fire' ? chained(0x1800) : null)},
+    },
+  },
 };
 
 function patched<T>(layer: string, kind: string, earlier: {readonly [id: string]: T}, patch: Patch<T> | undefined): {readonly [id: string]: T} {
@@ -97,6 +116,10 @@ function built(names: readonly LayerName[]): Mechanics {
   let stack = base(knobs);
   for (const name of over) stack = stacked(stack, layerOf(name));
   return {layers: names.map(name => (typeof name === 'string' ? name : name.id)), ...stack};
+}
+
+export function layeredOver(mechanics: Mechanics, layer: Layer): Mechanics {
+  return {layers: [...mechanics.layers, layer.id], ...stacked(mechanics, layer)};
 }
 
 export function mechanicsOf(names: readonly LayerName[]): Mechanics {

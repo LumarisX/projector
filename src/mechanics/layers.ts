@@ -13,6 +13,10 @@ export type Freezing =
 
 export type CritTable = {readonly ceiling: number; readonly multipliers: readonly number[]};
 
+export type Stellar = 'refused' | 'boosts' | 'spent';
+
+export type Order = 'speed' | 'first' | 'last';
+
 export type Knobs = {
   readonly statSystem: StatSystemId;
   readonly level: number;
@@ -23,6 +27,10 @@ export type Knobs = {
   readonly freeze: Freezing;
   readonly unseenFist: Breach;
   readonly terastallizes: boolean;
+  readonly stellar: Stellar;
+  readonly repeats: number;
+  readonly unseenActs: boolean;
+  readonly order: Order;
   readonly firstTurnOnly: readonly string[];
   readonly snowWarning: ID;
   readonly soulDewBoostsMoves: boolean;
@@ -73,15 +81,21 @@ export type Mechanics = {
   readonly moves: MoveTables;
 };
 
+const KEEPS_FIVE_PP = 'trumpcard';
+
+function unboosted(move: Move): boolean {
+  return move.noPPBoosts === true || move.id === KEEPS_FIVE_PP;
+}
+
 function boostedPP(move: Move): number {
-  return move.noPPBoosts ? move.pp : Math.floor((move.pp * 8) / 5);
+  return unboosted(move) ? move.pp : Math.floor((move.pp * 8) / 5);
 }
 
 const CHAMPIONS_PP_CEILING = 20;
 
 function championsPP(move: Move): number {
   const pp = Math.min(move.pp, CHAMPIONS_PP_CEILING);
-  return move.noPPBoosts ? pp : (pp / 5 + 1) * 4;
+  return unboosted(move) ? pp : (pp / 5 + 1) * 4;
 }
 
 export const GEN9_KNOBS: Knobs = {
@@ -94,6 +108,10 @@ export const GEN9_KNOBS: Knobs = {
   freeze: {kind: 'chance', staysFrozen: [4, 5]},
   unseenFist: 'whole',
   terastallizes: true,
+  stellar: 'refused',
+  repeats: 0,
+  unseenActs: true,
+  order: 'speed',
   firstTurnOnly: [],
   snowWarning: 'snowscape' as ID,
   soulDewBoostsMoves: true,

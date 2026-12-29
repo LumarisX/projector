@@ -80,6 +80,7 @@ export const SOURCE_DEPENDENT: readonly string[] = [
   'mirrorcoat',
   'octolock',
   'partiallytrapped',
+  'pursuit',
   'ragepowder',
   'reflect',
   'skydrop',
@@ -410,7 +411,9 @@ function applyBenchState(battle: Battle, side: 'p1' | 'p2', index: number, state
   }
   if (state.status !== undefined) {
     const id = known(battle, state.status);
+    pokemon.isActive = true;
     pokemon.setStatus(id, null, null, true);
+    pokemon.isActive = false;
     if (pokemon.status !== id) throw new Error(`oracle setup: ${side} bench ${index} status is "${pokemon.status}" after setting "${id}"`);
     readBack(pokemon.statusState as {[key: string]: unknown}, state.status, `${side} bench ${index}`);
   }

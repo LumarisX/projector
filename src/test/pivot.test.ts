@@ -144,7 +144,7 @@ describe('a Pokemon switching itself out matches the sim, whole turn', () => {
       p2: {team: [SNORLAX_PACK, BLISSEY], action: 'Tackle'},
     },
     'Eject Pack ignoring the drops of Parting Shot': {gen, p1: {team: [PIVOT, BLISSEY], action: 'Parting Shot'}, p2: {team: [SNORLAX_PACK, CORVIKNIGHT], action: 'Tackle'}},
-    'Eject Pack waiting on an Eject Button, then firing as the replacement comes in': {
+    'Eject Pack passing up its only chance while an Eject Button is sending the foe out': {
       gen,
       p1: {team: [{...PACKER, moves: ['Close Combat']}, BLISSEY], action: 'Close Combat'},
       p2: {team: [SNORLAX_BUTTON, CORVIKNIGHT], action: 'Tackle'},

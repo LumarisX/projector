@@ -90,16 +90,15 @@ function ready(battle: Battle, slot: TeamSlot): Participant | null {
 export function packed(battle: Battle): Battle {
   const marked = battle.ejecting ?? [];
   if (marked.length === 0) return battle;
-  const live = marked.reduce((next, slot) => (stale(next, slot) ? withoutEjecting(next, slot) : next), battle);
-  if (forcedOut(live)) return live;
-  const firing = (live.ejecting ?? []).flatMap(slot => {
-    const place = ready(live, slot);
-    return place === null ? [] : [{slot, place}];
+  const tried = marked.reduce((next, slot) => withoutEjecting(next, slot), battle);
+  if (forcedOut(tried)) return tried;
+  const firing = marked.flatMap(slot => {
+    const place = stale(tried, slot) ? null : ready(tried, slot);
+    return place === null ? [] : [place];
   });
-  if (firing.length === 0) return live;
+  if (firing.length === 0) return tried;
   if (firing.length > 1) refuse(`two Eject Packs are ready at once, an order this does not model`);
-  const {slot, place} = firing[0]!;
-  return ejected(withoutEjecting(live, slot), place, EJECT_PACK);
+  return ejected(tried, firing[0]!, EJECT_PACK);
 }
 
 function exits(battle: Battle, place: Participant): boolean {

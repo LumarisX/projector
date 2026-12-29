@@ -23,6 +23,41 @@ a type chart as a gap.
 Nothing in the "not yet" column answers wrongly — all of it refuses with a reason. That is the property
 this document exists to keep true.
 
+## What a strike answers (2026-12-28)
+
+`strikeDamage` accepts more than the table above, because a move's side effects do not matter to it. It answers every
+damaging move, item and ability in the server's gen 9 rulesets (Paldea Dex, National Dex, Z-A National Dex) and its
+Champions ones, in singles and doubles. What is left refuses because the battle described could not exist (Ogerpon terastallized
+into another type, a White Herb that would already be spent, Castform-Sunny without the sun), with the exceptions below.
+A Substitute (`{id: 'substitute', state: {hp}}`, a quarter of max HP when unstated) takes hits until it breaks, and `knockout`
+counts the uses that break it. The damage shown is the roll, not what the Substitute had left.
+
+Bide, Comeuppance, Counter, Metal Burst and Mirror Coat answer the move the foe declares: its damage to the user is worked
+out first, then returned. The foe is taken to have struck first (twice, for Bide). A roll that knocks the user out returns
+nothing, and so does a hit its Substitute took.
+
+Still refused:
+
+- those five moves when the foe declares a status move or another of the five, since there is no damage to return
+- a Maranga or Kee Berry against Shell Side Arm when both of its sides are level
+- Parental Bond with a move that changes a defence or a type between its two hits (Lumina Crash, Burn Up)
+
+Four tests compare it with the sim:
+
+- `strike.test.ts`: every move, roll for roll, in named fights.
+- `sweep.test.ts`: random fights in gen 9 with its past data and in Champions: moves, species, Megas, abilities, items,
+  statuses, boosts, weathers, terrains and Tera types. `SWEEP` sets how many, `SEED` which ones, and `FOCUS` names
+  abilities to give half the Pokemon. Run `FOCUS` after touching an ability. Singles and doubles, the doubles both with partners seen
+  and with partners outside the projection. The moves that return damage have a sweep of their own.
+- `repeated.test.ts`: how often repeated uses knock out, against 700 played battles each. Singles only.
+- `returned.test.ts`: the five moves that return damage, Bide over whole turns, and Dragon Darts in doubles.
+
+`src/words/words.test.ts` pins the lines `strikeInWords` writes.
+
+Since `@pkmn/sim` 0.11.3 (December 2026) the Champions layer also holds the balance changes of Champions 1.3.0 that touch a
+turn: Toxic Boost doubles, Stalwart passes a Substitute, and a Flash Fire boost outlasts the ability. Special Order is
+checked against the sim in `champions.test.ts`.
+
 ## Three kinds of quiet entry (2026-11-28)
 
 An entry with no hook of its own is one of three things, and the tables now say which:
@@ -1201,10 +1236,9 @@ refused rather than written without an oracle.
 answers, and a modelled move is never refused for its stripped handler. Taking Brine off the list while its
 formula stayed live failed the first of them.
 
-**A terastallised attacker is refused where its base power would be raised.** The sim raises a weak move of
-the Tera type (below 60, not priority, not multi-hit) to 60 base power, and the projector did not. The oracle
-cannot set up a terastallised Pokemon at all, so that case refuses, and so does any damaging move from a
-Stellar attacker, whose once-per-type boost `stabFor` does not model. `FINDINGS.md` has the account.
+**A terastallised attacker's weak moves are raised to 60 (2026-12-28).** The sim does this for a move of the Tera
+type below 60 that has no priority and no hit count. It used to refuse here because the oracle could not set one up. A
+damaging move from a Stellar attacker still refuses in a turn, and a strike answers it.
 
 Still refused: the moves that read the turn's history (Assurance, Avalanche, Revenge, Payback, Bolt Beak,
 Fishious Rend, Stomping Tantrum, Temper Flare, Lash Out, Rage Fist, Last Respects), the ones that read

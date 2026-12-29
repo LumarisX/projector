@@ -1,8 +1,8 @@
-import type {ID, StatID} from '@pkmn/data';
+import type {ID, Move, StatID} from '@pkmn/data';
 import type {BattleState, ConditionSet, ConditionState, Participant, PokemonBuild, PokemonVitals} from '../state';
 import {buildAt, fainted, hasCondition, opposing, places, samePlace, sideVitals, vitalsAt} from '../state';
 import {knobsOf} from './layers';
-import {POWDER, typeBlocks} from './status';
+import {POWDER, RAIN, SUN, typeBlocks} from './status';
 
 export type Scope = {
   readonly state: BattleState;
@@ -44,6 +44,25 @@ export function weatherSuppressed(state: BattleState): boolean {
 export function weather(view: Scope): ConditionState | null {
   const sky = view.state.vitals.field.weather;
   return sky === null || weatherSuppressed(view.state) ? null : sky;
+}
+
+const MEGA_SOL = 'megasol' as ID;
+
+const SUNNY = 'sunnyday' as ID;
+
+const UTILITY_UMBRELLA = 'utilityumbrella' as ID;
+
+export function skyOver(view: Scope): ID | null {
+  const sky = weather(view)?.id ?? null;
+  return sky !== null && (SUN.includes(sky) || RAIN.includes(sky)) && wields(view, UTILITY_UMBRELLA) ? null : sky;
+}
+
+export function skyOverUser(view: Scope): ID | null {
+  return hasAbility(view, MEGA_SOL) ? SUNNY : skyOver(view);
+}
+
+export function skyOverTarget(view: Engagement): ID | null {
+  return hasAbility(attacking(view), MEGA_SOL) ? SUNNY : skyOver(defending(view));
 }
 
 export function terrain(view: Scope): ConditionState | null {
@@ -170,15 +189,34 @@ export function wields(view: Scope, id: ID): boolean {
 
 const GRAVITY = 'gravity' as ID;
 
-const LEVITATE = 'levitate' as ID;
+const AIRBORNE: readonly ID[] = ['levitate' as ID, 'eelevate' as ID];
 
 const AIR_BALLOON = 'airballoon' as ID;
 
-export function grounded(view: Scope): boolean {
-  if (pseudoWeather(view).some(condition => condition.id === GRAVITY)) return true;
+const IRON_BALL = 'ironball' as ID;
+
+const RING_TARGET = 'ringtarget' as ID;
+
+const SMACKED_DOWN = 'smackdown';
+
+export function underGravity(view: Scope): boolean {
+  return pseudoWeather(view).some(condition => condition.id === GRAVITY);
+}
+
+export function weighedDown(view: Scope): boolean {
+  return wields(view, IRON_BALL);
+}
+
+export function immunityNegated(view: Scope): boolean {
+  return wields(view, RING_TARGET);
+}
+
+export function grounded(view: Scope, negated = false): boolean {
+  if (underGravity(view) || weighedDown(view)) return true;
   const vitals = selfVitals(view);
-  if (vitals.types.includes('Flying')) return false;
-  if (hasAbility(view, LEVITATE) && !suppressed(view)) return false;
+  if (vitals.volatiles.some(({id}) => id === SMACKED_DOWN)) return true;
+  if (!negated && vitals.types.includes('Flying')) return false;
+  if (AIRBORNE.some(ability => hasAbility(view, ability)) && !suppressed(view)) return false;
   return vitals.item?.id !== AIR_BALLOON || itemIgnored(view);
 }
 
@@ -202,6 +240,13 @@ export function defending(view: Engagement): Scope {
 
 export function selfDirected(view: Engagement): boolean {
   return samePlace(view.attacker, view.target);
+}
+
+const SUBSTITUTE = 'substitute' as ID;
+
+export function sheltered(view: Engagement, move: Move): boolean {
+  if (selfDirected(view) || !hasCondition(selfVitals(defending(view)).volatiles, SUBSTITUTE)) return false;
+  return move.flags['bypasssub'] !== 1 && move.infiltrates !== true;
 }
 
 export function acrossSides(view: Engagement): boolean {

@@ -574,6 +574,7 @@ const ABILITY_SCENARIOS: {readonly [id: string]: Coverage} = {
   stickyhold: {spec: attacked('Tackle', {ability: 'Sticky Hold', item: 'Leftovers'}, {ability: 'Magician'})},
   corrosion: {spec: attacks('Toxic', {ability: 'Corrosion'}, {species: 'Skarmory'})},
   spicyspray: {spec: {...attacked('Surf', {ability: 'Spicy Spray'}), gen: futureGen}},
+  auraguard: {spec: {...attacked('Tackle', {ability: 'Aura Guard'}), gen: futureGen}},
   steadfast: {spec: attacked('Fake Out', {ability: 'Steadfast'})},
   colorchange: {spec: attacked('Flamethrower', {ability: 'Color Change'})},
   heavymetal: {spec: attacks('Heavy Slam', {ability: 'Heavy Metal'})},

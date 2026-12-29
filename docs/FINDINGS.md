@@ -22,6 +22,17 @@ either a refusal that is wider than it needs to be, or a property the suite cann
 
 ## Measured in this repo
 
+### Umbrellas, Substitutes and a user that changes type (2026-12-29)
+
+Measured against `@pkmn/sim` 0.11.3 by the random sweep, which now draws both.
+
+- A Utility Umbrella is read per Pokemon: Fire and Water boosts ask the target, Hydro Steam's boost asks the user, and
+  Protosynthesis, Harvest and a primal weather's block ask the field, so no umbrella changes them.
+- A Substitute takes the roll with the real type matchup, even over Disguise or Ice Face, and eats no resist berry. Nothing
+  that follows a hit happens to its holder when the last hit struck the Substitute.
+- Synchronoise compares types after Protean or Libero has changed the user's, where Burn Up and Double Shock look before.
+- A `@pkmn` update empties the oracle cache. The next full run takes about 13 minutes, the ones after it about 90 seconds.
+
 ### One seam covers every random decision the sim makes
 
 Measured 2026-09-09 against `@pkmn/sim` 0.10.11. `battle.prng` is the only interception point
@@ -1064,8 +1075,31 @@ Tera type with base power below 60 (not priority, not multi-hit, and not one of 
 based at 0 or 150), the sim raises it to 60, and the projector did not. It could not have been caught: the
 oracle refuses to set up a terastallised Pokemon, so no scenario has ever compared a Tera turn. Tera STAB
 has been answered without a check the whole time. The floor case now refuses, and so does any damaging move
-from a Stellar attacker. **Still open:** Tera STAB itself is unverified until the oracle can build a
-terastallised battle.
+from a Stellar attacker.
+
+**Closed 2026-12-28.** The oracle can build terastallised battles, so the floor of 60 is answered and compared. A
+Stellar attacker is answered in a strike, where its boost is spent after one use, and still refuses in a turn.
+
+### A random sweep found what named cases missed
+
+Found 2026-12-28. `src/strike/sweep.test.ts` draws both Pokemon at random and compares each strike with the sim. The
+named fights all passed while these were wrong:
+
+- Water Bubble acted on base power and on final damage. Both halves belong on the attacking stat, one point apart.
+  This one was in the shared table, so turns had it too.
+- A Ruin ability looked at whoever owned the stat. The sim asks the user, which differs for Foul Play. Also shared.
+- Judgment took its type from a Z-Crystal, a Gem raised a pledge move, Damp let Self-Destruct through, Spectral Thief
+  left the target's boosts in place, Contrary did not turn Electro Shot's boost, and Quark Drive and Protosynthesis
+  were not charged by the field. All only in strikes.
+
+The same sweep over Champions and past data, with `FOCUS`, found more. Shared with turns: Mega Sol left the defensive
+boosts of snow and sand standing, Weather Ball and Solar Beam ignored it, Wonder Guard stopped Struggle, and Trump
+Card started at 8 PP where the sim keeps it at 5. In strikes only: Spicy Spray's burn and Mummy's ability change did not
+reach the later hits of the same move, and Knock Off left Leftovers in place between uses.
+
+Two disagreements are left alone. The sim faints an Explosion user before its damage is worked out, so Defeatist, the
+Ruin abilities and Fairy Aura read a fainted holder. And it changes Zen Mode, Schooling and Shields Down formes at the
+end of a turn, where a strike takes the forme the stated HP calls for.
 
 ### The other side kept moving after the battle had ended
 
@@ -1132,6 +1166,21 @@ every flinch through, silently, the moment volatile secondaries answered. Adding
 exactly Inner Focus and Own Tempo; both now declare `blocksVolatile`. *Before opening a path, check that the
 census can see every handler the path's mechanic runs through* — the reachability assertion only proves a
 declared hook is consulted, never that a handler was declared at all.
+
+### The sim asks Unaware about the wrong target behind a Substitute
+
+Found 2026-12-29 by the doubles sweep. Unaware compares its holder with `battle.activeTarget`, which `getSpreadDamage` sets
+for each target. A Substitute's damage is worked out earlier, in `onTryPrimaryHit`, when `activeTarget` is still the last
+target the accuracy step looked at. So a spread move into a Substitute can keep boosts Unaware should ignore. The
+projector ignores them, and the sweep skips Unaware with a Substitute in doubles.
+
+### The sim counts a dart a Substitute took as damage
+
+Found 2026-12-29 by the doubles sweep. When Dragon Darts splits between two foes, `hitStepMoveHitLoop` restores
+`targetsCopy` from `targets` before it calls `gotAttacked`. That brings back a target `spreadMoveHit` had dropped because
+its Substitute took the hit, so it is recorded as struck for 0. Metal Burst and Comeuppance from behind that Substitute
+then return 1 instead of failing. Every other move, and Dragon Darts at one target, fails. The projector returns nothing,
+and the sweep skips the pairing.
 
 ### A knockout is not a faint until the hits end
 

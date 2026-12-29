@@ -32,6 +32,9 @@ import {
   selfBuild,
   selfDirected,
   selfVitals,
+  skyOver,
+  skyOverTarget,
+  skyOverUser,
   weatherSuppressed,
   powderProof,
   scope,
@@ -323,9 +326,12 @@ export const CONDITIONS: Table = {
     prevents: (_view, move) => (move.flags['gravity'] === 1 ? {stops: ALWAYS} : null),
   },
   sunnyday: {
-    weatherModifyDamage: (_view, move) =>
-      move.id === HYDRO_STEAM ? chained(0x1800) : move.type === 'Fire' ? chained(0x1800) : move.type === 'Water' ? chained(0x800) : null,
-    blocksStatus: (_view, _move, status) => status === FREEZE,
+    weatherModifyDamage: (view, move) => {
+      if (move.id === HYDRO_STEAM && skyOverUser(attacking(view)) === 'sunnyday') return chained(0x1800);
+      if (skyOverTarget(view) !== 'sunnyday') return null;
+      return move.type === 'Fire' ? chained(0x1800) : move.type === 'Water' ? chained(0x800) : null;
+    },
+    blocksStatus: (view, _move, status) => status === FREEZE && skyOver(defending(view)) === 'sunnyday',
     upkeep: () => null,
   },
   safeguard: {
@@ -333,17 +339,20 @@ export const CONDITIONS: Table = {
     blocksVolatile: (view, move, volatile) => volatile === CONFUSION && !move.infiltrates && !selfDirected(view),
   },
   raindance: {
-    weatherModifyDamage: (_view, move) => (move.type === 'Water' ? chained(0x1800) : move.type === 'Fire' ? chained(0x800) : null),
+    weatherModifyDamage: (view, move) => {
+      if (skyOverTarget(view) !== 'raindance') return null;
+      return move.type === 'Water' ? chained(0x1800) : move.type === 'Fire' ? chained(0x800) : null;
+    },
     upkeep: () => null,
   },
   desolateland: {
-    weatherModifyDamage: (_view, move) => (move.type === 'Fire' ? chained(0x1800) : null),
-    blocksStatus: (_view, _move, status) => status === FREEZE,
+    weatherModifyDamage: (view, move) => (move.type === 'Fire' && skyOverTarget(view) === 'desolateland' ? chained(0x1800) : null),
+    blocksStatus: (view, _move, status) => status === FREEZE && skyOver(defending(view)) === 'desolateland',
     forbidsMove: (_view, move) => move.type === 'Water' && move.category !== 'Status',
     upkeep: () => null,
   },
   primordialsea: {
-    weatherModifyDamage: (_view, move) => (move.type === 'Water' ? chained(0x1800) : null),
+    weatherModifyDamage: (view, move) => (move.type === 'Water' && skyOverTarget(view) === 'primordialsea' ? chained(0x1800) : null),
     forbidsMove: (_view, move) => move.type === 'Fire' && move.category !== 'Status',
     upkeep: () => null,
   },
@@ -353,13 +362,13 @@ export const CONDITIONS: Table = {
   sandstorm: {
     damageOrder: 10,
     modifyStat: (view, _move, stat, value) =>
-      stat === 'spd' && selfVitals(defending(view)).types.includes('Rock') ? fixed(modify(value, 3, 2)) : null,
+      stat === 'spd' && skyOverUser(attacking(view)) === SANDSTORM && selfVitals(defending(view)).types.includes('Rock') ? fixed(modify(value, 3, 2)) : null,
     ...weatherChip(SANDSTORM, 16),
   },
   snowscape: {
     damageOrder: 10,
     modifyStat: (view, _move, stat, value) =>
-      stat === 'def' && selfVitals(defending(view)).types.includes('Ice') ? fixed(modify(value, 3, 2)) : null,
+      stat === 'def' && skyOverUser(attacking(view)) === 'snowscape' && selfVitals(defending(view)).types.includes('Ice') ? fixed(modify(value, 3, 2)) : null,
     upkeep: () => null,
   },
   hail: weatherChip(HAIL, 16),

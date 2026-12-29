@@ -1,9 +1,9 @@
 import type {Generation} from '@pkmn/data';
 import type {BattleSpec, FieldSpec, PokemonSpec} from '../spec';
-import {resolve} from '../spec';
+import {packGeneration, resolve, unpackGeneration} from '../spec';
 import {projectTurn} from '../turn';
 import {turnDifference} from './comparison';
-import {gen, pastGen} from './dex';
+import {gen, generations, pastGen} from './dex';
 
 const TIMEOUT = 300_000;
 
@@ -73,16 +73,38 @@ describe('the forme-changing abilities answer the way the sim does', () => {
 });
 
 describe('the forme-changing abilities refuse what they cannot follow', () => {
-  it('refuses naming the meteor forme, which shields down works out from health', () => {
-    expect(() => resolve(singles(gen, TACKLER, 'Tackle', {...MINIOR, species: 'Minior-Meteor'}))).toThrow(/name Minior instead/);
+  it('takes the meteor forme by name only while its health gives it', () => {
+    const named = resolve(singles(gen, TACKLER, 'Tackle', {...MINIOR, species: 'Minior-Meteor'}));
+    expect(named.vitals).toEqual(resolve(singles(gen, TACKLER, 'Tackle', MINIOR)).vitals);
+    expect(() => resolve(singles(gen, TACKLER, 'Tackle', {...MINIOR, species: 'Minior-Meteor', hp: 1}))).toThrow(/works out from its health/);
   });
 
   it('refuses a zygarde at half health that has not completed', () => {
     expect(() => resolve(singles(pastGen, TACKLER, 'Tackle', {...ZYGARDE, hp: 100}))).toThrow(/would already be Zygarde-Complete/);
   });
 
-  it('refuses a terapagos that has not shifted on entry', () => {
-    expect(() => resolve(singles(gen, TACKLER, 'Tackle', {species: 'Terapagos', ability: 'Tera Shift'}))).toThrow(/becomes Terapagos-Terastal/);
+  it('takes a terapagos as the terastal forme it enters as, unless its stats are stated', () => {
+    const shifted = resolve(singles(gen, TACKLER, 'Tackle', {species: 'Terapagos', ability: 'Tera Shift'}));
+    expect(shifted.vitals).toEqual(resolve(singles(gen, TACKLER, 'Tackle', {species: 'Terapagos-Terastal', ability: 'Tera Shell'})).vitals);
+    expect(() => resolve(singles(gen, TACKLER, 'Tackle', {species: 'Terapagos', ability: 'Tera Shift', stats: {hp: 200}}))).toThrow(
+      /give its EVs and nature instead/
+    );
+  });
+
+  it('takes a holder of its primal orb as the primal forme', () => {
+    const primal = resolve(singles(pastGen, TACKLER, 'Tackle', {species: 'Kyogre', ability: 'Drizzle', item: 'Blue Orb'}));
+    const named = resolve(singles(pastGen, TACKLER, 'Tackle', {species: 'Kyogre-Primal', ability: 'Primordial Sea', item: 'Blue Orb'}));
+    expect(primal.vitals).toEqual(named.vitals);
+    expect(primal.build.sides[1].team[0]!.stats).toEqual(named.build.sides[1].team[0]!.stats);
+  });
+
+  it('takes a broken forme whose whole one the ruleset leaves out', () => {
+    const without = generations(data => {
+      const {name, isNonstandard} = data as {readonly name?: string; readonly isNonstandard?: string | null};
+      return name !== 'Mimikyu-Totem' && isNonstandard !== 'CAP';
+    }).get(9);
+    const busted = {species: 'Mimikyu-Busted-Totem', ability: 'Disguise'};
+    expect(() => resolve(singles(unpackGeneration(packGeneration(without)), TACKLER, 'Tackle', busted))).not.toThrow();
   });
 
   it('refuses skill swap with nothing to model, as these abilities cannot be swapped', () => {

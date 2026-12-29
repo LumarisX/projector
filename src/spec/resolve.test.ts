@@ -2,7 +2,7 @@ import {resolve} from './resolve';
 import type {BattleSpec} from './types';
 import type {PokemonBuild, PokemonVitals} from '../state';
 import {NO_BOOSTS, NO_CONDITIONS, moveActionAt} from '../state';
-import {gen} from '../test/dex';
+import {gen, pastGen} from '../test/dex';
 
 const sparse: BattleSpec = {
   gen,
@@ -167,5 +167,26 @@ describe('a sparse spec resolves to one battle, never a distribution', () => {
       p2: {team: {species: 'Blissey'}, action: 'Splash'},
     });
     expect(battle.build.sides[0].team[0]?.moves).toHaveLength(1);
+  });
+});
+
+describe('stats stated outright', () => {
+  const AEGISLASH = {species: 'Aegislash', ability: 'Stance Change'};
+
+  const lone = (team: BattleSpec['p1']['team']) =>
+    lead({gen: pastGen, p1: {team, action: 'Splash'}, p2: {team: {species: 'Blissey'}, action: 'Splash'}}, 0).build;
+
+  it('stand in for the ones worked out, leaving the rest', () => {
+    const plain = lone({species: 'Dragapult'});
+    expect(lone({species: 'Dragapult', stats: {atk: 321}}).stats).toEqual({...plain.stats, atk: 321});
+  });
+
+  it('carry into a forme with the same base stats', () => {
+    expect(lone({species: 'Mimikyu', stats: {def: 222}}).formes['mimikyubusted']?.stats.def).toBe(222);
+  });
+
+  it('leave out a forme whose stats cannot be known from them', () => {
+    expect(lone(AEGISLASH).formes['aegislashblade']).toBeDefined();
+    expect(lone({...AEGISLASH, stats: {atk: 100}}).formes['aegislashblade']).toBeUndefined();
   });
 });

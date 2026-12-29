@@ -163,18 +163,18 @@ describe('ordering refuses what it has not been shown', () => {
   });
 });
 
-describe('a move that works out its own priority is refused, not ordered on the number the data reports', () => {
+describe('a move that works out its own priority is ordered on it, not on the number the data reports', () => {
   const RILLABOOM: PokemonSpec = {species: 'Rillaboom', ability: 'Overgrow'};
 
-  it('refuses Grassy Glide, whose priority the data reports as zero', () => {
+  it('lifts Grassy Glide on grassy terrain, though the data reports zero', () => {
     expect(gen.moves.get('grassyglide')?.priority).toBe(0);
     const battle = resolve(spec(RILLABOOM, 'Grassy Glide', SLOW, 'Tackle', {terrain: 'grassyterrain'}));
-    expect(() => movePriority(battle, {side: 0, position: 0})).toThrow(/works out its own priority/);
+    expect(movePriority(battle, {side: 0, position: 0})).toBe(1);
   });
 
-  it('refuses it off the terrain too, rather than only where the shift would show', () => {
+  it('leaves it where it was off the terrain', () => {
     const battle = resolve(spec(RILLABOOM, 'Grassy Glide', SLOW, 'Tackle'));
-    expect(() => actionOrder(battle)).toThrow(/works out its own priority/);
+    expect(movePriority(battle, {side: 0, position: 0})).toBe(0);
   });
 
   it('names every move that works out its own priority, derived rather than remembered', () => {

@@ -1,7 +1,7 @@
 import {Dex as SimDex} from '@pkmn/sim';
 import type {ID, TypeName} from '@pkmn/data';
 import {GENERATIONS} from '../spec';
-import {typeBlocks} from './status';
+import {TRAPPED, typeBlocks} from './status';
 
 const sim = SimDex.forGen(9);
 
@@ -23,7 +23,11 @@ describe('the immunities are derived from the type chart, not remembered', () =>
     expect(scanned('brn')).toEqual(['Fire']);
   });
 
-  for (const id of Object.keys(GEN9.typeImmunities)) {
+  it('keeps Ghosts from being trapped, which the sim asks of the Pokemon and not the chart', () => {
+    expect(GEN9.typeImmunities[TRAPPED]).toEqual(['Ghost']);
+  });
+
+  for (const id of Object.keys(GEN9.typeImmunities).filter(found => found !== TRAPPED)) {
     it(`names the same types the gen 9 chart names for ${id}`, () => {
       expect([...(GEN9.typeImmunities[id] ?? [])].sort()).toEqual(scanned(id));
     });

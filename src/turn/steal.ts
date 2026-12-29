@@ -65,6 +65,14 @@ export function taken(held: Battle, from: Participant, to: Participant, taker: P
   return withVitalsAt(emptied, to, {...vitalsAt(emptied, to), item});
 }
 
+export function emptied(battle: Battle, from: Participant, taker: Participant): Battle {
+  const {item} = vitalsAt(battle, from);
+  if (item === null || keptBy(battle, from, taker)) return battle;
+  if (!takeable(battle.build.gen, item, buildAt(battle, from).species, buildAt(battle, taker).species)) return battle;
+  const loosed = unburdened(battle, from);
+  return withVitalsAt(loosed, from, {...vitalsAt(loosed, from), item: null});
+}
+
 export function suppressedBy(battle: Battle, place: Participant, move: Move): boolean {
   const view = scope(battle, place);
   return consultedBy(view, 'self').some(({entry}) => entry.suppressesBacklash?.(view, move) ?? false);

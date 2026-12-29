@@ -31,6 +31,9 @@ against rational. What you can call today:
 | ✅ `residuals(battle)` | the end-of-turn step on its own: weather damage, the status chip, Leftovers and every duration ticking down |
 | ✅ `nextTurn(state, {p1, p2})` | the next turn of a projected state, its moves named the way a spec names them; PP, boosts, a mega evolution and everything else the turn left behind carry |
 | ✅ `projectLine(battle, plan, turns)` | a run of turns, one distribution per turn, a plan naming each turn's moves from the state it starts in; an outcome that has ended rides along unchanged |
+| ✅ `strikeDamage(battle, place)` | what one move deals on its own, as a distribution over damage |
+| ✅ `knockout(battle, place)` | the first number of uses that can knock the target out, and the exact chance that many do |
+| ✅ `packGeneration(gen)`, `unpackGeneration(packed)` | a `Generation` as plain JSON and back, for a browser that has no dex |
 
 Gen 9 only, standard or Champions rules (a generation whose mod id starts with `champions`). One
 Pokémon a side: a singles battle, or two Pokémon of a doubles battle facing each other with
@@ -257,6 +260,62 @@ The plan is yours: the projector never picks a move. A line stops early once eve
 and carried, so a plan that keeps choosing a move it has run dry is refused on the turn it chooses
 it; a Pokémon out of PP would Struggle, which is not modelled either.
 
+## A move on its own
+
+`strikeDamage` and `knockout` answer the damage calculator's question: how hard does this hit, and how
+many uses does it take?
+
+```ts
+import {knockout, strikeDamage} from '@pdz/projector';
+
+support(strikeDamage(battle, attacker));   // each damage the move can deal, and how likely it is
+knockout(battle, attacker);                // {uses: 2, chance: {numerator, denominator}}, or null past four uses
+```
+
+A strike is not a turn. It follows a fixed convention:
+
+- The move connects and does not crit by chance. Pass `{crits: 'rolled'}` to include crits. A move that always crits
+  does so either way.
+- The attacker is the same at every use, so its own stat drops, recoil and lost items are left out. So are the move's
+  added effects, trapping included. What changes the move's power does count: a Gem is spent, a Stellar boost is spent,
+  and Metronome, Fury Cutter, Echoed Voice and Rollout build up.
+- What an ability did on entry is for the caller to state: Intimidate as a boost, Drought as weather. Protosynthesis,
+  Quark Drive and Booster Energy are the exception, and charge on their own. A Booster Energy holder picks its stat
+  before the boosts you state, since it charges on entry.
+- On a speed tie neither side counts as faster.
+- In doubles the strike lands on the target in view. Dragon Darts gives it one hit, or both when its partner has fainted
+  or cannot be hit. A move an ability or Follow Me draws elsewhere deals it 0.
+- Counter, Mirror Coat, Metal Burst, Comeuppance and Bide return the damage of the move the foe declares, taken to have
+  struck first. They refuse when the foe declares a move that deals none, so name the move to answer.
+- What a hit always takes from the target is followed: an item lost to Knock Off or Thief, a berry to Bug Bite, boosts
+  to Clear Smog, the air under Thousand Arrows. Its lowered stats, status and trapping are not.
+- The defender's state is followed from hit to hit: Multiscale, Sturdy, Focus Sash, Disguise, berries, Stamina and
+  the rest.
+- Between uses the turn ends once, so Leftovers and Black Sludge act `uses - 1` times.
+- A move that waits on the foe or on an earlier turn (Sucker Punch, Fake Out) is taken as usable.
+- A hit count that varies stays in the distribution. Bullet Seed is two to five hits, never an assumed three.
+
+`explainStrike` gathers a strike's facts, and `strikeInWords` writes them as one short line:
+
+```ts
+import {explainStrike, strikeInWords} from '@pdz/projector';
+
+strikeInWords(explainStrike(battle, attacker));
+// Choice Band Garchomp Earthquake vs. Snorlax: 66.4 - 78.4%, 2HKO
+```
+
+`factors` holds what changed the answer. Each item, ability, boost, status, Tera, effect, weather, terrain and side
+condition is taken away on its own and the strike worked out again; it is named only if the damage or the knockout odds
+moved. Two that cover for each other are both left out. Pass `{factors: false}` to skip that work, and format the facts
+yourself when a page wants another layout.
+
+A strike answers more moves and items than a whole turn does, since what they do besides damage no longer matters. The
+extra entries live in `src/strike`, and `projectTurn` still refuses them.
+
+`PokemonSpec.stats` states final stats outright, for a caller that has already worked them out. A forme whose base
+stats differ in one of them is then left out, and changing into it refuses, since its stats cannot be known. Give EVs,
+IVs and nature instead for a Pokemon that changes forme.
+
 ## Refusals
 
 Anything outside the supported class **raises `Refused`** rather than returning a plausible number.
@@ -295,9 +354,9 @@ accuracy, and it will say so. That is what makes "supported" an honest claim.
 
 ## What this is not
 
-- **Not a damage calculator.** `@smogon/calc` answers "how much damage" with a min–max range and an
-  approximated KO chance. Damage is one tier inside this, and "what is the KO chance" is a *query
-  against the output*, not the output.
+- **Not only a damage calculator.** `@smogon/calc` answers "how much damage" with a min–max range and an
+  approximated KO chance. `strikeDamage` and `knockout` answer that question exactly, but they are a narrow
+  query beside the projection, with the convention above, and never a stand-in for `projectTurn`.
 - **Not a battle simulator.** It steps a battle forward the way a simulator does, but a simulator
   resolves the RNG and hands back **one** of the possible next states. This hands back **all** of
   them, with weights. `@pkmn/sim` is the *oracle* this is tested against, never a runtime dependency.

@@ -11,6 +11,7 @@ export type PokemonSpec = {
   readonly nature?: string;
   readonly evs?: Partial<StatsTable>;
   readonly ivs?: Partial<StatsTable>;
+  readonly stats?: Partial<StatsTable>;
   readonly gender?: GenderName;
   readonly happiness?: number;
   readonly ability?: string;

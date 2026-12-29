@@ -174,7 +174,7 @@ next turn, so they belong with S5. The "must prove" item for a residual crossing
 - Eject Button cancelling a U-turn
 - Eject Button yielding to Dragon Tail
 - the Parting Shot exception for Eject Pack
-- Eject Pack waiting on a pending forced switch
+- Eject Pack passing up its only try while a forced switch is pending
 - Eject Pack firing on a switch-in
 - Emergency Exit under Sheer Force
 - Emergency Exit from Life Orb
@@ -203,8 +203,8 @@ next turn, so they belong with S5. The "must prove" item for a residual crossing
   - after every move, before drags (the sim's `onAnyAfterMove`)
   - after every switch-in's entry effects (`onAnySwitchIn`)
 
-  It waits while another forced switch is pending, as the sim's `onUseItem` does. So Close Combat into an Eject
-  Button sends the target out first, and the attacker's pack fires as the replacement comes in. Each switch can
+  It gets one try. If another forced switch is pending, the try is spent and the pack stays, as the sim has done since
+  `@pkmn/sim` 0.11. So Close Combat into an Eject Button sends the target out, and the attacker keeps its pack. Each switch can
   queue another, so `pivoted` runs again after every switch. Switch actions also run it.
 - **Emergency Exit and Wimp Out** fire when HP crosses from above half to at most half, at the sim's checkpoints:
   - the attacker, after the hits (Rough Skin, Rocky Helmet), after recoil, and after Life Orb

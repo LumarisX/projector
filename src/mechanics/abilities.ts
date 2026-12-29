@@ -60,21 +60,25 @@ import {
   defending,
   grounded,
   hasAbility,
+  immunityNegated,
   plusOrMinus,
-  wields,
+  underGravity,
+  weighedDown,
   scope,
   selfBuild,
   selfDirected,
   selfVitals,
   terrain,
   weather,
+  sheltered,
+  skyOver,
   weatherSuppressed,
   powderProof,
   type Engagement,
   type Scope,
 } from './scope';
 import {BURN, FREEZE, HAIL, PARALYSIS, POISON, PRANKSTER, RAIN, SAND, SANDSTORM, SLEEP, SNOW, SUN, TOXIC, typeBlocks} from './status';
-import {knobsOf, tablesOf} from './layers';
+import {knobsOf, movesOf, tablesOf} from './layers';
 
 const CONFUSION = 'confusion' as ID;
 
@@ -124,8 +128,8 @@ function disguised(view: Scope): boolean {
 const DISGUISE: Participation = {
   hitOrder: 1,
   damageTaken: view => (disguised(defending(view)) ? {damage: 0, consumesItem: false, busts: true} : null),
-  blocksCrit: view => disguised(defending(view)),
-  neutralizes: (view, move) => move.category !== 'Status' && disguised(defending(view)),
+  blocksCrit: (view, move) => disguised(defending(view)) && !sheltered(view, move),
+  neutralizes: (view, move) => move.category !== 'Status' && disguised(defending(view)) && !sheltered(view, move),
   transforms: view => {
     const busted = DISGUISED[selfBuild(view).species.id];
     if (busted === undefined || !selfVitals(view).busted) return null;
@@ -152,8 +156,8 @@ function physical(move: Move | null): boolean {
 const ICE_FACE: Participation = {
   hitOrder: 1,
   damageTaken: (view, move) => (physical(move) && iceFaced(defending(view)) ? {damage: 0, consumesItem: false, busts: true} : null),
-  blocksCrit: (view, move) => physical(move) && iceFaced(defending(view)),
-  neutralizes: (view, move) => physical(move) && iceFaced(defending(view)),
+  blocksCrit: (view, move) => physical(move) && iceFaced(defending(view)) && !sheltered(view, move),
+  neutralizes: (view, move) => physical(move) && iceFaced(defending(view)) && !sheltered(view, move),
   transforms: view => (iceFaced(view) && selfVitals(view).busted ? {forme: NOICE, permanent: true, busted: true, damage: 0} : null),
   weatherChanges: view => {
     const weather = view.state.vitals.field.weather;
@@ -209,7 +213,7 @@ function aura(type: string): Participation {
 
 const DAMP = 'damp' as ID;
 
-function dampened(view: Engagement): boolean {
+export function dampened(view: Engagement): boolean {
   if (view.state.active?.ignoresAbility ?? false) return false;
   return places(view.state).some(place => {
     const holder = scope(view.state, place);
@@ -319,16 +323,10 @@ function hungry(view: Scope): FormeShift | null {
   return shiftTo(view, (selfBuild(view).species.name === 'Morpeko' ? 'morpekohangry' : 'morpeko') as ID);
 }
 
-function skyFor(view: Scope): ID | null {
-  const sky = weather(view)?.id ?? null;
-  if (sky !== null && (SUN.includes(sky) || RAIN.includes(sky)) && wields(view, UTILITY_UMBRELLA)) return null;
-  return sky;
-}
-
 function forecast(view: Scope): FormeShift | null {
   const member = memberOf(view);
   if (member.species.baseSpecies !== 'Castform' || fainted(selfVitals(view))) return null;
-  const sky = skyFor(view);
+  const sky = skyOver(view);
   const forme =
     sky !== null && SUN.includes(sky)
       ? 'castformsunny'
@@ -387,6 +385,14 @@ function immuneTo(...statuses: readonly ID[]): Participation {
 
 const POISONED: readonly ID[] = ['psn', 'tox'] as ID[];
 
+export function strongerPoisoned(modifier: number): Participation {
+  return {
+    damageOrder: 19,
+    basePower: (view, move) =>
+      POISONED.includes(selfVitals(attacking(view)).status?.id ?? ('' as ID)) && move.category === 'Physical' ? chained(modifier) : null,
+  };
+}
+
 const SHED_SKIN: Chance = [33, 100];
 
 const HEALER: Chance = [3, 10];
@@ -414,9 +420,9 @@ function moodSwing(boosts: BoostsTable): Residue | null {
 }
 
 function inWeather(kinds: readonly ID[]) {
-  return (view: Parameters<typeof weather>[0]) => {
-    const active = weather(view);
-    return active !== null && kinds.includes(active.id) ? chained(0x2000) : null;
+  return (view: Scope) => {
+    const sky = skyOver(view);
+    return sky !== null && kinds.includes(sky) ? chained(0x2000) : null;
   };
 }
 
@@ -552,13 +558,11 @@ function bringsTerrain(id: string): Participation {
 
 const ELECTRIC_TERRAIN = 'electricterrain';
 
-const UTILITY_UMBRELLA = 'utilityumbrella' as ID;
-
 const ENGINE_BOOST = 5461;
 
 function sunnyFor(view: Scope): boolean {
-  const sky = weather(view)?.id;
-  return sky !== undefined && SUN.includes(sky) && !wields(view, UTILITY_UMBRELLA);
+  const sky = skyOver(view);
+  return sky !== null && SUN.includes(sky);
 }
 
 export const INTIMIDATE = 'intimidate' as ID;
@@ -655,7 +659,7 @@ const DOUBLES_SIDE = 2;
 function movesLast(view: Engagement): boolean {
   const {state} = view;
   if ((state.active?.pending.length ?? 0) > 0) return false;
-  const outside = state.build.gameType === 'doubles' && ([0, 1] as const).some(side => sideVitals(state, side).active.length < DOUBLES_SIDE);
+  const outside = knobsOf(state).unseenActs && state.build.gameType === 'doubles' && ([0, 1] as const).some(side => sideVitals(state, side).active.length < DOUBLES_SIDE);
   if (outside) refuse(`Analytic asks whether anything still moves, and in doubles a Pokemon outside the projection might`);
   return true;
 }
@@ -728,22 +732,32 @@ export type Matchup = {
 };
 
 export function matchup(view: Engagement, move: Move): Matchup {
+  if (move.type === '???') return {steps: 0, immune: false};
   const chart = view.state.build.gen.types.get(move.type);
   if (chart === undefined) refuse(`this generation has no type "${move.type}"`);
   const target = defending(view);
-  let immune = move.type === 'Ground' && !grounded(target);
+  if ((move.type as string) === 'Stellar' && selfVitals(target).terastallized !== null) return {steps: 1, immune: false};
+  const negated = immunityNegated(target);
+  const ground = move.type === 'Ground';
+  let immune = ground && !grounded(target, negated);
+  if (ground && weighedDown(target) && !underGravity(target) && selfVitals(target).types.includes('Flying')) return {steps: 0, immune};
   let steps = 0;
   for (const type of selfVitals(target).types) {
     const value = chart.effectiveness[type];
-    if (value === 0) immune = true;
-    if (windShelters(view, move, type, value)) continue;
-    steps += value === 2 ? 1 : value === 0.5 ? -1 : 0;
+    if (value === 0 && !ground && !negated) immune = true;
+    steps += stepsAgainst(view, move, type, value);
   }
   return {steps, immune};
 }
 
-export function windShelters(view: Engagement, move: Move, type: string, value: number): boolean {
-  if (value !== 2 || type !== 'Flying' || move.category === 'Status') return false;
+export function stepsAgainst(view: Engagement, move: Move, type: TypeName, value: number): number {
+  const charted = value === 2 ? 1 : value === 0.5 ? -1 : 0;
+  const steps = movesOf(view.state).powers[move.id]?.typeSteps?.(view, type, charted) ?? charted;
+  return windShelters(view, move, type, steps) ? 0 : steps;
+}
+
+function windShelters(view: Engagement, move: Move, type: string, steps: number): boolean {
+  if (steps <= 0 || type !== 'Flying' || move.category === 'Status') return false;
   const sky = weather(defending(view))?.id;
   return sky !== undefined && tablesOf(view.state).conditions[sky]?.sheltersFlying === true;
 }
@@ -956,7 +970,7 @@ export const ABILITIES: Table = {
   mountaineer: {blocksMove: (view, move) => move.type === 'Rock' && freshlyIn(view), blocksResidual: (_view, source) => source === STEALTH_ROCK},
   goodasgold: {blocksMove: (_view, move) => move.category === 'Status'},
   telepathy: {blocksMove: (view, move) => !acrossSides(view) && move.category !== 'Status'},
-  wonderguard: {blocksMove: (view, move) => move.category !== 'Status' && !outlastsWonderGuard(view, move)},
+  wonderguard: {blocksMove: (view, move) => move.category !== 'Status' && move.id !== STRUGGLE && !outlastsWonderGuard(view, move)},
   infiltrator: {infiltrates: true},
   serenegrace: {scalesSecondary: () => 2},
   synchronize: {reflectsStatus: (_view, status) => status !== SLEEP && status !== FREEZE},
@@ -1012,7 +1026,7 @@ export const ABILITIES: Table = {
   ironfist: {damageOrder: 23, basePower: (_view, move) => (move.flags['punch'] ? chained(0x1333) : null)},
   sheerforce: {
     damageOrder: 21,
-    basePower: (_view, move) => (hasSecondaries(move) ? chained(0x14cd) : null),
+    basePower: (_view, move) => (hasSecondaries(move) || move.hasSheerForceBoost === true ? chained(0x14cd) : null),
     suppressesBacklash: (_view, move) => hasSecondaries(move),
     suppressesSecondary: (_view, move) => hasSecondaries(move),
   },
@@ -1042,11 +1056,7 @@ export const ABILITIES: Table = {
     damageOrder: 19,
     basePower: (view, move) => (selfVitals(attacking(view)).status?.id === BURN && move.category === 'Special' ? chained(0x1800) : null),
   },
-  toxicboost: {
-    damageOrder: 19,
-    basePower: (view, move) =>
-      POISONED.includes(selfVitals(attacking(view)).status?.id ?? ('' as ID)) && move.category === 'Physical' ? chained(0x1800) : null,
-  },
+  toxicboost: strongerPoisoned(0x1800),
   sandforce: {
     damageOrder: 21,
     basePower: (view, move) =>
@@ -1083,11 +1093,12 @@ export const ABILITIES: Table = {
       return burns ? chained(0x2000) : chained(0x800);
     },
   },
+  auraguard: {foeModifyDamage: (_view, move) => (makesContact(move) ? chained(0x800) : null)},
   icescales: {foeModifyDamage: (_view, move) => (move.category === 'Special' ? chained(0x800) : null)},
   waterbubble: {
-    damageOrder: 25,
-    basePower: (_view, move) => (move.type === 'Water' ? chained(0x2000) : null),
-    foeModifyDamage: (_view, move) => (move.type === 'Fire' ? chained(0x800) : null),
+    damageOrder: 5,
+    modifyStat: (_view, move, stat) => ((stat === 'atk' || stat === 'spa') && move.type === 'Water' ? chained(0x2000) : null),
+    foeModifyStat: (_view, move, stat) => ((stat === 'atk' || stat === 'spa') && move.type === 'Fire' ? chained(0x800) : null),
     ...immuneTo(BURN),
   },
   immunity: immuneTo(POISON, TOXIC),
@@ -1097,32 +1108,33 @@ export const ABILITIES: Table = {
   limber: immuneTo(PARALYSIS),
   waterveil: immuneTo(BURN),
   magmaarmor: immuneTo(FREEZE),
-  leafguard: {blocksStatus: view => SUN.includes(weather(defending(view))?.id ?? ('' as ID))},
+  leafguard: {blocksStatus: view => sunnyFor(defending(view))},
   icebody: {
     weathered: (view, active) => (SNOW.includes(active) ? heals(selfBuild(view).stats.hp / 16) : null),
     ...BLOCKS_WEATHER(HAIL),
   },
-  raindish: {weathered: (view, active) => (RAIN.includes(active) ? heals(selfBuild(view).stats.hp / 16) : null)},
+  raindish: {weathered: (view, active) => (skyOver(view) === active && RAIN.includes(active) ? heals(selfBuild(view).stats.hp / 16) : null)},
   dryskin: {
     ...absorbing('Water', quarterHeal),
     damageOrder: 17,
     foeBasePower: (_view, move) => (move.type === 'Fire' ? chained(0x1400) : null),
     weathered: (view, active) => {
+      if (skyOver(view) !== active) return null;
       if (RAIN.includes(active)) return heals(selfBuild(view).stats.hp / 8);
       return SUN.includes(active) ? damages(selfBuild(view).stats.hp / 8) : null;
     },
   },
   solarpower: {
     damageOrder: 5,
-    modifyStat: (view, _move, stat) => (stat === 'spa' && SUN.includes(weather(attacking(view))?.id ?? ('' as ID)) ? chained(0x1800) : null),
-    weathered: (view, active) => (SUN.includes(active) ? damages(selfBuild(view).stats.hp / 8) : null),
+    modifyStat: (view, _move, stat) => (stat === 'spa' && sunnyFor(attacking(view)) ? chained(0x1800) : null),
+    weathered: (view, active) => (skyOver(view) === active && SUN.includes(active) ? damages(selfBuild(view).stats.hp / 8) : null),
   },
   poisonheal: {
     convertsResidual: (view, source) => (POISONED.includes(source) ? selfBuild(view).stats.hp / 8 : null),
     damageTaken: () => null,
     blocksBacklash: () => false,
   },
-  hydration: {residual: view => (selfVitals(view).status !== null && RAIN.includes(weather(view)?.id ?? ('' as ID)) ? CURE : null)},
+  hydration: {residual: view => (selfVitals(view).status !== null && RAIN.includes(skyOver(view) ?? ('' as ID)) ? CURE : null)},
   speedboost: {residual: view => (selfVitals(view).activeTurns > 0 ? raises({spe: 1}) : null)},
   shedskin: {residual: view => (selfVitals(view).status !== null ? perhaps(SHED_SKIN, CURE) : null)},
   healer: {
@@ -1383,7 +1395,7 @@ export const ABILITIES: Table = {
   gooey: SLOWS_ON_CONTACT,
   tanglinghair: SLOWS_ON_CONTACT,
   cottondown: {damagingHit: () => ({kind: 'foeBoost', boosts: {spe: -1}})},
-  sturdy: {hitOrder: -30, damageTaken: endures(false), blocksBacklash: () => false, blocksResidual: () => false},
+  sturdy: {hitOrder: -30, blocksMove: (_view, move) => move.ohko !== undefined, damageTaken: endures(false), blocksBacklash: () => false, blocksResidual: () => false},
   magicguard: {damageTaken: () => null, blocksBacklash: () => true, blocksResidual: () => true},
   rockhead: {damageTaken: () => null, blocksBacklash: (_view, _move, cause) => cause === 'recoil', blocksResidual: () => false},
   skilllink: {

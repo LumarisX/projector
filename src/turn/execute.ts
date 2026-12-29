@@ -93,7 +93,7 @@ function withheldBy(battle: Battle, place: Participant, targets: readonly Partic
   return targets.filter(target => !samePlace(target, place));
 }
 
-function halfway(battle: Battle, place: Participant, target: Participant, move: Move, dealt: number): Battle {
+export function halfway(battle: Battle, place: Participant, target: Participant, move: Move, dealt: number): Battle {
   if (samePlace(place, target) || dealt <= 0 || suppressedBy(battle, place, move)) return battle;
   const vitals = vitalsAt(battle, target);
   const half = buildAt(battle, target).stats.hp / 2;
@@ -329,7 +329,7 @@ function locked(battle: Battle, place: Participant, move: Move): Battle {
   return itemLocked(abilityLocked(stanceTaken(battle, place, move), place, move), place, move);
 }
 
-function stanceTaken(battle: Battle, place: Participant, move: Move): Battle {
+export function stanceTaken(battle: Battle, place: Participant, move: Move): Battle {
   const view = scope(battle, place);
   for (const {entry} of consultedBy(view, 'self')) {
     const shift = entry.stance?.(view, move) ?? null;
@@ -385,7 +385,7 @@ function bounced(battle: Battle, holder: Participant, move: Move): Distribution<
   }));
 }
 
-function forbidden(battle: Battle, place: Participant, move: Move): boolean {
+export function forbidden(battle: Battle, place: Participant, move: Move): boolean {
   const view = scope(battle, place);
   return consultedBy(view, 'prevent').some(({entry}) => entry.forbidsMove?.(view, move) ?? false);
 }
@@ -488,7 +488,7 @@ function aimOf(battle: Battle, place: Participant, move: Move): Target {
   return last === undefined ? targeting(battle, place, move).at : atSlot(last);
 }
 
-function heldBack(battle: Battle, place: Participant, move: Move): boolean {
+export function heldBack(battle: Battle, place: Participant, move: Move): boolean {
   const guards = places(battle)
     .filter(foe => foe.side !== place.side && !fainted(vitalsAt(battle, foe)))
     .flatMap(foe => {
@@ -503,7 +503,7 @@ function heldBack(battle: Battle, place: Participant, move: Move): boolean {
   return guards.some(({view, entry}) => entry.forbidsFoeMove?.(view, aimed, move, priority) ?? false);
 }
 
-function recolored(battle: Battle, place: Participant, target: Participant, move: Move): Battle {
+export function recolored(battle: Battle, place: Participant, target: Participant, move: Move): Battle {
   if (samePlace(place, target) || suppressedBy(battle, place, move)) return battle;
   const view = engagement(battle, place, target);
   for (const {role, entry} of consultedIn(view, 'hit')) {
@@ -564,10 +564,6 @@ function substituteStruck(
 ): Distribution<Execution> {
   if (declared > 1 || bonded(battle, place, move)) {
     refuse(`"${move.name}" strikes a Substitute more than once, and what each later hit meets once it breaks is not modelled`);
-  }
-  const view = engagement(battle, place, target);
-  if (consultedIn(view, 'damage').some(({role, entry}) => role === 'target' && (entry.neutralizes?.(view, move) ?? false))) {
-    refuse(`a disguise behind a Substitute keeps itself out of the hit, which this does not model`);
   }
   const typeMod = typeModOf(battle, place, move, target);
   const start = primed(battle, place, [target], move);

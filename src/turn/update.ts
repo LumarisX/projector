@@ -1,10 +1,11 @@
 import type {ID, Item} from '@pkmn/data';
 import {consultedBy, edible, participation, scope, selfBuild, tablesOf} from '../mechanics';
-import type {Answering, Residue, Site} from '../mechanics';
+import type {Answering, BoostTable, Residue, Site} from '../mechanics';
 import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
 import {borneAt, clearAt, fainted, places, samePlace, vitalsAt, withChewing, withItemSpent, withVitalsAt} from '../state';
 import {mended} from './heal';
+import {shifted} from './boosts';
 import {symbiotic} from './symbiosis';
 import {energized} from './paradox';
 import {formeShifted} from './forme';
@@ -52,6 +53,7 @@ function curesHeld(battle: Battle, place: Participant): Battle {
 
 function healedBy(battle: Battle, place: Participant, residue: Residue | null, what: string): Battle {
   if (residue === null) return battle;
+  if (residue.kind === 'boost') return shifted(battle, place, place, null, residue.boosts).battle;
   if (residue.kind !== 'heal') refuse(`${selfBuild(scope(battle, place)).species.name} ${what} that does more than heal, which this does not model`);
   return mended(battle, place, residue.amount);
 }
@@ -82,13 +84,18 @@ export function chewed(battle: Battle, place: Participant): Battle {
   return healedBy(cleared, place, berry.eaten?.(scope(cleared, place)) ?? null, 'chews a berry');
 }
 
-function ripened(battle: Battle, place: Participant, residue: Residue | null): Residue | null {
-  if (residue === null || residue.kind !== 'heal') return residue;
-  const ripens = consultedBy(scope(battle, place), 'update').some(({entry}) => entry.ripens === true);
-  return ripens ? {...residue, amount: Math.trunc(residue.amount) * 2} : residue;
+function doubled(boosts: BoostTable): BoostTable {
+  return Object.fromEntries(Object.entries(boosts).map(([stat, stages]) => [stat, stages * 2]));
 }
 
-function eating(battle: Battle, place: Participant, entry: Answering<'update'>, phase: Phase): Battle {
+function ripened(battle: Battle, place: Participant, residue: Residue | null): Residue | null {
+  if (residue === null) return null;
+  if (!consultedBy(scope(battle, place), 'update').some(({entry}) => entry.ripens === true)) return residue;
+  if (residue.kind === 'boost') return {...residue, boosts: doubled(residue.boosts)};
+  return residue.kind === 'heal' ? {...residue, amount: Math.trunc(residue.amount) * 2} : residue;
+}
+
+export function eating(battle: Battle, place: Participant, entry: Answering<'update'>, phase: Phase = 'turn'): Battle {
   const view = scope(battle, place);
   return eatenAt(healedBy(battle, place, ripened(battle, place, entry.eaten?.(view) ?? null), 'eats a berry'), place, phase);
 }

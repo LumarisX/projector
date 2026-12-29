@@ -1,9 +1,10 @@
-import type {GenderName, Generation, ID, SideID, Specie} from '@pkmn/data';
+import type {GenderName, Generation, ID, SideID, Specie, StatsTable} from '@pkmn/data';
 import {toID} from '@pkmn/data';
 import {ENDING, maxPPFor, openingStates, statsFor} from '../mechanics';
 import type {Knobs, Tables} from '../mechanics';
 import {inferredLayers, mechanicsOf} from './mechanics';
 import {known, refuse} from '../refuse';
+import {battleFormesOf, settledSpec, speciesNamed} from './formes';
 import {entered} from '../turn/forme';
 import type {
   AbilityState,
@@ -24,7 +25,20 @@ import type {
   SideIndex,
   SideVitals,
 } from '../state';
-import {NO_ABILITY_STATE, NO_BOOSTS, NO_CONDITIONS, SIDE_IDS, condition, conditionSet, fresh, moveAction, switchAction} from '../state';
+import {
+  NO_ABILITY_STATE,
+  NO_BOOSTS,
+  NO_CONDITIONS,
+  SIDE_IDS,
+  buildAt,
+  condition,
+  conditionSet,
+  fresh,
+  moveAction,
+  places,
+  slotAt,
+  switchAction,
+} from '../state';
 import type {ActionSpec, BattleSpec, ConditionSpec, FieldSpec, PokemonSpec, SideActionSpec, SideSpec, SwitchSpec} from './types';
 
 const NATURE = 'Serious';
@@ -88,8 +102,13 @@ function movesFor(spec: PokemonSpec, named: readonly string[]): readonly string[
   return unique;
 }
 
+function reaches(spec: PokemonSpec, species: Specie, forme: Specie): boolean {
+  const stated = Object.keys(spec.stats ?? {}) as (keyof StatsTable)[];
+  return stated.every(stat => species.baseStats[stat] === forme.baseStats[stat]);
+}
+
 function pokemonBuild({gen, knobs}: Ruled, spec: PokemonSpec, named: readonly string[]): PokemonBuild {
-  const species = known(gen.species.get(spec.species), `species "${spec.species}"`);
+  const species = known(speciesNamed(gen, spec.species), `species "${spec.species}"`);
   const level = spec.level ?? knobs.level;
   const nature = known(gen.natures.get(spec.nature ?? NATURE), `nature "${spec.nature ?? NATURE}"`);
   const evs = gen.stats.fill({...spec.evs}, EV);
@@ -110,16 +129,19 @@ function pokemonBuild({gen, knobs}: Ruled, spec: PokemonSpec, named: readonly st
     happiness: spec.happiness ?? HAPPINESS,
     baseAbility: known(gen.abilities.get(abilityName), `ability "${abilityName}"`),
     teraType: known(gen.types.get(teraName), `type "${teraName}"`).name,
-    stats: statsFor(knobs, gen, species, level, nature, evs, ivs),
+    stats: {...statsFor(knobs, gen, species, level, nature, evs, ivs), ...spec.stats},
     moves,
     mega: null,
     formes: {},
   };
   const formes: {[id: string]: PokemonBuild} = {};
-  for (const other of battleFormesOf(gen, species)) formes[other.id] = {...build, species: other, stats: statsFor(knobs, gen, other, level, nature, evs, ivs)};
+  for (const other of battleFormesOf(gen, species)) {
+    if (!reaches(spec, species, other)) continue;
+    formes[other.id] = {...build, species: other, stats: {...statsFor(knobs, gen, other, level, nature, evs, ivs), ...spec.stats}};
+  }
   const withFormes = {...build, formes};
   const forme = megaFormeOf(gen, spec, species);
-  if (forme === null) return withFormes;
+  if (forme === null || !reaches(spec, species, forme)) return withFormes;
   const megaAbility = forme.abilities[0];
   return {
     ...withFormes,
@@ -127,29 +149,9 @@ function pokemonBuild({gen, knobs}: Ruled, spec: PokemonSpec, named: readonly st
       ...build,
       species: forme,
       baseAbility: known(gen.abilities.get(megaAbility), `ability "${megaAbility}"`),
-      stats: statsFor(knobs, gen, forme, level, nature, evs, ivs),
+      stats: {...statsFor(knobs, gen, forme, level, nature, evs, ivs), ...spec.stats},
     },
   };
-}
-
-type BattleForme = {readonly battleOnly?: string | readonly string[]; readonly isMega?: boolean; readonly isPrimal?: boolean};
-
-function onlyFrom(battleOnly: string | readonly string[] | undefined, name: string): boolean {
-  return battleOnly === name || (Array.isArray(battleOnly) && battleOnly.includes(name));
-}
-
-function battleFormesOf(gen: Generation, species: Specie): readonly Specie[] {
-  const battleOnly = (species as unknown as BattleForme).battleOnly;
-  const base = typeof battleOnly === 'string' ? known(gen.species.get(battleOnly), `species "${battleOnly}"`) : species;
-  const root = gen.species.get(base.baseSpecies) ?? base;
-  const found: Specie[] = base === species ? [] : [base];
-  for (const name of root.otherFormes ?? []) {
-    const other = gen.species.get(name);
-    const declared = other as unknown as BattleForme | undefined;
-    if (other === undefined || other.id === species.id || declared?.isMega === true || declared?.isPrimal === true) continue;
-    if (onlyFrom(declared?.battleOnly, base.name)) found.push(other);
-  }
-  return found;
 }
 
 type MegaStone = {readonly megaStone?: string | {readonly [species: string]: string}; readonly megaEvolves?: string};
@@ -244,7 +246,7 @@ function pokemonVitals(ruled: Ruled, spec: PokemonSpec, build: PokemonBuild, act
     ability: build.baseAbility,
     item: spec.item === undefined ? null : known(gen.items.get(spec.item), `item "${spec.item}"`),
     lastItem: spec.lastItem === undefined ? null : known(gen.items.get(spec.lastItem), `item "${spec.lastItem}"`),
-    types: terastallized === null ? build.species.types : [terastallized],
+    types: terastallized === null || terastallized === 'Stellar' ? build.species.types : [terastallized],
     terastallized,
     megaEvolved: false,
     activeTurns,
@@ -288,7 +290,8 @@ function target(spec: ActionSpec): Participant | null {
 
 export function slotOf(build: PokemonBuild, name: string): number {
   const wanted = toID(name);
-  const slot = build.moves.findIndex(entry => entry.move.id === wanted);
+  const named = build.moves.findIndex(entry => toID(entry.move.name) === wanted);
+  const slot = named >= 0 ? named : build.moves.findIndex(entry => entry.move.id === wanted);
   if (slot < 0) refuse(`${build.species.name} has no move "${name}" to use`);
   return slot;
 }
@@ -347,10 +350,25 @@ type ResolvedSide = {
   readonly build: SideBuild;
   readonly vitals: SideVitals;
   readonly actions: readonly Action[];
+  readonly named: readonly (Specie | null)[];
 };
 
+function standsAsNamed(battle: Battle, named: readonly (readonly (Specie | null)[])[]): Battle {
+  for (const place of places(battle)) {
+    const slot = slotAt(battle, place);
+    const forme = named[slot.side]?.[slot.index] ?? null;
+    if (forme === null) continue;
+    const {species} = buildAt(battle, place);
+    if (species.id !== forme.id) {
+      refuse(`${forme.name} is a forme its ability works out from its health or the weather, which here make it ${species.name}`);
+    }
+  }
+  return battle;
+}
+
 function resolveSide(ruled: Ruled, spec: SideSpec, side: SideIndex, turn: number): ResolvedSide {
-  const team = teamSpecs(spec);
+  const settled = teamSpecs(spec).map(member => settledSpec(ruled.gen, member, ruled.tables));
+  const team = settled.map(({spec: member}) => member);
   if (team.length === 0) refuse(`side ${SIDE_IDS[side]} has no team`);
   const active = activeIndices(spec, team);
   const builds = team.map((member, index) => pokemonBuild(ruled, member, movesNamedAt(spec, active, index)));
@@ -364,6 +382,7 @@ function resolveSide(ruled: Ruled, spec: SideSpec, side: SideIndex, turn: number
     build: {id: SIDE_IDS[side] as SideID, team: builds},
     vitals: sideVitals,
     actions: sideActions(spec.action, side, builds, sideVitals),
+    named: settled.map(({named}) => named),
   };
 }
 
@@ -391,5 +410,5 @@ export function resolve(spec: BattleSpec): Battle {
   };
   const commitment: Commitment = [p1.actions, p2.actions];
   targetsFilled(vitals, commitment);
-  return entered({build, vitals, commitment});
+  return standsAsNamed(entered({build, vitals, commitment}), [p1.named, p2.named]);
 }

@@ -1,5 +1,5 @@
 import type {Move} from '@pkmn/data';
-import {consultedIn, defending, grounded, selfVitals} from '../mechanics';
+import {consultedIn, defending, grounded, immunityNegated, selfVitals} from '../mechanics';
 import type {Engagement} from '../mechanics';
 import {refuse} from '../refuse';
 
@@ -17,8 +17,10 @@ export function immunityIgnored(view: Engagement, move: Move): boolean {
 }
 
 export function immuneByType(view: Engagement, move: Move): boolean {
-  if (immunityIgnored(view, move)) return false;
-  if (move.type === 'Ground') return !grounded(defending(view));
+  if (immunityIgnored(view, move) || move.type === '???') return false;
+  const negated = immunityNegated(defending(view));
+  if (move.type === 'Ground') return !grounded(defending(view), negated);
+  if (negated) return false;
   const chart = view.state.build.gen.types.get(move.type);
   if (chart === undefined) refuse(`this generation has no type "${move.type}"`);
   return selfVitals(defending(view)).types.some(type => chart.effectiveness[type] === 0);

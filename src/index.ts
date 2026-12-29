@@ -1,7 +1,9 @@
 export * from './line';
 export * from './mechanics';
 export * from './spec';
+export * from './strike';
 export * from './turn';
+export * from './words';
 
 export {Refused} from './refuse';
 

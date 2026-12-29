@@ -1,8 +1,9 @@
 import type {ID, Move, TypeName} from '@pkmn/data';
-import {RAIN, SAND, SNOW, SUN, consultedBy, movesOf, scope, weather} from '../mechanics';
+import {RAIN, SAND, SNOW, SUN, consultedBy, movesOf, scope, skyOverUser} from '../mechanics';
+import type {Scope} from '../mechanics';
 import type {Battle, Participant} from '../state';
 
-export type Modify = (move: Move, sky: ID | null) => Move;
+export type Modify = (move: Move, sky: ID | null, view: Scope) => Move;
 
 function under(kinds: readonly ID[], sky: ID | null): boolean {
   return sky !== null && kinds.includes(sky);
@@ -57,6 +58,7 @@ function reshaped(battle: Battle, place: Participant, move: Move): Move {
 
 export function modified(battle: Battle, place: Participant, move: Move): Move {
   const modify = movesOf(battle).modifies[move.id];
-  const own = modify === undefined ? move : modify(move, weather(scope(battle, place))?.id ?? null);
-  return reshaped(battle, place, retyped(battle, place, own));
+  const view = scope(battle, place);
+  const own = modify === undefined ? move : modify(move, skyOverUser(view), view);
+  return reshaped(battle, place, move.flags['futuremove'] === 1 ? own : retyped(battle, place, own));
 }

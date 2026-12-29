@@ -1,6 +1,6 @@
 import type {ID, Move} from '@pkmn/data';
 import {refuse} from '../refuse';
-import {abilityKept, commanding, consultedIn, defending, engagement, selfDirected, selfVitals} from '../mechanics';
+import {abilityKept, commanding, consultedIn, defending, engagement, selfDirected, selfVitals, sheltered} from '../mechanics';
 import type {Absorption, Answering, Engagement} from '../mechanics';
 import type {Battle, Participant} from '../state';
 import {borneAt, fresh, hasCondition, samePlace, vitalsAt, writeAt} from '../state';
@@ -38,8 +38,7 @@ export const SUBSTITUTE = 'substitute' as ID;
 const HELPING_HAND = 'helpinghand';
 
 export function behindSubstitute(battle: Battle, place: Participant, target: Participant, move: Move): boolean {
-  if (samePlace(place, target) || !hasCondition(vitalsAt(battle, target).volatiles, SUBSTITUTE)) return false;
-  return move.flags['bypasssub'] !== 1 && move.infiltrates !== true;
+  return sheltered(engagement(battle, place, target), move);
 }
 
 export const OWN_TRY_HIT: {readonly [move: string]: (view: Engagement) => boolean} = {

@@ -1,12 +1,13 @@
-import type {Move} from '@pkmn/data';
-import {commanding, consultedBy, scope, type Answering, type Fraction, type Scope} from '../mechanics';
+import type {ID, Move} from '@pkmn/data';
+import {commanding, consultedBy, grounded, scope, terrain, type Answering, type Fraction, type Scope} from '../mechanics';
 import type {Distribution} from '../probability';
 import {branch, certain, evenly, flatMap, map} from '../probability';
-import {refuse} from '../refuse';
 import type {Battle, Participant} from '../state';
 import {places, switching} from '../state';
 import {actionSpeed} from './speed';
 import {declaredMove} from './variant';
+
+const GRASSY_TERRAIN = 'grassyterrain' as ID;
 
 export const PRIORITY_SHIFTING: readonly string[] = ['grassyglide'];
 
@@ -31,9 +32,8 @@ export function actionPriority(battle: Battle, place: Participant): number {
 }
 
 export function priorityOf(battle: Battle, place: Participant, move: Move): number {
-  if (PRIORITY_SHIFTING.includes(move.id)) refuse(`the move "${move.name}" works out its own priority, which this does not model`);
   const view = scope(battle, place);
-  let priority = move.priority;
+  let priority = move.priority + (PRIORITY_SHIFTING.includes(move.id) && terrain(view)?.id === GRASSY_TERRAIN && grounded(view) ? 1 : 0);
   for (const entry of consultedForPriority(view)) priority = entry.priority?.(view, move, priority) ?? priority;
   return priority;
 }

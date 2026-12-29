@@ -1,7 +1,7 @@
 import type {ID, Move, StatID} from '@pkmn/data';
 import {attacking, chain, chained, consultedIn, defending, edible, engagement, grounded, modify, truncate} from '../mechanics';
-import type {Adjustment, Answering, DamageStat, Engagement, Landing, Role, Scope} from '../mechanics';
-import {hasAbility, ignoringAbility, movesOf, scope, selfBuild, selfVitals, storedStat, tablesOf, windShelters} from '../mechanics';
+import type {Adjustment, Answering, DamageStat, Engagement, Landing, Modifier, Role, Scope} from '../mechanics';
+import {defencesSwapped, hasAbility, ignoringAbility, immunityNegated, knobsOf, movesOf, scope, selfBuild, selfVitals, stepsAgainst, storedStat, tablesOf, underGravity, weighedDown} from '../mechanics';
 import type {Distribution} from '../probability';
 import {evenly, flatMap, label} from '../probability';
 import {refuse} from '../refuse';
@@ -137,6 +137,10 @@ function applied(value: number, adjustments: readonly (Adjustment | null)[]): nu
 
 const TERA_FLOOR = 60;
 
+const ENDLESSLY_STELLAR = 'terapagosstellar' as ID;
+
+const STELLAR_STAB: Modifier = [4915, 4096];
+
 function startingPower(view: Engagement, move: Move): number {
   const powers = movesOf(view.state).powers;
   const formula = powers[move.id]?.power;
@@ -150,13 +154,20 @@ function startingPower(view: Engagement, move: Move): number {
   return Math.max(1, Math.floor(formula(view, move)));
 }
 
-function refuseTeraFloor(view: Engagement, move: Move, power: number): void {
-  const attacker = selfVitals(attacking(view));
-  if (attacker.terastallized === null) return;
-  if (attacker.terastallized === 'Stellar') refuse(`a Stellar terastallised attacker boosts each type once, which this does not model`);
-  if (!attacker.types.includes(move.type) || power >= TERA_FLOOR || move.priority > 0 || move.multihit !== undefined) return;
-  if ((move.basePower === 0 || move.basePower === 150) && movesOf(view.state).powers[move.id]?.power !== undefined) return;
-  refuse(`a terastallised attacker raises a weak move of its tera type to ${TERA_FLOOR} base power, which no oracle scenario can check`);
+function stellarBoosts(view: Engagement): boolean {
+  const {stellar} = knobsOf(view.state);
+  if (stellar === 'refused') refuse(`a Stellar terastallised attacker boosts each type once, which this does not track over a turn`);
+  return stellar === 'boosts' || selfBuild(attacking(view)).species.id === ENDLESSLY_STELLAR;
+}
+
+function teraFloored(view: Engagement, move: Move, power: number): number {
+  const {terastallized, types} = selfVitals(attacking(view));
+  if (terastallized === null) return power;
+  const raised = terastallized === STELLAR ? stellarBoosts(view) : types.includes(move.type);
+  if (!raised || power >= TERA_FLOOR || move.priority > 0 || move.multihit !== undefined) return power;
+  if (terastallized === STELLAR && isBondedHit(move) && selfBuild(attacking(view)).species.id !== ENDLESSLY_STELLAR) return power;
+  if ((move.basePower === 0 || move.basePower === 150) && movesOf(view.state).powers[move.id]?.power !== undefined) return power;
+  return TERA_FLOOR;
 }
 
 type Powering = {
@@ -181,7 +192,6 @@ function fieldwide(view: Engagement): readonly Answering<'damage'>[] {
 
 export function basePowerOf(view: Engagement, move: Move, typeMod: number): number {
   let power = startingPower(view, move);
-  refuseTeraFloor(view, move, power);
   const own = movesOf(view.state).powers[move.id]?.basePower;
   const chainOrder: Powering[] = own === undefined ? [] : [{order: 0, adjust: () => own(view, move, typeMod)}];
   for (const {entry, role} of borneByBoth(view, 'damage')) {
@@ -211,9 +221,11 @@ export function basePowerOf(view: Engagement, move: Move, typeMod: number): numb
     } else power = adjustment.value;
   }
   if (fromAnAlly && chains > UNORDERED_CHAIN) {
-    refuse(`an ally's base power modifier joins ${chains - 1} others on "${move.name}", and their order is decided by speed, which this does not model`);
+    refuse(
+      `an ally's base power modifier joins ${chains - 1} others on "${move.name}", and their order is decided by speed, which this does not model`
+    );
   }
-  return Math.max(1, modifier === 1 ? power : modify(power, modifier));
+  return teraFloored(view, move, Math.max(1, modifier === 1 ? power : modify(power, modifier)));
 }
 
 type Overrides = {
@@ -224,18 +236,23 @@ type Overrides = {
 
 type Half = {
   readonly stat: DamageStat;
+  readonly read: DamageStat;
   readonly from: 'attacker' | 'target';
   readonly offensive: boolean;
 };
 
-function halves(move: Move, physical: boolean): readonly [Half, Half] {
+const SWAPPED: {readonly [K in DamageStat]?: DamageStat} = {def: 'spd', spd: 'def'};
+
+function halves(view: Engagement, move: Move, physical: boolean): readonly [Half, Half] {
   const declared = move as unknown as Overrides;
-  if (declared.overrideOffensiveStat !== undefined) {
-    refuse(`the move "${move.name}" attacks with a defensive stat, and the stat hooks here read a side from the stat's name`);
-  }
+  const own = declared.overrideOffensiveStat;
+  const read = own === undefined || !defencesSwapped(attacking(view)) ? own : SWAPPED[own];
+  const attack = physical ? 'atk' : 'spa';
+  const defense = declared.overrideDefensiveStat ?? (physical ? 'def' : 'spd');
+  const from = declared.overrideOffensivePokemon === 'target' ? 'target' : 'attacker';
   return [
-    {stat: physical ? 'atk' : 'spa', from: declared.overrideOffensivePokemon === 'target' ? 'target' : 'attacker', offensive: true},
-    {stat: declared.overrideDefensiveStat ?? (physical ? 'def' : 'spd'), from: 'target', offensive: false},
+    {stat: attack, read: read ?? attack, from, offensive: true},
+    {stat: defense, read: defense, from: 'target', offensive: false},
   ];
 }
 
@@ -257,23 +274,25 @@ function ruined(view: Engagement, owner: Scope, stat: StatID): Adjustment | null
 
 function statOf(view: Engagement, move: Move, half: Half, stage: number): number {
   const owner = half.from === 'attacker' ? attacking(view) : defending(view);
-  const raw = boosted(storedStat(owner, half.stat as StatID), stage);
+  const raw = boosted(storedStat(owner, half.read as StatID), stage);
   const consulted = borneByBoth(view, 'damage');
   const own = consulted.map(({entry, role}) => {
     const owns = role === 'field' || (half.offensive ? role === 'attacker' : role === 'target');
     const hook = owns ? entry.modifyStat : entry.foeModifyStat;
     return hook?.(view, move, half.stat, raw) ?? null;
   });
-  const ruin = ruined(view, owner, half.stat as StatID);
+  const ruin = ruined(view, half.offensive ? attacking(view) : defending(view), half.stat as StatID);
   if (ruin !== null && own.filter(adjustment => adjustment?.kind === 'chain').length >= UNORDERED_CHAIN) {
-    refuse(`a Ruin ability joins two other modifiers on ${half.stat} for "${move.name}", and their order is decided by speed, which this does not model`);
+    refuse(
+      `a Ruin ability joins two other modifiers on ${half.stat} for "${move.name}", and their order is decided by speed, which this does not model`
+    );
   }
   return applied(raw, [...own, ruin]);
 }
 
 function stageFor(view: Engagement, move: Move, half: Half, crit: boolean): number {
   const place = half.from === 'attacker' ? view.attacker : view.target;
-  const stage = vitalsAt(view.state, place).boosts[half.stat];
+  const stage = vitalsAt(view.state, place).boosts[half.read];
   if (half.offensive && (move.ignoreOffensive || (crit && stage < 0))) return 0;
   if (!half.offensive && (move.ignoreDefensive || (crit && stage > 0))) return 0;
   const watching: Role = half.offensive ? 'target' : 'attacker';
@@ -281,13 +300,16 @@ function stageFor(view: Engagement, move: Move, half: Half, crit: boolean): numb
   return stage;
 }
 
-function stabFor(view: Engagement, move: Move): number {
+function stabFor(view: Engagement, move: Move): number | Modifier {
   const attacker = attacking(view);
   const vitals = selfVitals(attacker);
   const terastallized = vitals.terastallized;
-  if (terastallized === STELLAR) refuse(`a Stellar Tera type boosts each type once, which this does not track`);
   const before = terastallized === null ? vitals.types : selfBuild(attacker).species.types;
   const matched = move.forceSTAB || vitals.types.includes(move.type) || before.includes(move.type);
+  if (terastallized === STELLAR) {
+    if (stellarBoosts(view)) return matched ? TERA_STAB : STELLAR_STAB;
+    return matched ? STAB : 1;
+  }
   let stab = terastallized === move.type && before.includes(move.type) ? TERA_STAB : matched ? STAB : 1;
   for (const {entry} of behindTheMove(borneByBoth(view, 'damage'))) stab = entry.modifySTAB?.(view, move, stab) ?? stab;
   return stab;
@@ -303,18 +325,23 @@ export function effectiveness(view: Engagement, move: Move, firstHit: Engagement
 }
 
 function typeSteps(view: Engagement, move: Move): number {
+  if (move.type === NEUTRAL_TYPE) return 0;
+  if ((move.type as string) === STELLAR && selfVitals(defending(view)).terastallized !== null) return 1;
   const chart = view.state.build.gen.types.get(move.type);
   if (chart === undefined) refuse(`this generation has no type "${move.type}"`);
-  if (move.type === 'Ground' && !grounded(defending(view))) {
-    refuse(`Ground does not affect a target that is not grounded, which the hit steps decide rather than the damage formula`);
+  const holder = defending(view);
+  const negated = immunityNegated(holder);
+  if (move.type === 'Ground' && !grounded(holder, negated)) {
+    if (!immunityIgnored(view, move)) refuse(`Ground does not affect a target that is not grounded, which the hit steps decide rather than the damage formula`);
+    if (selfVitals(holder).types.includes('Flying')) return 0;
   }
+  if (move.type === 'Ground' && weighedDown(holder) && !underGravity(holder) && selfVitals(holder).types.includes('Flying')) return 0;
   let steps = 0;
-  for (const defendingType of selfVitals(defending(view)).types) {
+  for (const defendingType of selfVitals(holder).types) {
     const value = chart.effectiveness[defendingType];
-    if (value === 0 && immunityIgnored(view, move)) continue;
+    if (value === 0 && (negated || immunityIgnored(view, move))) continue;
     if (value === 0) refuse(`${move.type} does not affect a ${defendingType} target, which the hit steps decide rather than the damage formula`);
-    if (windShelters(view, move, defendingType, value)) continue;
-    steps += value === 2 ? 1 : value === 0.5 ? -1 : 0;
+    steps += stepsAgainst(view, move, defendingType, value);
   }
   const neutral = consultedIn(view, 'damage').some(({role, entry}) => role === 'target' && (entry.neutralizes?.(view, move) ?? false));
   return neutral ? 0 : Math.max(-6, Math.min(6, steps));
@@ -327,7 +354,7 @@ type Charge = {
   readonly guarding: readonly Answering<'allied'>[];
   readonly landing: Landing;
   readonly typeMod: number;
-  readonly stab: number | null;
+  readonly stab: number | Modifier | null;
   readonly burned: boolean;
   readonly pierced: boolean;
   readonly base: number;
@@ -342,7 +369,7 @@ function charged(battle: Battle, place: Participant, move: Move, landing: Landin
 
   const power = basePowerOf(view, move, typeMod);
   const physical = move.category === 'Physical';
-  const [offence, defence] = halves(move, physical);
+  const [offence, defence] = halves(view, move, physical);
   const attack = statOf(view, move, offence, stageFor(view, move, offence, crit));
   const defense = statOf(view, move, defence, stageFor(view, move, defence, crit));
   const level = selfBuild(attacking(view)).level;
@@ -371,7 +398,11 @@ function charged(battle: Battle, place: Participant, move: Move, landing: Landin
     landing,
     typeMod,
     stab: move.type === NEUTRAL_TYPE ? null : stabFor(view, move),
-    burned: attacker.status?.id === BURN && physical && !hasAbility(attacking(view), GUTS) && !(movesOf(view.state).powers[move.id]?.ignoresBurn?.(view) ?? false),
+    burned:
+      attacker.status?.id === BURN &&
+      physical &&
+      !hasAbility(attacking(view), GUTS) &&
+      !(movesOf(view.state).powers[move.id]?.ignoresBurn?.(view) ?? false),
     pierced: piercedForAQuarter(view, move),
     base: damage,
   };
@@ -392,7 +423,8 @@ export function weakened(view: Engagement, move: Move, landing: Landing): boolea
 function rolled(charge: Charge, roll: number): number {
   const {view, move, consulted, landing, typeMod} = charge;
   let damage = truncate(truncate(charge.base * (100 - roll)) / 100);
-  if (charge.stab !== null) damage = modify(damage, charge.stab);
+  if (typeof charge.stab === 'number') damage = modify(damage, charge.stab);
+  else if (charge.stab !== null) damage = modify(damage, charge.stab[0], charge.stab[1]);
   for (let step = 0; step < typeMod; step++) damage *= 2;
   for (let step = 0; step > typeMod; step--) damage = truncate(damage / 2);
   if (charge.burned) damage = modify(damage, 1, 2);

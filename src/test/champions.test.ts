@@ -31,6 +31,20 @@ const RULES: {readonly [name: string]: BattleSpec} = {
     {team: {species: 'Incineroar', ability: 'Blaze'}, action: 'Fake Out'},
     {team: {species: 'Snorlax', ability: 'Thick Fat', moves: ['Body Slam']}, action: 'Body Slam'}
   ),
+  'run away switches out from in front of shadow tag': facing(
+    {team: [{species: 'Garchomp', ability: 'Run Away', moves: ['Dragon Claw']}, {species: 'Snorlax', ability: 'Thick Fat', moves: ['Calm Mind']}], action: {switch: 1}},
+    {team: {species: 'Gengar-Mega', ability: 'Shadow Tag'}, action: 'Shadow Ball'}
+  ),
+  'special order raises special attack on entry': facing({
+    team: [{species: 'Garchomp', ability: 'Rough Skin', moves: ['Dragon Claw']}, {species: 'Tatsugiri-Curly-Mega', ability: 'Special Order', moves: ['Calm Mind']}],
+    action: {switch: 1},
+  }),
+  'toxic boost doubles physical moves': facing({team: {species: 'Garchomp', ability: 'Toxic Boost', status: 'psn'}, action: 'Dragon Claw'}),
+  'stalwart reaches through a substitute': facing(
+    {team: {species: 'Archaludon', ability: 'Stalwart'}, action: 'Dragon Pulse'},
+    {team: {species: 'Snorlax', ability: 'Thick Fat', volatiles: [{id: 'substitute', state: {hp: 60}}]}, action: 'Calm Mind'}
+  ),
+  'a flash fire boost outlasts the ability': facing({team: {species: 'Garchomp', ability: 'Rough Skin', volatiles: ['flashfire']}, action: 'Flamethrower'}),
   'unseen fist reaches through protect for a quarter': facing({team: {species: 'Lucario', ability: 'Unseen Fist'}, action: 'Close Combat'}, PROTECTED),
 };
 
