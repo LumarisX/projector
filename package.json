@@ -1,6 +1,7 @@
 {
   "name": "@pdz/projector",
   "version": "0.0.0",
+  "description": "Every state a Pokémon turn can end in, with exact probabilities",
   "license": "MIT",
   "repository": {
     "type": "git",

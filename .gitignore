@@ -6,3 +6,4 @@ build/
 Thumbs.db
 *-debug.log
 .oracle-cache/
+docs/
